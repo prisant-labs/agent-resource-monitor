@@ -1,0 +1,43 @@
+# agent-resource-monitor
+
+**See which AI coding agent session, helper process or leftover is using your memory, CPU and GPU, keep a history of it, and stop what you no longer need.**
+
+![Status](https://img.shields.io/badge/status-planning-lightgrey?style=flat-square)
+![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=flat-square)
+![Network](https://img.shields.io/badge/network-local%20only-brightgreen?style=flat-square)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
+
+> **Planning stage.** No code has been released yet. This README describes what the tool is meant to do.
+
+## The problem
+
+People who run many coding agents at once can fill a machine's memory without noticing. Each agent session starts its own helper processes, and some of those keep running after the session that started them has ended.
+
+General process tools show these as dozens of identical `node.exe` or `claude.exe` processes. They cannot tell you which session a process belongs to, what each one would free if stopped, or whether it is a leftover that nothing uses.
+
+## What it will do
+
+- **Show memory by owner.** Each agent session is listed under its own name, with its whole process tree. Codex, browsers and other programs appear as owners too.
+- **Find leftovers.** Process trees whose launcher has exited are listed as their own rows, grouped by kind.
+- **Track committed memory, not just RAM.** Windows refuses new memory at the commit limit, even when RAM looks free, so the tool shows both.
+- **Keep a history.** Memory, CPU and GPU are sampled on a schedule and kept in a local database, 90 days by default. Charts show how each owner changed over days.
+- **Stop what you choose, safely.** Every stop asks for confirmation. The tool checks each process's start time before ending it, so a reused process ID cannot point it at the wrong program.
+- **Log every action.** Each stop, refusal and settings change made in the tool is recorded.
+
+## Design principles
+
+- **Local only.** It reads the machine it runs on and makes no network calls.
+- **Nothing stops on its own.** Every stop is a deliberate click.
+- **Fails soft.** Agent tools change their internal files without notice. An unreadable file is skipped, not fatal.
+
+## Platform
+
+Windows first. A local web page comes first, started from a small desktop launcher. A native tray app may follow. macOS support is possible later but not planned yet.
+
+## How it identifies agent sessions
+
+Claude Code writes a small file for each running session, which links the session's process to its name and status. The tool reads only those files. That format is undocumented and may change in any Claude Code release, so the tool treats it as best effort. Other agents' processes are identified by their program and command line.
+
+## License
+
+[MIT](LICENSE)

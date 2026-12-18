@@ -1,0 +1,19 @@
+# Local working notes, plans and session logs (_local/_session-logs/) - never tracked
+_local/
+.memsearch/
+.claude/worktrees/
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.spec
+
+# Local data the tool writes
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
