@@ -12,7 +12,7 @@ python -m agent_resource_monitor status          # show the last sample
 
 The `python` you use needs `psutil` and `pywin32` (`python -m pip install psutil pywin32`). Without `psutil`, two of the live tests fail and the memory a stop would free is only estimated.
 
-Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running `collect` during development. Otherwise the sample goes into the user's real history.
+Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** command during development. Otherwise the sample goes into the user's real history. If the schema changed, even `status` upgrades the real database, and the installed recorder then refuses it.
 
 ## Rules
 
@@ -26,10 +26,11 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running `collect` d
 
 | File | Job |
 |---|---|
-| `agent_resource_monitor/machine.py` | Reads Windows. The only module with system calls |
+| `agent_resource_monitor/machine.py` | Reads Windows and shows notifications. The only module with system calls |
 | `agent_resource_monitor/sessions.py` | Reads Claude Code's session files, trusting nothing in them |
 | `agent_resource_monitor/owners.py` | Gives each process one owner. Pure functions |
 | `agent_resource_monitor/usage.py` | CPU and GPU averages between two readings. Pure functions |
+| `agent_resource_monitor/warning.py` | When to warn about memory, and the text. Pure functions |
 | `agent_resource_monitor/store.py` | SQLite schema, settings and the hourly roll-up |
 | `agent_resource_monitor/collector.py` | One run, from reading to storing |
 
@@ -39,4 +40,6 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running `collect` d
 - Samples are not evenly spaced. An average over samples must weight each one by `sample.weight_ms`.
 - An owner's hourly average divides by the hour's weight in `sample_hour`, not by the owner's own sample count.
 - Owners' GPU figures do not add up to the machine's, because each shows its busiest engine.
-- A schema change needs a new `SCHEMA_VERSION` and a migration. People's history cannot be recreated.
+- A schema change needs a new `SCHEMA_VERSION` and a step in `MIGRATIONS`. People's history cannot be recreated.
+- Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
+- `collect()` shows no notification unless it is given `notify`. Keep it that way, so that tests stay silent.

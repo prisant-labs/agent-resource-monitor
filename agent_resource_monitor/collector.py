@@ -1,12 +1,12 @@
 """One collector run: read the machine, decide who owns what, store one sample.
 
-It only reads the machine. It ends no process and makes no network call.
+It reads the machine and can show a warning. It ends no process and makes no network call.
 """
 
 import os
 import time
 
-from . import machine, owners, sessions, store, usage
+from . import machine, owners, sessions, store, usage, warning
 
 # A program gets its own row at any of these, and keeps it for a day after it drops below.
 BIG_COMMIT_MB = 50
@@ -21,8 +21,7 @@ SUMMED = ("procs", "ram", "commit", "cpu", "gpu_mb")
 
 def interval_min(settings, memory):
     """Minutes between samples. Shorter while committed memory is near its limit."""
-    share = 100 * memory["commit_used"] / memory["commit_limit"] if memory["commit_limit"] else 0
-    if share > settings["pressure_commit_pct"]:
+    if warning.share(memory) > settings["pressure_commit_pct"]:
         return min(settings["interval_min"], settings["pressure_interval_min"])
     return settings["interval_min"]
 
@@ -72,6 +71,22 @@ def owner_rows(owned, reading, use, uss):
     return rows
 
 
+def helper_rows(procs, owner, use, uss):
+    """One dict of figures per kind of helper inside a Codex tree."""
+    rows = []
+    for name, copies in owners.helpers(procs, owner["pids"]).items():
+        pids = [p for tree in copies.values() for p in tree]
+        # Codex itself has no copies to date, so its age is that of its first process.
+        starts = [procs[top or tree[0]]["start"] for top, tree in copies.items()]
+        known = [machine.ft_to_ms(s) for s in starts if s]
+        rows.append({
+            "name": name, "copies": len(copies), "procs": len(pids), "ram": sum(procs[p]["ws"] for p in pids),
+            "commit": sum(procs[p]["priv"] for p in pids), "uss": sum(uss[p][0] for p in pids), "cpu": use.cpu(pids),
+            "oldest": min(known, default=None), "newest": max(known, default=None),
+        })
+    return rows
+
+
 def fold_small(rows, recently_big, use):
     """Merge programs too small to matter into one "Small programs" row."""
     out, small = [], []
@@ -92,7 +107,7 @@ def fold_small(rows, recently_big, use):
     return out
 
 
-def _write(con, ts, run, reading, rows, use, minutes, prev, took_ms):
+def _write(con, ts, run, reading, rows, use, uss, minutes, prev, took_ms):
     gap = usage.elapsed(reading, prev, minutes)
     interval_ms = minutes * 60_000
     # A sample stands for the time since the last one, but never for a gap nobody watched.
@@ -113,6 +128,10 @@ def _write(con, ts, run, reading, rows, use, minutes, prev, took_ms):
         con.execute("INSERT INTO owner_sample VALUES (?,?,?,?,?,?,?,?,?,?)", (
             ts, owner_id, r["procs"], r["ram"], r["commit"], r["uss"], r["uss_estimated"],
             r["cpu"], r["gpu"], r["gpu_mb"]))
+        if r["kind"] == "codex":
+            con.executemany("INSERT INTO helper_sample VALUES (?,?,?,?,?,?,?,?,?,?,?)", [
+                (ts, owner_id, h["name"], h["copies"], h["procs"], h["ram"], h["commit"], h["uss"], h["cpu"],
+                 h["oldest"], h["newest"]) for h in helper_rows(reading.procs, r, use, uss)])
         s = r["session"]
         if s:
             con.execute(
@@ -142,18 +161,81 @@ def _note_format(con, ts, unreadable, fields):
         store.add_event(con, ts, "session-files-unreadable", str(unreadable))
 
 
+def _warn(con, ts, memory, held, settings, notify, minutes_old=0):
+    """Warn when committed memory has reached the limit, once per step up.
+
+    The event is stored first, so a warning that Windows does not show still leaves a trace. Each
+    try is counted before it is made, so the next run tries again even if this one is cut short.
+    """
+    now, limit = warning.share(memory), settings["warn_commit_pct"]
+    title, text = warning.message(memory, held, minutes_old)
+    with store.transaction(con):
+        warned = _rearm(con, now, limit)
+        tries = store.note(con, "warning_tries", 0)
+        if warning.is_due(now, limit, warned):
+            store.add_event(con, ts, "memory-warning", "%s. %s" % (title, text))
+            store.set_note(con, "warned_pct", now)
+            tries = warning.TRIES
+        store.set_note(con, "warning_tries", 0 if notify is None else max(0, tries - 1))
+    if not tries or notify is None:
+        return
+    try:
+        notify(title, text)
+    except machine.NotifyError as e:
+        with store.transaction(con):
+            store.add_event(con, ts, "warning-not-shown", str(e))
+        if not isinstance(e, machine.NotificationsOff):
+            return
+    store.set_note(con, "warning_tries", 0)
+
+
+def _rearm(con, now, limit):
+    """The share at the last warning, forgotten once memory has dropped well below the limit.
+
+    A warning that nobody has seen yet is forgotten as soon as memory is below the limit at all.
+    """
+    before = store.note(con, "warned_pct")
+    warned = warning.rearmed(now, limit, before)
+    if now < limit and store.note(con, "warning_tries", 0):
+        warned = None
+        store.set_note(con, "warning_tries", 0)
+    if warned != before:
+        store.set_note(con, "warned_pct", warned)
+    return warned
+
+
+def _warn_without_a_sample(con, settings, notify):
+    """The process table could not be read, which is likeliest when memory is nearly full."""
+    memory, now = machine.memory_totals(), machine.ft_to_ms(machine.wall_ft())
+    ts = store.last_sample(con)
+    held = con.execute(
+        "SELECT kind, label, commit_mb FROM owner_sample JOIN owner ON owner_id = id WHERE ts_ms = ?", (ts,)).fetchall()
+    _warn(con, now, memory, held, settings, notify, 0 if ts is None else max(1, round((now - ts) / 60_000)))
+
+
 def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, uss_of=machine.uss_mb,
-            monitor_pid=None):
-    """Take and store one sample. Returns its timestamp, or None when nothing was stored."""
+            monitor_pid=None, notify=None):
+    """Take and store one sample. Returns its timestamp, or None when nothing was stored.
+
+    notify(title, text) shows a warning. Without it a warning is only stored as an event.
+    """
     began = time.perf_counter()
     settings = store.settings(con)
     last = store.last_run(con)
     if if_due:
-        minutes = interval_min(settings, machine.memory_totals())
-        if not is_due(last, machine.wall_ft(), machine.awake_clock(), minutes):
+        memory = machine.memory_totals()
+        # A new warning does not wait for the interval: it needs a sample to name the largest owners.
+        now, limit = warning.share(memory), settings["warn_commit_pct"]
+        new_warning = warning.is_due(now, limit, _rearm(con, now, limit)) or store.note(con, "warning_tries", 0)
+        if not new_warning and not is_due(
+                last, machine.wall_ft(), machine.awake_clock(), interval_min(settings, memory)):
             return None
 
-    reading = read()
+    try:
+        reading = read()
+    except machine.ReadError:
+        _warn_without_a_sample(con, settings, notify)
+        raise
     # Not the shorter pressure interval: the time up to this sample was watched at the normal one.
     minutes = settings["interval_min"]
     found, unreadable, fields = read_sessions()
@@ -174,22 +256,27 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
             "SELECT key FROM owner WHERE kind = 'program' AND last_big_ms > ?", (ts - STAYS_BIG_MS,))}
         rows = fold_small(owner_rows(owned, reading, use, uss), recent, use)
         run = prev.run + 1 if prev else 1
-        _write(con, ts, run, reading, rows, use, minutes, prev, round((time.perf_counter() - began) * 1000))
+        _write(con, ts, run, reading, rows, use, uss, minutes, prev, round((time.perf_counter() - began) * 1000))
         _note_format(con, ts, unreadable, fields)
         if prev and reading.wall_ft < prev.wall_ft:
             store.add_event(con, ts, "clock-moved-back", "%d s" % ((prev.wall_ft - reading.wall_ft) // 10_000_000))
         store.save_state(con, run, reading)
 
-    _roll_up_daily(con, ts, prev, settings["retention_days"])
+    _warn(con, ts, reading.memory, [(r["kind"], r["label"], r["commit"]) for r in rows], settings, notify)
+    _clean_up_daily(con, ts, prev, settings)
     return ts
 
 
-def _roll_up_daily(con, ts, prev, retention_days):
+def _clean_up_daily(con, ts, prev, settings):
     # After a day without samples the clock may be wrong, so wait for the next run to agree.
     if prev is None or not 0 <= ts - machine.ft_to_ms(prev.wall_ft) < store.DAY_MS:
         return
     if 0 <= ts - store.note(con, "rolled_up_ms", 0) < store.DAY_MS:
         return
-    store.roll_up(con, ts, retention_days)
+    store.roll_up(con, ts, settings["retention_days"])
+    if settings["title_days"]:
+        store.forget_titles(con, store.titles_before(settings["title_days"], ts))
     with store.transaction(con):
         store.set_note(con, "rolled_up_ms", ts)
+    if not store.scrub(con):
+        store.add_event(con, ts, "titles-not-scrubbed", "the database was in use, or the disk is nearly full")

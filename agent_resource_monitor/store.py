@@ -8,10 +8,19 @@ import time
 from . import paths
 from .usage import Previous
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 BUSY_TIMEOUT_S = 30
 HOUR_MS = 3_600_000
 DAY_MS = 24 * HOUR_MS
+
+HELPER_SAMPLE = """
+CREATE TABLE helper_sample (           -- what a Codex tree consists of. Not rolled up into hours
+  ts_ms INTEGER NOT NULL, owner_id INTEGER NOT NULL, name TEXT NOT NULL,
+  copies INTEGER NOT NULL, procs INTEGER NOT NULL,
+  ram_mb REAL NOT NULL, commit_mb REAL NOT NULL, uss_mb REAL, cpu_pct REAL,
+  oldest_ms INTEGER, newest_ms INTEGER,  -- when the oldest and the newest copy started
+  PRIMARY KEY (ts_ms, owner_id, name)) WITHOUT ROWID;
+"""
 
 SCHEMA = """
 CREATE TABLE sample (
@@ -72,7 +81,10 @@ CREATE TABLE activity (                -- what was done in this tool. Rows are n
 CREATE TABLE event (id INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT);
 CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE note (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- the collector's own memory
-"""
+""" + HELPER_SAMPLE
+
+# What brings a database of each older version up to the next one.
+MIGRATIONS = {1: HELPER_SAMPLE}
 
 
 class SchemaError(Exception):
@@ -95,23 +107,37 @@ def transaction(con):
     con.execute("COMMIT")
 
 
+def _run_all(con, sql):
+    # executescript would commit first, so run the statements one by one.
+    code = "\n".join(line.split("--")[0] for line in sql.splitlines())
+    for statement in code.split(";"):
+        if statement.strip():
+            con.execute(statement)
+
+
+def _upgrade(con):
+    """Create the tables, or bring an older database up to date, all in one transaction."""
+    with transaction(con):
+        version = _version(con)  # read again: another run may have done it while this one waited
+        if version == 0:
+            _run_all(con, SCHEMA)
+            version = SCHEMA_VERSION
+        while version < SCHEMA_VERSION:
+            _run_all(con, MIGRATIONS[version])
+            version += 1
+        con.execute("PRAGMA user_version = %d" % version)
+
+
 def connect(path=None):
-    """Open the database, creating it on first use. WAL lets the page read during a write."""
+    """Open the database, creating or upgrading it if needed. WAL lets the page read during a write."""
     path = paths.db_path() if path is None else path
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path, timeout=BUSY_TIMEOUT_S, isolation_level=None)
     try:
         _use_wal(con)
         con.execute("PRAGMA synchronous = NORMAL")
-        if _version(con) == 0:
-            with transaction(con):
-                if _version(con) == 0:  # another run may have created it while this one waited
-                    # executescript would commit first, so run the statements one by one.
-                    code = "\n".join(line.split("--")[0] for line in SCHEMA.splitlines())
-                    for statement in code.split(";"):
-                        if statement.strip():
-                            con.execute(statement)
-                    con.execute("PRAGMA user_version = %d" % SCHEMA_VERSION)
+        if 0 <= _version(con) < SCHEMA_VERSION:
+            _upgrade(con)
         if _version(con) != SCHEMA_VERSION:
             raise SchemaError("%s has schema version %d, but this version of the tool needs %d" % (
                 path, _version(con), SCHEMA_VERSION))
@@ -145,7 +171,9 @@ NUMBER_SETTINGS = {
     "interval_min": (5, 1, 60),
     "pressure_interval_min": (1, 1, 60),
     "pressure_commit_pct": (85, 1, 100),
+    "warn_commit_pct": (85, 1, 100),  # 100 turns the warning off
     "retention_days": (90, 1, 3650),
+    "title_days": (0, 0, 3650),       # 0 keeps session titles and folders
     "idle_hours": (24, 1, 8760),
 }
 DEFAULTS = {**{k: v[0] for k, v in NUMBER_SETTINGS.items()}, "never_stop": []}
@@ -196,11 +224,72 @@ def add_event(con, ts_ms, kind, detail):
     con.execute("INSERT INTO event (ts_ms, kind, detail) VALUES (?, ?, ?)", (ts_ms, kind, detail))
 
 
+# ---------- forgetting titles ----------
+
+FORGOTTEN = "Forgotten session"
+_OLD_TITLES = "last_seen_ms < ? AND (title IS NOT NULL OR cwd IS NOT NULL)"
+
+
+def titles_before(days, now):
+    """The moment before which a session counts as not seen for `days`. 0 means every session."""
+    return now - days * DAY_MS if days else 2**63 - 1
+
+
+def count_titles(con, before_ms):
+    return con.execute("SELECT COUNT(*) FROM session WHERE " + _OLD_TITLES, (before_ms,)).fetchone()[0]
+
+
+def forget_titles(con, before_ms, days=None):
+    """Drop the title and folder of sessions last seen before a moment. Returns how many.
+
+    Their figures stay. Call `scrub` afterwards, because the old text is still in the file.
+    `days` is what a person asked for, and puts the action in the activity log.
+    """
+    with transaction(con):
+        count = con.execute("UPDATE session SET title = NULL, cwd = NULL WHERE " + _OLD_TITLES, (before_ms,)).rowcount
+        con.execute("UPDATE owner SET label = ? WHERE kind = 'session' AND detail IS NULL AND last_seen_ms < ?",
+                    (FORGOTTEN, before_ms))
+        if count:  # numbered, so a scrub already under way cannot count as this one's
+            set_note(con, "scrub_asked", note(con, "scrub_asked", 0) + 1)
+        if days is not None:
+            con.execute("INSERT INTO activity (ts_ms, kind, target_kind, outcome, detail) "
+                        "VALUES (?, 'forget-titles', 'session', 'done', ?)",
+                        (now_ms(), json.dumps({"not_seen_for_days": days, "sessions": count})))
+    return count
+
+
+def scrub(con):
+    """Rewrite the file without the text that forgotten titles left in it. Returns whether it worked.
+
+    SQLite keeps old text in unused parts of its file and in the write-ahead log. Until this
+    succeeds the request stays open, so the daily clean-up tries again.
+    """
+    asked = note(con, "scrub_asked", 0)
+    if note(con, "scrub_done", 0) >= asked:
+        return True
+    try:
+        con.execute("VACUUM")
+        busy = con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+    except sqlite3.OperationalError:  # in use, or no room for the copy that VACUUM makes
+        return False
+    if busy:
+        return False
+    with transaction(con):
+        set_note(con, "scrub_done", max(asked, note(con, "scrub_done", 0)))
+    return True
+
+
 # ---------- the previous run ----------
 
 def last_run(con):
     """(run, wall_ft, awake), or None before the first sample."""
     return con.execute("SELECT run, wall_ft, awake FROM run_state").fetchone()
+
+
+def last_sample(con):
+    """The time of the last run's sample, or None. Not the newest time: the clock can move back."""
+    row = con.execute("SELECT ts_ms FROM sample JOIN run_state USING (run) ORDER BY ts_ms DESC LIMIT 1").fetchone()
+    return None if row is None else row[0]
 
 
 def previous(con):
@@ -285,4 +374,5 @@ def roll_up(con, now, retention_days):
             con.execute(owner_sql, span)
             con.execute(sample_sql, span)
             con.execute("DELETE FROM owner_sample WHERE ts_ms >= ? AND ts_ms < ?", span)
+            con.execute("DELETE FROM helper_sample WHERE ts_ms >= ? AND ts_ms < ?", span)
             moved += con.execute("DELETE FROM sample WHERE ts_ms >= ? AND ts_ms < ?", span).rowcount

@@ -1,4 +1,4 @@
-"""Reads this PC. Everything here only reads.
+"""Reads this PC, and shows a notification. Nothing here changes or ends another program.
 
 The process table comes from one CIM query rather than psutil: psutil reads each process on
 its own, which took about three minutes for 1,800 processes where the query took seconds.
@@ -11,12 +11,14 @@ import re
 import subprocess
 import time
 from dataclasses import dataclass, field
+from xml.sax.saxutils import escape
 
 from .owners import SAME_START
 
 MB = 1024 * 1024
 FILETIME_EPOCH_S = 11644473600
 QUERY_TIMEOUT_S = 60
+NOTIFY_TIMEOUT_S = 20
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # PowerShell 5.1 writes redirected output in the console's old code page. That turns a curly
@@ -39,8 +41,36 @@ $procs = foreach ($p in $rows) {
 """
 
 
+# The text arrives in an environment variable and never becomes part of the script. Windows
+# only shows notifications from a registered app, so they appear under PowerShell's name.
+# The tag makes a later warning replace the earlier one.
+PS_NOTIFY = r"""
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+$ErrorActionPreference = 'Stop'
+$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+$null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+$xml.LoadXml($env:AGENT_RESOURCE_MONITOR_TOAST)
+$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+$toast.Tag = 'memory'
+$toast.Group = 'agent-resource-monitor'
+$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app)
+$notifier.Show($toast)
+"$($notifier.Setting)"
+"""
+
+
 class ReadError(Exception):
     """The machine could not be read, so there is no sample to store."""
+
+
+class NotifyError(Exception):
+    """A notification could not be shown this time."""
+
+
+class NotificationsOff(NotifyError):
+    """Windows is set not to show it, so trying again is no use."""
 
 
 @dataclass
@@ -142,21 +172,26 @@ def parse_processes(text, own_pid):
     return procs, done
 
 
-def read_processes():
+def _powershell(script, what, timeout, error, env=None):
+    """What a script printed. Raises `error` when it fails or takes too long."""
     powershell = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                               "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
     try:
         run = subprocess.run(
-            [powershell, "-NoProfile", "-NonInteractive", "-Command", PS_QUERY], stdin=subprocess.DEVNULL,
-            capture_output=True, timeout=QUERY_TIMEOUT_S, creationflags=NO_WINDOW)
+            [powershell, "-NoProfile", "-NonInteractive", "-Command", script], stdin=subprocess.DEVNULL,
+            capture_output=True, timeout=timeout, creationflags=NO_WINDOW, env=env)
     except subprocess.TimeoutExpired:
-        raise ReadError("the process query took longer than %d seconds" % QUERY_TIMEOUT_S) from None
+        raise error("%s took longer than %d seconds" % (what, timeout)) from None
     except OSError as e:
-        raise ReadError("PowerShell could not start: %s" % e) from None
+        raise error("PowerShell could not start: %s" % e) from None
     if run.returncode != 0:
         first = run.stderr.decode("utf-8", "replace").strip().splitlines()[:1]
-        raise ReadError("the process query failed: %s" % (first[0][:200] if first else "no message"))
-    return parse_processes(run.stdout.decode("utf-8", "replace"), os.getpid())
+        raise error("%s failed: %s" % (what, first[0][:200] if first else "no message"))
+    return run.stdout.decode("utf-8", "replace")
+
+
+def read_processes():
+    return parse_processes(_powershell(PS_QUERY, "the process query", QUERY_TIMEOUT_S, ReadError), os.getpid())
 
 
 # ---------- GPU ----------
@@ -223,6 +258,20 @@ def uss_mb(row):
     except Exception:  # psutil.Error, OSError, ImportError
         pass
     return row["ws"] * 0.7, True
+
+
+# ---------- notifications ----------
+
+def notify(title, text):
+    """Show a Windows notification. Raises NotifyError when Windows did not take it."""
+    # XML has no way to write most control characters, not even escaped.
+    lines = ["".join(c for c in s if c.isprintable()) for s in (title, text)]
+    toast = '<toast><visual><binding template="ToastGeneric">%s</binding></visual></toast>' % "".join(
+        "<text>%s</text>" % escape(line) for line in lines)
+    setting = _powershell(PS_NOTIFY, "the notification", NOTIFY_TIMEOUT_S, NotifyError,
+                          env={**os.environ, "AGENT_RESOURCE_MONITOR_TOAST": toast}).strip()
+    if setting != "Enabled":
+        raise NotificationsOff("Windows has notifications turned off (%s)" % (setting[:100] or "no answer"))
 
 
 def read():

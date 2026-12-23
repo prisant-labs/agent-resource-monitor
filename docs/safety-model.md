@@ -2,7 +2,7 @@
 
 This page says what the tool may read, store and do. A change that breaks a rule here needs a change to this page first.
 
-**Today the tool only records.** It cannot stop anything yet. The rules for stopping are written down now so that the code is built to them.
+**Today the tool only records and warns.** It cannot stop anything yet. The rules for stopping are written down now so that the code is built to them.
 
 ## What it reads
 
@@ -19,11 +19,26 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **Sessions:** ID, title, working folder, status, when the status changed, and which app started it.
 - **Processes:** numbers, start times, and CPU and GPU totals from the last run only.
 - **Your settings** and each change to them, including the names on the never-stop list.
-- **Events:** what the collector noticed, such as new field names in the session files.
-- **Treat the file as private.** It holds session titles and folder names.
+- **Codex helpers:** the name of each kind of helper, with its number of copies, their figures, and when the oldest and newest started. The name is a package, an MCP server or a program, never a script that Codex ran.
+- **Events:** what the collector noticed, such as new field names in the session files, and each memory warning.
+- **Treat the file as private.** It holds session titles, folder names and the short labels described below.
 - **It never holds** a command line, a program's path or the content of a session.
 - **Short labels** such as `@playwright/mcp` are derived from command lines. Option values, assignments, web addresses and anything shaped like a key are left out before a label is chosen.
 - **Nothing leaves the PC.** The tool makes no network calls.
+
+## What it shows
+
+- **A Windows notification** when committed memory reaches the `warn_commit_pct` setting, 85 percent by default. It appears again for every 5 points above the last warning, and starts over once memory falls more than 5 points below the setting. The value 100 turns it off.
+- **It never holds a session title.** Windows keeps notifications in its own store, which this tool cannot clean. Sessions are therefore counted together, as in "19 Claude sessions 9.1 GB". Programs appear by name.
+- **It appears under the name Windows PowerShell,** because Windows only accepts notifications from an installed app.
+
+## Forgetting titles
+
+- **`forget-titles DAYS --yes`** deletes the titles and folders of sessions not seen for that many days. Without `--yes` it only counts them. The value 0 means every session, but a running session gets its title back with the next sample.
+- **The `title_days` setting** does the same once a day. It is 0 by default, which keeps titles.
+- **The figures stay.** The session then appears as "Forgotten session". Its ID stays too.
+- **The file is rewritten afterwards,** because SQLite keeps deleted text in unused parts of its file. If the database is in use, the next daily clean-up tries again.
+- **What this cannot reach:** backups or copies of the database, names on the never-stop list, the activity log's record of changes to that list, and the short labels of leftovers and Codex helpers. A leftover's label can be the name of a script.
 
 ## How it knows a process
 
