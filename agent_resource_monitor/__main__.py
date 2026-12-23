@@ -1,0 +1,125 @@
+"""Command line: python -m agent_resource_monitor collect | status | settings"""
+
+import argparse
+import contextlib
+import json
+import logging
+import logging.handlers
+import sys
+import tempfile
+from pathlib import Path
+
+from . import __version__, collector, paths, store
+
+
+def _logger():
+    """The scheduled task has no window, so failures must reach a file."""
+    log = logging.getLogger("agent_resource_monitor")
+    if not log.handlers:
+        fallback = Path(tempfile.gettempdir()) / "agent-resource-monitor.log"
+        for path in (paths.log_path(), fallback):
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                handler = logging.handlers.RotatingFileHandler(
+                    path, maxBytes=512 * 1024, backupCount=1, encoding="utf-8")
+            except OSError:
+                continue
+            handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+            log.addHandler(handler)
+            break
+    return log
+
+
+def say(text):
+    if sys.stdout is not None:  # None under pythonw.exe
+        print(text)
+
+
+def gb(mb):
+    return "%.1f GB" % (mb / 1024) if mb >= 1024 else "%.0f MB" % mb
+
+
+def pct(value):
+    return "    -" if value is None else "%4.1f%%" % value
+
+
+def cmd_collect(con, args):
+    ts = collector.collect(con, if_due=args.if_due)
+    if ts is None:
+        say("No sample stored: none is due, or another run stored one meanwhile.")
+        return
+    owners, took = con.execute(
+        "SELECT (SELECT COUNT(*) FROM owner_sample o WHERE o.ts_ms = s.ts_ms), took_ms FROM sample s WHERE ts_ms = ?",
+        (ts,)).fetchone()
+    say("Stored one sample with %d owners in %.1f seconds." % (owners, took / 1000))
+
+
+def cmd_status(con, args):
+    row = con.execute(
+        "SELECT ts_ms, ram_used_mb, ram_total_mb, commit_used_mb, commit_limit_mb, no_process_mb, cpu_pct, gpu_pct, "
+        "process_count, (SELECT COUNT(*) FROM sample) FROM sample JOIN run_state USING (run) "
+        "ORDER BY ts_ms DESC LIMIT 1").fetchone()
+    if row is None:
+        say("No samples yet. Run: python -m agent_resource_monitor collect")
+        return
+    ts, ram, ram_total, commit, limit, unheld, cpu, gpu, procs, count = row
+    say("Last sample %.0f minutes ago. %d samples stored in %s" % (
+        (store.now_ms() - ts) / 60_000, count, paths.db_path()))
+    say("RAM %s of %s. Committed %s of %s (%.0f%%). CPU %s. GPU %s. %d processes." % (
+        gb(ram), gb(ram_total), gb(commit), gb(limit), 100 * commit / limit, pct(cpu).strip(), pct(gpu).strip(), procs))
+    say("\n%-15s %6s %10s %10s %6s %6s  %s" % ("kind", "procs", "committed", "RAM", "CPU", "GPU", "owner"))
+    for r in con.execute(
+            "SELECT kind, procs, commit_mb, ram_mb, cpu_pct, gpu_pct, label FROM owner_sample JOIN owner ON owner_id = id "
+            "WHERE ts_ms = ? ORDER BY commit_mb DESC LIMIT ?", (ts, args.top)):
+        say("%-15s %6d %10s %10s %6s %6s  %s" % (r[0], r[1], gb(r[2]), gb(r[3]), pct(r[4]), pct(r[5]), r[6]))
+    say("%-15s %6s %10s" % ("(no process)", "", gb(unheld)))
+    for when, kind, detail in con.execute(
+            "SELECT datetime(ts_ms / 1000, 'unixepoch', 'localtime'), kind, detail FROM event ORDER BY id DESC LIMIT 5"):
+        say("Event %s %s: %s" % (when, kind, detail))
+
+
+def cmd_settings(con, args):
+    if args.key is None:
+        for key, value in store.settings(con).items():
+            say("%s = %s" % (key, json.dumps(value)))
+        return
+    if args.value is None:
+        raise ValueError("give a value for %s" % args.key)
+    try:
+        value = json.loads(args.value)
+    except ValueError:
+        if args.key != "never_stop" or args.value.startswith("["):  # a list that lost its quotes
+            raise ValueError("not valid JSON: %s" % args.value) from None
+        value = [args.value]  # Windows PowerShell strips the quotes a JSON list needs
+    store.change_setting(con, args.key, value)
+    say("%s = %s" % (args.key, json.dumps(value)))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="agent_resource_monitor", description="Records who is using this PC.")
+    ap.add_argument("--version", action="version", version=__version__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("collect", help="take and store one sample")
+    c.add_argument("--if-due", action="store_true", help="do nothing until the sampling interval has passed")
+    s = sub.add_parser("status", help="show the last sample")
+    s.add_argument("--top", type=int, default=15, help="how many owners to list")
+    t = sub.add_parser("settings", help="show the settings, or change one")
+    t.add_argument("key", nargs="?", choices=sorted(store.DEFAULTS))
+    t.add_argument("value", nargs="?", help='the new value, such as 10, or "my project" for never_stop')
+    args = ap.parse_args(argv)
+    if sys.stdout is not None:
+        with contextlib.suppress(AttributeError):
+            sys.stdout.reconfigure(errors="replace")  # titles can hold characters the console lacks
+    try:
+        with contextlib.closing(store.connect()) as con:
+            {"collect": cmd_collect, "status": cmd_status, "settings": cmd_settings}[args.cmd](con, args)
+    except Exception as e:
+        _logger().error("%s failed: %s: %s", args.cmd, type(e).__name__, e)
+        if sys.stderr is not None:
+            print("%s failed: %s" % (args.cmd, e), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
