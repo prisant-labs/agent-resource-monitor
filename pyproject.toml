@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-resource-monitor"
+description = "See which AI coding agent session, helper or leftover is using this PC."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["psutil>=7", "pywin32>=306; sys_platform == 'win32'"]
+dynamic = ["version"]
+
+[tool.setuptools]
+packages = ["agent_resource_monitor"]
+
+[tool.setuptools.dynamic]
+version = { attr = "agent_resource_monitor.__version__" }

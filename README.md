@@ -2,12 +2,12 @@
 
 **See which AI coding agent session, helper process or leftover is using your memory, CPU and GPU, keep a history of it, and stop what you no longer need.**
 
-![Status](https://img.shields.io/badge/status-planning-lightgrey?style=flat-square)
+![Status](https://img.shields.io/badge/status-in%20development-yellow?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=flat-square)
 ![Network](https://img.shields.io/badge/network-local%20only-brightgreen?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-> **Planning stage.** No code has been released yet. This README describes what the tool is meant to do.
+> **In development.** The recorder works: it samples memory, CPU and GPU by owner into a local database. There is no page to look at and nothing can be stopped yet. Nothing has been released.
 
 ## The problem
 
@@ -23,6 +23,21 @@ General process tools show these as dozens of identical `node.exe` or `claude.ex
 - **Keep a history.** Memory, CPU and GPU are sampled on a schedule and kept in a local database, 90 days by default. Charts show how each owner changed over days.
 - **Stop what you choose, safely.** Every stop asks for confirmation. The tool checks each process's start time before ending it, so a reused process ID cannot point it at the wrong program.
 - **Log every action.** Each stop, refusal and settings change made in the tool is recorded.
+
+## Try the recorder
+
+It needs Windows, Python 3.12 or later, and two packages.
+
+```powershell
+python -m pip install psutil pywin32
+python -m agent_resource_monitor collect    # take one sample
+python -m agent_resource_monitor status     # show it
+python -m agent_resource_monitor settings   # show the settings
+```
+
+CPU and GPU appear from the second sample on, because they are averages between two samples. To record in the background, run `scripts/register-task.ps1`, which adds a scheduled task. `-Unregister` removes it.
+
+The history is stored in `~/.agent-resource-monitor/`. It holds session titles and folder names, so treat it as private. [The safety model](docs/safety-model.md) lists everything the tool reads and stores.
 
 ## Design principles
 

@@ -1,0 +1,269 @@
+"""Decides which owner each process belongs to. Pure functions on a process table.
+
+A process table is {pid: row}, where a row has pid, ppid, name (lower case), start (creation
+time as an integer Windows FILETIME), ws and priv (MB), cpu (100 ns units), cmd and exe.
+Command lines are used here to classify and to derive short labels, and go no further.
+"""
+
+import re
+from collections import defaultdict
+
+SECOND = 10_000_000          # FILETIME units
+SAME_START = 10_000          # 1 ms: CIM cuts creation times to microseconds
+PARENT_SLACK = SECOND        # a clock correction can make a child look slightly older
+MIN_LEFTOVER_AGE_S = 30 * 60
+
+# Program names live in these tables so that another machine's tools are easy to add.
+BROWSERS = {
+    "msedge.exe": "Microsoft Edge", "chrome.exe": "Google Chrome", "chromium.exe": "Chromium",
+    "brave.exe": "Brave", "firefox.exe": "Firefox", "vivaldi.exe": "Vivaldi", "opera.exe": "Opera",
+}
+CHROMIUM = {"msedge.exe", "chrome.exe", "chromium.exe", "brave.exe", "chrome-headless-shell.exe",
+            "headless_shell.exe"}
+SHELLS = {"bash.exe", "sh.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "conhost.exe"}
+DEV_TOOLS = SHELLS | {
+    "node.exe", "python.exe", "pythonw.exe", "cargo.exe", "rustc.exe", "rust-analyzer.exe",
+    "java.exe", "esbuild.exe", "pnpm.exe", "npm.exe", "npx.exe", "git.exe", "adb.exe", "tsc.exe",
+    "vite.exe", "uv.exe", "uvx.exe", "deno.exe", "bun.exe",
+}
+DESKTOP_FOLDERS = ("\\windowsapps\\", "\\anthropicclaude\\")
+LEFTOVER_KINDS = ("headless-browser", "codex-runtime", "mcp-server", "dev-tool", "shell")
+
+
+# ---------- labels ----------
+
+# Options that take no value, so the word after them is still a program or package name.
+_BARE_OPTIONS = {"-y", "--yes", "-q", "--quiet", "/d", "/s", "--no-warnings", "--enable-source-maps"}
+_PYTHON_BARE = {"-m", "-u", "-b"}
+# One argument with its quotes, so that a quoted value stays one word.
+# A quote that is never closed runs to the end, as it does in Windows.
+_ARGUMENT = re.compile(r"""(?:\\"|"(?:\\"|[^"])*(?:"|$)|[^\s"])+""")
+_SHELL_ARGUMENT = re.compile(r"""(?:\\"|"(?:\\"|[^"])*(?:"|$)|'[^']*(?:'|$)|[^\s"'])+""")
+_VERSION = re.compile(r"(?<=[\w.-])(?:@[\w.^~-]+|==[\w.]+)$")
+_RUNS_A_COMMAND = re.compile(r"""^\s*"?(?:[^"]*[/\\])?(cmd|bash|sh)(?:\.exe)?"?\s(?:.*?\s)??([/-][ck])\s+(.*)$""", re.I | re.S)
+# Sixteen or more letters and digits in a row, with at least one digit: a key, not a name.
+_KEY_SHAPED = re.compile(r"(?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]{16,}")
+MAX_HINT = 48
+
+
+def _program_words(cmd, split=_ARGUMENT):
+    """The words of a command line that name programs, scripts or packages.
+
+    Leaves out options, option values, assignments, URLs and anything shaped like a key.
+    """
+    shell = _RUNS_A_COMMAND.match(cmd)
+    if shell:  # what follows is itself a command line
+        inner = shell.group(3).strip()
+        if inner[:1] in "\"'" and inner[:1] == inner[-1:]:
+            inner = inner[1:-1]
+        return _program_words(inner.replace("^", ""), _SHELL_ARGUMENT)
+    found = [w.strip("\"'^") for w in split.findall(cmd)]
+    python = bool(found) and re.split(r"[/\\]", found[0])[-1].lower().startswith("py")
+    words, value_next = [], False
+    for word in found:
+        if word.startswith("-") or re.fullmatch(r"/[a-zA-Z]", word):
+            low = word.lower()
+            value_next = "=" not in word and low not in _BARE_OPTIONS and not (python and low in _PYTHON_BARE)
+            continue
+        if value_next:
+            value_next = False
+            continue
+        if re.search(r"\s", word) and not re.match(r"[A-Za-z]:[/\\]", word):
+            continue
+        word = _VERSION.sub("", word)
+        if not re.search(r"://|[=?:]@|=|\?", word) and not _KEY_SHAPED.search(re.split(r"[/\\]", word)[-1]):
+            words.append(word)
+    return words
+
+
+def hint_from_cmdline(cmd):
+    """A short label for what a helper runs, such as `@playwright/mcp`, or an empty string.
+
+    Labels are stored, so this must never return an argument that could be a secret.
+    """
+    words = _program_words(cmd)
+    for word in words:
+        m = re.search(r"(?:^|[/\\])(@[\w.-]+)[/\\]([\w.-]+)", word)
+        if m:
+            return (m.group(1) + "/" + m.group(2))[:MAX_HINT]
+    for word in words:
+        m = re.search(r"node_modules[/\\](?!npm[/\\])(\w[\w.-]*)", word)
+        if m:
+            return m.group(1)[:MAX_HINT]
+    names = [re.split(r"[/\\]", word)[-1] for word in words]
+    for name in names:
+        if "mcp" in name.lower() and re.fullmatch(r"[\w.-]+", name):
+            return name[:MAX_HINT]
+    for name in names:
+        if re.fullmatch(r"[\w.-]+\.(?:js|mjs|cjs|py)", name):
+            return name[:MAX_HINT]
+    return ""
+
+
+# ---------- the tree ----------
+
+def linked(procs, pid):
+    """The live parent of pid, or None when it exited or its number was reused."""
+    row = procs[pid]
+    parent = procs.get(row["ppid"])
+    if parent is None or row["ppid"] == pid or parent["start"] > row["start"] + PARENT_SLACK:
+        return None
+    return parent
+
+
+def children_map(procs):
+    kids = defaultdict(list)
+    for pid in procs:
+        parent = linked(procs, pid)
+        if parent is not None:
+            kids[parent["pid"]].append(pid)
+    return kids
+
+
+def subtree(kids, root, stop=()):
+    """root and its descendants. Does not enter any PID in `stop`, and survives a cycle."""
+    out, seen, stack = [], {root}, [root]
+    while stack:
+        pid = stack.pop()
+        out.append(pid)
+        for kid in kids.get(pid, ()):
+            if kid not in seen and kid not in stop:
+                seen.add(kid)
+                stack.append(kid)
+    return out
+
+
+def ancestry(procs, pid):
+    """pid and every live ancestor."""
+    seen = set()
+    while pid in procs and pid not in seen:
+        seen.add(pid)
+        parent = linked(procs, pid)
+        if parent is None:
+            break
+        pid = parent["pid"]
+    return seen
+
+
+# ---------- leftovers ----------
+
+def leftover_kind(procs, kids, pid):
+    """The kind of an orphaned root, or None. Many normal programs have an exited parent."""
+    row = procs[pid]
+    name, low = row["name"], row["cmd"].lower()
+    if name in CHROMIUM:
+        if "--type=" in low:
+            return None
+        temp_profile = "--user-data-dir=" in low and ("\\temp\\" in low or "/tmp/" in low)
+        remote = "--remote-debugging" in low or "--enable-automation" in low
+        headless = "--headless" in low or "headless" in name
+        return "headless-browser" if headless or (remote and temp_profile) else None
+    if name not in DEV_TOOLS and name != "codex.exe":
+        return None
+    tree = [procs[p] for p in subtree(kids, pid)]
+    if any(t["name"] == "codex.exe" and "app-server" in t["cmd"].lower() for t in tree):
+        return "codex-runtime"
+    if name == "codex.exe":
+        return None
+    if "mcp" in hint_from_cmdline(row["cmd"]).lower() or "@modelcontextprotocol" in low:
+        return "mcp-server"
+    return "shell" if name in SHELLS else "dev-tool"
+
+
+def leftover_label(procs, kids, pid, kind):
+    row = procs[pid]
+    if kind == "headless-browser":
+        return BROWSERS.get(row["name"], row["name"]) + " (headless)"
+    if kind == "shell":
+        below = sorted({procs[p]["name"] for p in subtree(kids, pid)[1:]} - {"conhost.exe"})
+        return row["name"] + (" running " + ", ".join(below[:4]) if below else "")
+    hint = hint_from_cmdline(row["cmd"])
+    return row["name"] + ("  " + hint if hint else "")
+
+
+# ---------- owners ----------
+
+def _pid_key(row):
+    return "%d-%d" % (row["pid"], row["start"])
+
+
+def assign(procs, session_files, now, monitor_pid=None):
+    """Give every process except PID 0 exactly one owner.
+
+    now: FILETIME of the reading. monitor_pid: the collector, which with its children is an
+    owner of its own and whose ancestors never count as a leftover. Returns (owners, stale), where `stale` counts session
+    files with no matching process. Each owner has kind, key, label, detail, pids, session.
+    """
+    kids = children_map(procs)
+    claimed = {0}
+    owners = {}
+
+    def claim(kind, key, label, pids, detail=None, session=None):
+        pids = [p for p in pids if p not in claimed]
+        if not pids:
+            return
+        claimed.update(pids)
+        owner = owners.setdefault((kind, key), {
+            "kind": kind, "key": key, "label": label, "detail": detail, "session": session, "pids": []})
+        owner["pids"].extend(pids)
+
+    if monitor_pid in procs:
+        claim("monitor", "", "This monitor", subtree(kids, monitor_pid))
+
+    # Sessions. A session can start another one, so each tree stops at the next session's root.
+    roots, stale = {}, 0
+    for s in session_files:
+        row = procs.get(s["pid"])
+        if row is None or abs(row["start"] - s["start"]) > SAME_START:
+            stale += 1
+        else:
+            roots[s["pid"]] = s
+    for pid, row in procs.items():
+        low = row["cmd"].lower()
+        if pid not in roots and row["name"] == "claude.exe" and "claude-code\\" in low and "stream-json" in low:
+            roots[pid] = None
+    # Newest first: when one session ID is live twice, the newer process describes it.
+    for pid, s in sorted(roots.items(), key=lambda r: -procs[r[0]]["start"]):
+        tree = subtree(kids, pid, stop=roots)
+        if s is not None:
+            claim("session", s["session_id"], s["title"] or "Untitled session", tree, session=s)
+        else:
+            claim("session", _pid_key(procs[pid]), "Session with no file", tree, detail="no-file")
+
+    # Leftovers, after sessions: a session under an orphaned shell is a session.
+    protect = claimed | ancestry(procs, monitor_pid)
+    for pid, row in procs.items():
+        if pid in (0, 4) or pid in claimed or linked(procs, pid) is not None:
+            continue
+        if now - row["start"] < MIN_LEFTOVER_AGE_S * SECOND:
+            continue
+        kind = leftover_kind(procs, kids, pid)
+        if kind is None:
+            continue
+        tree = subtree(kids, pid)
+        if protect.isdisjoint(tree):
+            claim("leftover", _pid_key(row), leftover_label(procs, kids, pid, kind), tree, detail=kind)
+
+    # Codex trees in use. Only the topmost codex.exe starts one.
+    for pid, row in procs.items():
+        if row["name"] != "codex.exe" or pid in claimed:
+            continue
+        above = ancestry(procs, pid) - {pid}
+        if any(procs[a]["name"] == "codex.exe" and a not in claimed for a in above):
+            continue
+        parent = linked(procs, pid)
+        claim("codex", _pid_key(row), "Codex", subtree(kids, pid, stop=claimed),
+              detail=parent["name"] if parent else None)
+
+    for pid, row in procs.items():
+        if row["name"] == "claude.exe" and pid not in claimed and any(f in row["exe"].lower() for f in DESKTOP_FOLDERS):
+            claim("claude-desktop", "", "Claude desktop app", subtree(kids, pid, stop=claimed))
+
+    for pid, row in procs.items():
+        if pid not in claimed:
+            name = row["name"] or "unknown"
+            if name in BROWSERS:
+                claim("browser", name, BROWSERS[name], [pid])
+            else:
+                claim("program", name, name, [pid])
+    return list(owners.values()), stale
