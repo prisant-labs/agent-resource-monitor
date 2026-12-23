@@ -13,5 +13,7 @@ All notable changes to this project are documented in this file. The format foll
 - The helpers inside Codex, with the number of copies, memory, CPU and age of each. They are kept as long as raw samples.
 - `forget-titles`, which deletes the titles and folders of old sessions, and the `title_days` setting, which does it daily and is off by default.
 - Databases from the first schema version are upgraded when the tool opens them.
+- `screen`, a local page that shows sessions, leftovers, Codex helpers and other programs by memory, and can stop one idle session or leftover at a time after a confirmation. Every stop, refusal and cancellation is logged.
+- An event when samples are missing although the PC was awake.
 - A script that registers the collector as a scheduled task.
 - `AGENTS.md` and a page on the safety model.

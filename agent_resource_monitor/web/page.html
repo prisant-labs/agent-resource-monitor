@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Resource Monitor</title>
+<link rel="stylesheet" href="/page.css">
+<script src="/api.js" defer></script>
+<script src="/page.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">Agent Resource Monitor</div>
+  <div class="top-right">
+    <span id="fresh" role="status">Reading this PC…</span>
+    <button class="btn small" type="button" id="refresh">Refresh</button>
+  </div>
+</header>
+
+<main>
+  <div class="notice" id="notice" role="alert" hidden></div>
+
+  <section class="hero" aria-label="Committed memory">
+    <h1 id="headline">Reading this PC…</h1>
+    <p id="summary"></p>
+  </section>
+
+  <section class="panel" id="barPanel" hidden>
+    <div class="bar-head"><span>Committed memory by owner</span><span class="num" id="barLimit"></span></div>
+    <div class="bar" id="bar" role="img"></div>
+    <ul class="legend" id="legend"></ul>
+    <p class="note">Windows refuses new memory at the limit, even while RAM is free.</p>
+  </section>
+
+  <section id="sessionsPart" hidden>
+    <h2>Claude sessions <span class="count num" id="sessionsCount"></span></h2>
+    <p class="note" id="sessionsNote"></p>
+    <div class="scroll" id="sessions"></div>
+  </section>
+
+  <section id="leftoversPart" hidden>
+    <h2>Leftovers <span class="count num" id="leftoversCount"></span></h2>
+    <p class="note">Helpers and browsers that have run for over 30 minutes and whose starting program has exited.</p>
+    <div class="scroll" id="leftovers"></div>
+  </section>
+
+  <section id="codexPart" hidden>
+    <h2>Inside Codex</h2>
+    <p class="note">Codex starts its own copies of these helpers. They are shown here but cannot be stopped from this page.</p>
+    <div class="scroll" id="codex"></div>
+  </section>
+
+  <section id="programsPart" hidden>
+    <h2>Largest other programs</h2>
+    <div class="scroll" id="programs"></div>
+  </section>
+
+  <section id="activityPart" hidden>
+    <h2>Recent activity</h2>
+    <div class="scroll" id="activity"></div>
+  </section>
+</main>
+
+<dialog id="ask" aria-labelledby="askTitle" aria-describedby="askWhat askWhere askCautions askAfter">
+  <div class="dlg">
+    <h2 id="askTitle"></h2>
+    <p class="lead" id="askWhat"></p>
+    <p class="where" id="askWhere"></p>
+    <dl class="facts" id="askFacts"></dl>
+    <ul class="cautions" id="askCautions"></ul>
+    <p id="askAfter"></p>
+    <details id="askTree"><summary></summary><div class="tree"></div></details>
+    <div id="askResult" role="status"></div>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn" type="button" id="askCancel">Cancel</button>
+    <button class="btn danger" type="button" id="askGo"></button>
+  </div>
+</dialog>
+</body>
+</html>

@@ -14,6 +14,7 @@ dynamic = ["version"]
 
 [tool.setuptools]
 packages = ["agent_resource_monitor"]
+package-data = { agent_resource_monitor = ["web/*"] }
 
 [tool.setuptools.dynamic]
 version = { attr = "agent_resource_monitor.__version__" }

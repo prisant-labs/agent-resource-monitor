@@ -187,6 +187,31 @@ def ancestry(procs, pid):
     return seen
 
 
+def _has_option(row, option):
+    """Whether a command line has an option that starts like this. A web address can hold the same text."""
+    return re.search(r"""(?:^|[\s"'])""" + re.escape(option), row["cmd"].lower()) is not None
+
+
+def is_automated(row):
+    """Whether a Chromium main process was started by a script and not by a person."""
+    low = row["cmd"].lower()
+    temp_profile = _has_option(row, "--user-data-dir=") and ("\\temp\\" in low or "/tmp/" in low)
+    remote = _has_option(row, "--remote-debugging") or _has_option(row, "--enable-automation")
+    return _has_option(row, "--headless") or "headless" in row["name"] or (remote and temp_profile)
+
+
+def is_own_app(row):
+    """Whether this is a browser a person uses, or the Claude desktop app.
+
+    A program opened from a session is part of its tree, and must not be closed with it.
+    """
+    if row["name"] == "firefox.exe" and re.search(r"\s-(?:headless|contentproc)\b", row["cmd"]):
+        return False  # a script started it without a window, or it is a part of another Firefox
+    if row["name"] in CHROMIUM or row["name"] in BROWSERS:
+        return not _has_option(row, "--type=") and not is_automated(row)
+    return row["name"] == "claude.exe" and any(f in row["exe"].lower() for f in DESKTOP_FOLDERS)
+
+
 # ---------- leftovers ----------
 
 def leftover_kind(procs, kids, pid):
@@ -194,12 +219,9 @@ def leftover_kind(procs, kids, pid):
     row = procs[pid]
     name, low = row["name"], row["cmd"].lower()
     if name in CHROMIUM:
-        if "--type=" in low:
+        if _has_option(row, "--type="):
             return None
-        temp_profile = "--user-data-dir=" in low and ("\\temp\\" in low or "/tmp/" in low)
-        remote = "--remote-debugging" in low or "--enable-automation" in low
-        headless = "--headless" in low or "headless" in name
-        return "headless-browser" if headless or (remote and temp_profile) else None
+        return "headless-browser" if is_automated(row) else None
     if name not in DEV_TOOLS and name != "codex.exe":
         return None
     tree = [procs[p] for p in subtree(kids, pid)]
@@ -298,7 +320,7 @@ def assign(procs, session_files, now, monitor_pid=None):
     for pid, s in sorted(roots.items(), key=lambda r: -procs[r[0]]["start"]):
         tree = subtree(kids, pid, stop=roots)
         if s is not None:
-            claim("session", s["session_id"], s["title"] or "Untitled session", tree, session=s)
+            claim("session", s["session_id"], (s["title"] or "").strip() or "Untitled session", tree, session=s)
         else:
             claim("session", _pid_key(procs[pid]), "Session with no file", tree, detail="no-file")
 

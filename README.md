@@ -7,7 +7,7 @@
 ![Network](https://img.shields.io/badge/network-local%20only-brightgreen?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-> **In development.** The recorder works: it samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. There is no page to look at and nothing can be stopped yet. Nothing has been released.
+> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen shows what uses memory now, and can stop idle sessions and leftovers. There are no history charts yet. Nothing has been released.
 
 ## The problem
 
@@ -26,7 +26,7 @@ General process tools show these as dozens of identical `node.exe` or `claude.ex
 - **Stop what you choose, safely.** Every stop asks for confirmation. The tool checks each process's start time before ending it, so a reused process ID cannot point it at the wrong program.
 - **Log every action.** Each stop, refusal and settings change made in the tool is recorded.
 
-## Try the recorder
+## Try it
 
 It needs Windows, Python 3.12 or later, and two packages.
 
@@ -34,6 +34,7 @@ It needs Windows, Python 3.12 or later, and two packages.
 python -m pip install psutil pywin32
 python -m agent_resource_monitor collect    # take one sample
 python -m agent_resource_monitor status     # show it
+python -m agent_resource_monitor screen     # open the screen in your browser
 python -m agent_resource_monitor settings   # show the settings
 python -m agent_resource_monitor test-warning      # check that notifications appear
 python -m agent_resource_monitor forget-titles 30  # count sessions not seen for 30 days; --yes deletes their titles
@@ -42,6 +43,16 @@ python -m agent_resource_monitor forget-titles 30  # count sessions not seen for
 CPU and GPU appear from the second sample on, because they are averages between two samples. To record in the background, run `scripts/register-task.ps1`, which adds a scheduled task. `-Unregister` removes it.
 
 The history is stored in `~/.agent-resource-monitor/`. It holds session titles and folder names, so treat it as private. [The safety model](docs/safety-model.md) lists everything the tool reads and stores.
+
+## The screen
+
+`screen` opens a page that lists agent sessions, leftovers, Codex helpers and the largest other programs, by memory. Sessions can also be sorted by idle time.
+
+**Stop** appears beside idle sessions and leftovers. It first asks, and shows what would end, how much memory that frees, and any work that seems to be running underneath. Everything is then checked again before anything ends. A session that is working or waiting for you cannot be stopped. A stopped session from the Claude app keeps its conversation, and a new message starts it again.
+
+To protect something for good, put a word from its title, folder or program name on the never-stop list: `python -m agent_resource_monitor settings never_stop "my-project"`. This replaces the whole list.
+
+The page is served on this PC only, and closes by itself 10 minutes after its tab is closed.
 
 ## Design principles
 
