@@ -151,6 +151,7 @@ class Due(unittest.TestCase):
         self.assertEqual((minutes(85), minutes(86)), (5, 1))
         self.assertEqual(minutes(90, interval_min=1, pressure_interval_min=10), 1)
 
+    @mock.patch.object(machine, "memory_totals", lambda: {"commit_used": 10, "commit_limit": 100})
     def test_nothing_is_read_when_no_sample_is_due(self):
         with database() as con:
             now = reading(table())
@@ -264,7 +265,8 @@ class CommandLine(unittest.TestCase):
 
     def test_a_failed_read_stores_nothing_logs_and_exits_1(self):
         with tempfile.TemporaryDirectory() as d:
-            with mock.patch.object(machine, "read_processes", side_effect=machine.ReadError("no table")):
+            with mock.patch.object(machine, "read_processes", side_effect=machine.ReadError("no table")), \
+                    mock.patch.object(machine, "notify"):  # this PC may really be short of memory
                 self.assertEqual(self.run_cli(d, "collect"), 1)
             self.assertIn("no table", Path(d, "collector.log").read_text(encoding="utf-8"))
             with contextlib.closing(sqlite3.connect(Path(d) / "monitor.db")) as con:

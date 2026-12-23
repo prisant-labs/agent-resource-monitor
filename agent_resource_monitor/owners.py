@@ -83,7 +83,8 @@ def hint_from_cmdline(cmd):
     """
     words = _program_words(cmd)
     for word in words:
-        m = re.search(r"(?:^|[/\\])(@[\w.-]+)[/\\]([\w.-]+)", word)
+        # A package, not any folder that happens to start with @.
+        m = re.search(r"(?:^|node_modules[/\\])(@[\w.-]+)[/\\]([\w.-]+)", word)
         if m:
             return (m.group(1) + "/" + m.group(2))[:MAX_HINT]
     for word in words:
@@ -98,6 +99,47 @@ def hint_from_cmdline(cmd):
         if re.fullmatch(r"[\w.-]+\.(?:js|mjs|cjs|py)", name):
             return name[:MAX_HINT]
     return ""
+
+
+_RUNNERS = {("npx",), ("pnpx",), ("bunx",), ("uvx",), ("npm", "exec"), ("npm", "x"), ("pnpm", "dlx"),
+            ("yarn", "dlx"), ("bun", "x"), ("pipx", "run"), ("uv", "tool", "run")}
+_PACKAGE = re.compile(r"(?:@[\w.-]+/)?\w[\w.-]*")
+_SCRIPT = re.compile(r".+\.(?:[cm]?[jt]sx?|py|sh|ps1|cmd|bat)", re.I)
+
+
+def _program(word):
+    return re.sub(r"\.(?:exe|cmd|bat|ps1)$", "", re.split(r"[/\\]", word)[-1].lower())
+
+
+def package_from_cmdline(cmd):
+    """The package or MCP server that a command runs, or an empty string.
+
+    For commands that an agent may run on the user's own files. It looks only at what is being
+    run and never at the arguments, so it cannot return the name of a file or folder.
+    """
+    words = _program_words(cmd)
+    if not words:
+        return ""
+    run = [_program(words[0]), *words[1:]]
+    if run[0] in ("node", "bun", "deno") and len(run) > 1:
+        installed = re.match(r".*node_modules[/\\]((?:@[\w.-]+[/\\])?\w[\w.-]*)", run[1])
+        if installed and installed.group(1) != "npm":
+            return installed.group(1).replace("\\", "/")[:MAX_HINT]
+        if _program(run[1]) in ("npx-cli.js", "npm-cli.js"):  # how npx and npm start on Windows
+            run = [_program(run[1])[:3], *run[2:]]
+    for length in (1, 2, 3):
+        if tuple(run[:length]) in _RUNNERS and len(run) > length:
+            name = run[length]
+            return name[:MAX_HINT] if _PACKAGE.fullmatch(name) and not _SCRIPT.fullmatch(name) else ""
+    module = None
+    if run[0].startswith("py") and re.search(r"\s-m\s", cmd):
+        module = run[1:2]
+    elif run[:2] == ["uv", "run"]:
+        module = run[2:3]
+    # These also run the user's own code, so only a name that says it is an MCP server counts.
+    if module and "mcp" in module[0].lower() and re.fullmatch(r"[\w.-]+", module[0]) and not _SCRIPT.fullmatch(module[0]):
+        return module[0][:MAX_HINT]
+    return run[0][:MAX_HINT] if "mcp" in run[0] and re.fullmatch(r"[\w.-]+", run[0]) else ""
 
 
 # ---------- the tree ----------
@@ -179,6 +221,36 @@ def leftover_label(procs, kids, pid, kind):
         return row["name"] + (" running " + ", ".join(below[:4]) if below else "")
     hint = hint_from_cmdline(row["cmd"])
     return row["name"] + ("  " + hint if hint else "")
+
+
+# ---------- what is inside a Codex tree ----------
+
+CODEX_ITSELF = "Codex itself"
+
+
+def helpers(procs, pids):
+    """Split a Codex tree into the helpers Codex started, as {name: {copy's root PID: [pid]}}.
+
+    Each process that codex.exe starts is one copy of a helper, with everything below it. A
+    codex.exe further down counts as Codex too, so the copies it starts are counted as well.
+    `pids` must list each parent before its children, as `subtree` does.
+    """
+    root = {}  # {pid: the copy it belongs to, or None for Codex itself}
+    for pid in pids:
+        row, parent = procs[pid], linked(procs, pid)
+        above = root.get(parent["pid"]) if parent is not None else None
+        if above is not None and row["name"] != "codex.exe":
+            root[pid] = above
+        else:  # Codex, or started by Codex
+            root[pid] = None if row["name"] in ("codex.exe", "conhost.exe") else pid
+    out = defaultdict(lambda: defaultdict(list))
+    for pid, top in root.items():
+        if top is None:
+            name = CODEX_ITSELF
+        else:
+            name = package_from_cmdline(procs[top]["cmd"]) or procs[top]["name"] or "unknown"
+        out[name][top].append(pid)
+    return out
 
 
 # ---------- owners ----------

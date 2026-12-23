@@ -7,7 +7,7 @@
 ![Network](https://img.shields.io/badge/network-local%20only-brightgreen?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-> **In development.** The recorder works: it samples memory, CPU and GPU by owner into a local database. There is no page to look at and nothing can be stopped yet. Nothing has been released.
+> **In development.** The recorder works: it samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. There is no page to look at and nothing can be stopped yet. Nothing has been released.
 
 ## The problem
 
@@ -20,6 +20,8 @@ General process tools show these as dozens of identical `node.exe` or `claude.ex
 - **Show memory by owner.** Each agent session is listed under its own name, with its whole process tree. Codex, browsers and other programs appear as owners too.
 - **Find leftovers.** Process trees whose launcher has exited are listed as their own rows, grouped by kind.
 - **Track committed memory, not just RAM.** Windows refuses new memory at the commit limit, even when RAM looks free, so the tool shows both.
+- **Look inside Codex.** Codex starts its own set of helper servers. The tool counts the copies of each, with their memory, CPU and age.
+- **Warn before memory runs out.** A Windows notification at 85 percent committed names the largest owners.
 - **Keep a history.** Memory, CPU and GPU are sampled on a schedule and kept in a local database, 90 days by default. Charts show how each owner changed over days.
 - **Stop what you choose, safely.** Every stop asks for confirmation. The tool checks each process's start time before ending it, so a reused process ID cannot point it at the wrong program.
 - **Log every action.** Each stop, refusal and settings change made in the tool is recorded.
@@ -33,6 +35,8 @@ python -m pip install psutil pywin32
 python -m agent_resource_monitor collect    # take one sample
 python -m agent_resource_monitor status     # show it
 python -m agent_resource_monitor settings   # show the settings
+python -m agent_resource_monitor test-warning      # check that notifications appear
+python -m agent_resource_monitor forget-titles 30  # count sessions not seen for 30 days; --yes deletes their titles
 ```
 
 CPU and GPU appear from the second sample on, because they are averages between two samples. To record in the background, run `scripts/register-task.ps1`, which adds a scheduled task. `-Unregister` removes it.

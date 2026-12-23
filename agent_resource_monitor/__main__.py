@@ -1,4 +1,4 @@
-"""Command line: python -m agent_resource_monitor collect | status | settings"""
+"""Command line: python -m agent_resource_monitor collect | status | settings | forget-titles | test-warning"""
 
 import argparse
 import contextlib
@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import __version__, collector, paths, store
+from . import __version__, collector, machine, paths, store
 
 
 def _logger():
@@ -44,7 +44,7 @@ def pct(value):
 
 
 def cmd_collect(con, args):
-    ts = collector.collect(con, if_due=args.if_due)
+    ts = collector.collect(con, if_due=args.if_due, notify=machine.notify)
     if ts is None:
         say("No sample stored: none is due, or another run stored one meanwhile.")
         return
@@ -54,6 +54,17 @@ def cmd_collect(con, args):
     say("Stored one sample with %d owners in %.1f seconds." % (owners, took / 1000))
 
 
+def ago(ms):
+    minutes = ms / 60_000
+    return "%.0f min" % minutes if minutes < 90 else "%.0f h" % (minutes / 60)
+
+
+def say_events(con):
+    for when, kind, detail in con.execute(
+            "SELECT datetime(ts_ms / 1000, 'unixepoch', 'localtime'), kind, detail FROM event ORDER BY id DESC LIMIT 5"):
+        say("Event %s %s: %s" % (when, kind, detail))
+
+
 def cmd_status(con, args):
     row = con.execute(
         "SELECT ts_ms, ram_used_mb, ram_total_mb, commit_used_mb, commit_limit_mb, no_process_mb, cpu_pct, gpu_pct, "
@@ -61,6 +72,7 @@ def cmd_status(con, args):
         "ORDER BY ts_ms DESC LIMIT 1").fetchone()
     if row is None:
         say("No samples yet. Run: python -m agent_resource_monitor collect")
+        say_events(con)
         return
     ts, ram, ram_total, commit, limit, unheld, cpu, gpu, procs, count = row
     say("Last sample %.0f minutes ago. %d samples stored in %s" % (
@@ -73,9 +85,17 @@ def cmd_status(con, args):
             "WHERE ts_ms = ? ORDER BY commit_mb DESC LIMIT ?", (ts, args.top)):
         say("%-15s %6d %10s %10s %6s %6s  %s" % (r[0], r[1], gb(r[2]), gb(r[3]), pct(r[4]), pct(r[5]), r[6]))
     say("%-15s %6s %10s" % ("(no process)", "", gb(unheld)))
-    for when, kind, detail in con.execute(
-            "SELECT datetime(ts_ms / 1000, 'unixepoch', 'localtime'), kind, detail FROM event ORDER BY id DESC LIMIT 5"):
-        say("Event %s %s: %s" % (when, kind, detail))
+    helpers = con.execute(
+        "SELECT name, SUM(copies), SUM(procs), SUM(commit_mb), SUM(cpu_pct), MIN(oldest_ms), MAX(newest_ms) "
+        "FROM helper_sample WHERE ts_ms = ? GROUP BY name ORDER BY 4 DESC LIMIT ?", (ts, args.top)).fetchall()
+    if helpers:
+        say("\nInside Codex\n%6s %6s %10s %6s %8s %8s  %s" % (
+            "copies", "procs", "committed", "CPU", "newest", "oldest", "helper"))
+    for name, copies, procs, commit, cpu, oldest, newest in helpers:
+        say("%6d %6d %10s %6s %8s %8s  %s" % (
+            copies, procs, gb(commit), pct(cpu), "-" if newest is None else ago(ts - newest),
+            "-" if oldest is None else ago(ts - oldest), name))
+    say_events(con)
 
 
 def cmd_settings(con, args):
@@ -95,6 +115,32 @@ def cmd_settings(con, args):
     say("%s = %s" % (args.key, json.dumps(value)))
 
 
+def _days(text):
+    days = int(text)
+    if not 0 <= days <= 3650:
+        raise argparse.ArgumentTypeError("give a number of days from 0 to 3650")
+    return days
+
+
+def cmd_forget_titles(con, args):
+    before = store.titles_before(args.days, store.now_ms())
+    which = "not seen for %d days" % args.days if args.days else "of any age"
+    if not args.yes:
+        say("%d sessions %s have a title or folder stored. Add --yes to delete those. This cannot be undone." % (
+            store.count_titles(con, before), which))
+        return
+    count = store.forget_titles(con, before, args.days)
+    say("Deleted the titles and folders of %d sessions %s. Their figures stay." % (count, which))
+    if not store.scrub(con):
+        raise RuntimeError("old copies of the text may still be in the file, because the database was in use "
+                           "or the disk is nearly full. The next daily clean-up tries again")
+
+
+def cmd_test_warning(con, args):
+    machine.notify("Test from Agent Resource Monitor", "Warnings about memory will look like this.")
+    say("Sent a test notification. If none appeared, check Do not disturb in Windows.")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="agent_resource_monitor", description="Records who is using this PC.")
     ap.add_argument("--version", action="version", version=__version__)
@@ -106,13 +152,18 @@ def main(argv=None):
     t = sub.add_parser("settings", help="show the settings, or change one")
     t.add_argument("key", nargs="?", choices=sorted(store.DEFAULTS))
     t.add_argument("value", nargs="?", help='the new value, such as 10, or "my project" for never_stop')
+    f = sub.add_parser("forget-titles", help="delete the stored titles and folders of old sessions")
+    f.add_argument("days", type=_days, help="sessions not seen for this many days. 0 means all of them")
+    f.add_argument("--yes", action="store_true", help="delete them. Without this, only count them")
+    sub.add_parser("test-warning", help="show a test notification")
     args = ap.parse_args(argv)
     if sys.stdout is not None:
         with contextlib.suppress(AttributeError):
             sys.stdout.reconfigure(errors="replace")  # titles can hold characters the console lacks
     try:
         with contextlib.closing(store.connect()) as con:
-            {"collect": cmd_collect, "status": cmd_status, "settings": cmd_settings}[args.cmd](con, args)
+            {"collect": cmd_collect, "status": cmd_status, "settings": cmd_settings,
+             "forget-titles": cmd_forget_titles, "test-warning": cmd_test_warning}[args.cmd](con, args)
     except Exception as e:
         _logger().error("%s failed: %s: %s", args.cmd, type(e).__name__, e)
         if sys.stderr is not None:
