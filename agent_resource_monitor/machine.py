@@ -1,10 +1,11 @@
-"""Reads this PC, and shows a notification. Nothing here changes or ends another program.
+"""Reads this PC, shows a notification and, for stop.py only, ends a process.
 
 The process table comes from one CIM query rather than psutil: psutil reads each process on
 its own, which took about three minutes for 1,800 processes where the query took seconds.
 """
 
 import ctypes
+import ctypes.wintypes
 import json
 import os
 import re
@@ -272,6 +273,81 @@ def notify(title, text):
                           env={**os.environ, "AGENT_RESOURCE_MONITOR_TOAST": toast}).strip()
     if setting != "Enabled":
         raise NotificationsOff("Windows has notifications turned off (%s)" % (setting[:100] or "no answer"))
+
+
+# ---------- ending a process ----------
+
+class StopError(Exception):
+    """A process may not or could not be ended. The text is for the person who asked."""
+
+
+def _process_api():
+    from ctypes import wintypes as w
+    k = _kernel32()
+    k.OpenProcess.argtypes, k.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
+    k.GetProcessTimes.argtypes = [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 4
+    k.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
+    k.WaitForSingleObject.argtypes, k.WaitForSingleObject.restype = [w.HANDLE, w.DWORD], w.DWORD
+    k.CloseHandle.argtypes = [w.HANDLE]
+    return k
+
+
+class Held:
+    """A process held open. Windows cannot give its number to another one until `close`."""
+
+    def __init__(self, handle, api):
+        self._handle, self._api = handle, api
+
+    def exited(self, wait_s=0.0):
+        return self._api.WaitForSingleObject(self._handle, round(wait_s * 1000)) == 0
+
+    def start(self):
+        times = [ctypes.wintypes.FILETIME() for _ in range(4)]
+        if not self._api.GetProcessTimes(self._handle, *map(ctypes.byref, times)):
+            raise StopError("Windows did not say when one of its processes started.")
+        return times[0].dwHighDateTime << 32 | times[0].dwLowDateTime
+
+    def end(self):
+        if not self._api.TerminateProcess(self._handle, 1) and not self.exited(1):
+            raise StopError("Windows refused (error %d)" % ctypes.get_last_error())
+
+    def close(self):
+        self._api.CloseHandle(self._handle)
+
+
+def _user_of(handle):
+    import win32security
+    token = win32security.OpenProcessToken(handle, win32security.TOKEN_QUERY)
+    return win32security.GetTokenInformation(token, win32security.TokenUser)[0]
+
+
+def hold(row):
+    """Open a process so that it can be ended, or None when it has exited already.
+
+    Raises StopError unless it is certainly the process in `row` and belongs to this user.
+    """
+    api = _process_api()
+    terminate, limited, synchronize, no_such_process = 0x1, 0x1000, 0x100000, 87
+    handle = api.OpenProcess(terminate | limited | synchronize, False, row["pid"])
+    if not handle:
+        if ctypes.get_last_error() == no_such_process:
+            return None
+        raise StopError("Windows does not let this tool end %s." % row["name"])
+    held = Held(handle, api)
+    try:
+        if held.exited() or abs(held.start() - row["start"]) > SAME_START:
+            held.close()  # it exited, and its number may already belong to something else
+            return None
+        try:
+            own = _user_of(handle) == _user_of(api.GetCurrentProcess())
+        except Exception:  # pywintypes.error, or no pywin32
+            own = False
+        if not own:
+            raise StopError("%s does not belong to you." % row["name"])
+        return held
+    except StopError:
+        held.close()
+        raise
 
 
 def read():

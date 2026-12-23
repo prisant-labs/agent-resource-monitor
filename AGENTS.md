@@ -31,6 +31,8 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/owners.py` | Gives each process one owner. Pure functions |
 | `agent_resource_monitor/usage.py` | CPU and GPU averages between two readings. Pure functions |
 | `agent_resource_monitor/warning.py` | When to warn about memory, and the text. Pure functions |
+| `agent_resource_monitor/stop.py` | What may be stopped, the checks, and the stop itself |
+| `agent_resource_monitor/screen.py` | The screen's local web server. The page is in `web/` |
 | `agent_resource_monitor/store.py` | SQLite schema, settings and the hourly roll-up |
 | `agent_resource_monitor/collector.py` | One run, from reading to storing |
 
@@ -42,4 +44,6 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 - Owners' GPU figures do not add up to the machine's, because each shows its busiest engine.
 - A schema change needs a new `SCHEMA_VERSION` and a step in `MIGRATIONS`. People's history cannot be recreated.
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
+- To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Nothing else can then be stopped.
+- The page sets text with `textContent` only. Titles come from other programs.
 - `collect()` shows no notification unless it is given `notify`. Keep it that way, so that tests stay silent.

@@ -1,0 +1,333 @@
+"""The web server's defences, and what it tells the page. No test here ends a process."""
+
+import contextlib
+import http.client
+import json
+import socket
+import sqlite3
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from agent_resource_monitor import machine, screen, store
+
+from .helpers import SECOND, proc, reading, session, table
+from .test_helpers_and_titles import TREE as CODEX_TREE
+from .test_records import one, take
+from .test_stop import KID, ORPHAN, ROOT, Fake
+
+TITLE = "<img src=x onerror=alert(1)> \u201cq\u201d"
+
+
+class Case(unittest.TestCase):
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "monitor.db"
+        self.rows, self.files = [ROOT, KID, ORPHAN, *CODEX_TREE], [session(ROOT, title=TITLE)]
+        self.reads = 0
+        self.monitor = screen.Monitor(connect=lambda: store.connect(self.path), read=self.read,
+                                      read_sessions=lambda: (list(self.files), 0, set()), me=-1, only=set())
+        self.server = screen.Server(self.monitor)
+        thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(self.server.shutdown)
+        uss = mock.patch.object(machine, "uss_mb", lambda row: (row["ws"] / 2, False))
+        uss.start()
+        self.addCleanup(uss.stop)
+
+    def read(self):
+        self.reads += 1
+        return reading(table(*self.rows), at_s=self.reads)
+
+    def ask(self, method, path, body=None, **headers):
+        """One request. A header given as None is left out."""
+        all_headers = {"Host": self.server.host, "X-Monitor-Token": self.server.token}
+        if method == "POST":
+            all_headers |= {"Origin": self.server.origin, "Content-Type": "application/json"}
+        all_headers |= {k.replace("_", "-"): v for k, v in headers.items()}
+        con = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
+        with contextlib.closing(con):
+            con.putrequest(method, path, skip_host=True)
+            raw = b"" if body is None else body if isinstance(body, bytes) else json.dumps(body).encode()
+            for k, v in all_headers.items():
+                if v is not None:
+                    con.putheader(k, v)
+            if body is not None and "Content-Length" not in all_headers:
+                con.putheader("Content-Length", str(len(raw)))
+            con.endheaders(raw)
+            answer = con.getresponse()
+            text = answer.read()
+            return answer.status, json.loads(text) if answer.getheader("Content-Type").startswith("application/json") else text, answer
+
+    def activity(self):
+        with contextlib.closing(store.connect(self.path)) as con:
+            return con.execute("SELECT outcome, target_kind, target_key FROM activity ORDER BY id").fetchall()
+
+
+class Defences(Case):
+
+    def test_data_needs_the_token_the_host_and_no_other_origin(self):
+        self.assertEqual(self.ask("GET", "/api/page")[0], 200)
+        for bad in ({"X_Monitor_Token": None}, {"X_Monitor_Token": "x"}, {"X_Monitor_Token": "\u00e9"}, {"Host": "evil.example"},
+                    {"Host": "localhost:%d" % self.server.server_address[1]}, {"Host": None}, {"Origin": "https://evil.example"},
+                    {"Origin": "null"}):
+            before = self.reads
+            self.assertEqual((self.ask("GET", "/api/page", **bad)[0], self.reads), (403, before), bad)
+
+    def test_a_stop_needs_all_of_it_and_json(self):
+        page = self.ask("GET", "/api/page")[1]["id"]
+        body = {"page": page, "kind": "session", "key": "s1"}
+        for path in ("/api/stop", "/api/cancel"):
+            for bad in ({"X_Monitor_Token": None}, {"Host": "evil.example"}, {"Origin": None}, {"Origin": "https://evil.example"},
+                        {"Content_Type": "text/plain"}, {"Content_Type": None}):
+                self.assertEqual(self.ask("POST", path, body, **bad)[0], 403, bad)
+            self.assertIn(self.ask("GET", path)[0], (403, 404))
+        self.assertEqual(self.activity(), [])
+
+    def test_a_malformed_stop_is_refused(self):
+        good = {"page": "x", "kind": "session", "key": "s1"}
+        for bad in (b"", b"{", b"[]", b"1", {"page": "x"}, {**good, "key": 5}, {**good, "key": ["s1"]}, {**good, "key": "x" * 5000}, b"[" * 4000):
+            self.assertEqual(self.ask("POST", "/api/stop", bad)[0], 400, bad)
+        self.assertEqual(self.ask("POST", "/api/stop", good, Content_Length="-5")[0], 400)
+        self.assertEqual(self.ask("POST", "/api/other", good)[0], 404)
+
+    def test_the_page_itself_holds_nothing_private_and_loads_nothing_from_elsewhere(self):
+        for path in screen.FILES:
+            status, text, answer = self.ask("GET", path, X_Monitor_Token=None)
+            self.assertEqual(status, 200)
+            self.assertNotIn(self.server.token.encode(), text)
+            self.assertNotRegex(text, rb"https?://|innerHTML|insertAdjacentHTML|document\.write|eval\(")
+            self.assertIn("default-src 'none'", answer.getheader("Content-Security-Policy"))
+            self.assertNotIn("unsafe", answer.getheader("Content-Security-Policy"))
+            self.assertEqual((answer.getheader("Cache-Control"), answer.getheader("Access-Control-Allow-Origin")), ("no-store", None))
+        for path in ("/../store.py", "/web/page.js", "/api", "//evil.example", "/page.js?x"):
+            self.assertEqual(self.ask("GET", path)[0], 404, path)
+        self.assertEqual(self.ask("GET", "/", Host="evil.example")[0], 403)
+        self.assertEqual((answer.getheader("X-Content-Type-Options"), answer.getheader("Referrer-Policy")), ("nosniff", "no-referrer"))
+        self.assertEqual(answer.getheader("Content-Security-Policy"), "default-src 'none'; script-src 'self'; style-src 'self'; "
+                         "connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+    def test_a_refusal_arrives_even_when_the_body_is_late(self):
+        for size in (10, 5000):
+            with socket.create_connection(self.server.server_address, timeout=10) as s:
+                s.sendall(b"POST /api/stop HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n" % size)
+                time.sleep(0.05)
+                s.sendall(b"x" * size)
+                self.assertIn(b" 403 ", s.makefile("rb").readline())
+
+    def test_it_listens_on_this_pc_only_and_shares_its_port_with_nobody(self):
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+        with self.assertRaises(OSError):
+            screen.Server(self.monitor, port=self.server.server_address[1])
+
+    def test_an_error_says_nothing_about_the_inside(self):
+        lines = []
+        self.server.log = lines.append
+        with mock.patch.object(self.monitor, "page", side_effect=RuntimeError("E:\\secret")):
+            status, data, _ = self.ask("GET", "/api/page")
+        self.assertEqual((status, "secret" in str(data), len(lines)), (500, False, 1))
+
+
+class Page(Case):
+
+    def get(self):
+        return self.ask("GET", "/api/page?fresh")[1]
+
+    def test_what_it_holds(self):
+        page = self.get()
+        s, = page["sessions"]
+        self.assertEqual((s["key"], s["label"], s["folder"], s["status"], s["commit"], s["problems"]),
+                         ("s1", TITLE, "E:\\demo", "idle", 305, []))
+        self.assertEqual([(p["name"], p["what"], p["depth"]) for p in s["tree"]], [("claude.exe", "", 0), ("cmd.exe", "@playwright/mcp", 1)])
+        self.assertEqual([x["detail"] for x in page["leftovers"]], ["mcp-server"])
+        self.assertEqual({h["name"]: h["copies"] for h in page["codex"]}["@playwright/mcp"], 2)
+        self.assertAlmostEqual(sum(page["groups"].values()), sum(r["priv"] for r in table(*self.rows).values()))
+        self.assertIsNone(page["recorder"]["last_ms"])
+        self.assertIsNone(s["cpu"])
+
+    def test_no_command_line_reaches_the_page(self):
+        self.rows.append(proc(700, 301, "python.exe", cmd="python.exe C:\\ZZMARKERZZ\\ZZMARKERZZ.py --key ZZMARKERZZ", exe="C:\\ZZMARKERZZ\\python.exe"))
+        self.assertNotIn("ZZMARKERZZ", json.dumps(self.get()))
+
+    def test_the_figures_a_person_decides_by(self):
+        page = self.get()
+        s, now = page["sessions"][0], page["at_ms"]
+        self.assertEqual((s["free"], s["free_estimated"], s["app"]), (ROOT["ws"] / 2 + KID["ws"] / 2, False, session(ROOT)["entrypoint"]))
+        self.assertEqual(s["idle_ms"], now - 1 if session(ROOT)["status_at_ms"] == 1 else now - session(ROOT)["status_at_ms"])
+        self.assertEqual([p["commit"] for p in s["tree"]], [ROOT["priv"], KID["priv"]])
+        self.assertEqual(s["age_ms"], now - machine.ft_to_ms(ROOT["start"]))
+        self.assertEqual(page["idle_hours"], 24)
+        self.files = [session(ROOT, status="busy", title="  ")]
+        s, = self.get()["sessions"]
+        self.assertEqual((s["idle_ms"], s["problems"], s["label"]), (None, ["It is working."], "Untitled session"))
+
+    def test_what_the_page_offers_no_button_for(self):
+        with contextlib.closing(store.connect(self.path)) as con:
+            store.change_setting(con, "never_stop", ["demo"])
+        self.assertEqual(self.get()["sessions"][0]["problems"], ["It is on your never-stop list."])
+        self.rows.append(proc(900, 302, "python.exe", 1))
+        self.monitor.me = 900
+        s, = self.get()["sessions"]
+        self.assertIn("This monitor runs inside it.", s["problems"])
+        self.assertNotIn(900, [p["pid"] for p in s["tree"]])
+
+    def test_the_names_in_the_activity_list(self):
+        with contextlib.closing(store.connect(self.path)) as con:
+            store.change_setting(con, "idle_hours", 12)
+        self.assertEqual([(a["kind"], a["name"]) for a in self.get()["activity"]], [("setting", "idle_hours")])
+
+    def test_requests_close_together_share_a_reading_unless_asked(self):
+        self.ask("GET", "/api/page")
+        self.ask("GET", "/api/page")
+        self.assertEqual(self.reads, 1)
+        self.monitor.last = (self.monitor.last[0] - (screen.FRESH_S + 1) * SECOND, self.monitor.last[1])
+        self.ask("GET", "/api/page")
+        self.assertEqual(self.reads, 2, "an old reading is not shown again")
+        self.reads = 1
+        self.get()
+        self.assertEqual(self.reads, 2)
+
+    def test_cpu_is_since_the_last_sample_and_nothing_is_stored(self):
+        with contextlib.closing(store.connect(self.path)) as con:
+            take(con, reading(table(*self.rows)), self.files)
+            before = con.execute("SELECT (SELECT COUNT(*) FROM sample), (SELECT cpu FROM proc_counter WHERE pid = 301)").fetchone()
+            self.rows[0] = dict(ROOT, cpu=5 * SECOND)
+            self.assertEqual(self.get()["sessions"][0]["cpu"], 50)
+            self.assertEqual(con.execute("SELECT (SELECT COUNT(*) FROM sample), (SELECT cpu FROM proc_counter WHERE pid = 301)").fetchone(), before)
+
+    def test_a_read_that_fails_says_so(self):
+        with mock.patch.object(self.monitor, "read", side_effect=machine.ReadError("the process query took too long")):
+            self.assertEqual(self.ask("GET", "/api/page")[:2], (500, {"error": "the process query took too long"}))
+
+
+class Stopping(Case):
+
+    def stop(self, page, key="s1", kind="session"):
+        return self.ask("POST", "/api/stop", {"page": page["id"], "kind": kind, "key": key})[1]
+
+    def draw(self):
+        return self.ask("GET", "/api/page?fresh")[1]
+
+    def test_the_whole_way(self):
+        fake = Fake()
+        self.monitor.only = {301}
+        page = self.draw()
+        ending = self.read
+
+        def read():  # what the PC looks like once the tree has gone
+            if fake.ended:
+                self.rows = [ORPHAN, proc(777, 302, "node.exe", 0.001)]
+                self.files = []
+            return ending()
+        self.monitor.read = read
+        with mock.patch.object(screen.stop.run, "__defaults__", (None, fake.hold, lambda row: (1.0, False))):
+            result = self.stop(page)
+        self.assertEqual((result["outcome"], result["ended"], result["still_there"], fake.ended), ("stopped", 2, 1, [302, 301]))
+        self.assertNotIn("pids", result)
+        reads = self.reads
+        after = self.ask("GET", "/api/page")[1]
+        self.assertEqual((after["sessions"], self.reads), ([], reads), "the page after a stop is already there")
+        self.assertEqual((after["activity"][0]["kind"], after["activity"][0]["outcome"]), ("stop", "stopped"))
+
+    def test_a_pc_that_cannot_be_read_after_a_stop(self):
+        ending = self.read
+        for error in (machine.ReadError("busy"), sqlite3.OperationalError("locked")):
+            self.monitor.read, lines = ending, []
+            fake, self.monitor.only, self.monitor.log, page = Fake(), {301}, lines.append, self.draw()
+
+            def read():
+                if fake.ended:
+                    raise error
+                return ending()
+            self.monitor.read = read
+            with mock.patch.object(screen.stop.run, "__defaults__", (None, fake.hold, lambda row: (1.0, False))):
+                result = self.stop(page)
+            self.assertEqual((result["outcome"], result["still_there"], self.monitor.last, len(lines)), ("stopped", None, None, 1))
+
+    def test_the_status_is_read_again_for_the_right_process(self):
+        idle, root = session(ROOT), (301, ROOT["start"])
+        old = dict(idle, pid=666, status="busy", status_at_ms=9)  # left behind by a session that was ended
+        other = session(KID, "s2", status="busy")
+        for files, expected in (([old, other, idle], ("idle", idle["status_at_ms"])), ([dict(idle, status="busy")], ("busy", idle["status_at_ms"])),
+                                ([dict(idle, start=1)], (None, None)), ([], (None, None))):
+            self.files = files
+            self.assertEqual(self.monitor._status_now(root), expected)
+
+    def test_the_guard_and_an_unknown_target(self):
+        page = self.draw()
+        self.assertIn("test processes", self.stop(page)["problems"][0])
+        for kw in ({"key": "nope"}, {"kind": "codex", "key": "601"}, {"kind": "program", "key": "explorer.exe"}):
+            self.assertIn("too old", self.stop(page, **kw)["problems"][0])
+        self.assertEqual(self.activity(), [("refused", "session", "s1")])
+
+    def test_an_old_page_cannot_stop_anything(self):
+        page = self.draw()
+        for _ in range(screen.KEPT):
+            self.draw()
+        self.assertIn("too old", self.stop(page)["problems"][0])
+        self.assertIn("too old", self.stop({"id": "made-up"})["problems"][0])
+
+    def test_saying_no_is_logged_once_and_only_for_something_real(self):
+        page = self.draw()
+        for key in ("s1", "nope"):
+            self.assertEqual(self.ask("POST", "/api/cancel", {"page": page["id"], "kind": "session", "key": key})[0], 200)
+        self.assertEqual(self.activity(), [("cancelled", "session", "s1")])
+
+    def test_a_forgotten_title_leaves_old_stops_too(self):
+        with contextlib.closing(store.connect(self.path)) as con:
+            take(con, reading(table(*self.rows)), self.files)
+            page = self.draw()
+            self.stop(page)
+            self.assertEqual(self.draw()["activity"][0]["name"], TITLE)
+            store.forget_titles(con, store.titles_before(0, 0))
+            self.assertEqual(self.draw()["activity"][0]["name"], store.FORGOTTEN)
+
+
+class Closing(Case):
+
+    def test_it_closes_after_a_while_without_requests_but_not_before(self):
+        with mock.patch.object(self.server, "shutdown") as shutdown:
+            done = self.server.close_when_quiet(every_s=0.01)
+            self.server.asked = 0
+            self.ask("GET", "/api/alive")
+            threading.Event().wait(0.1)
+            shutdown.assert_not_called()
+            self.server.asked = machine.awake_clock() - (screen.QUIET_MIN + 1) * 60 * SECOND
+            threading.Event().wait(0.3)
+            done.set()
+            shutdown.assert_called_once()
+
+    def test_the_command(self):
+        said = []
+        with mock.patch.object(screen.Server, "serve_forever", side_effect=KeyboardInterrupt), \
+                mock.patch.object(screen.webbrowser, "open") as browser:
+            screen.serve(said.append, print, browser=False, monitor=self.monitor)
+            browser.assert_not_called()
+            screen.serve(said.append, print, monitor=self.monitor)
+            with mock.patch.object(screen, "Monitor") as made:
+                screen.serve(said.append, print, browser=False)
+        made.assert_called_once_with(log=print)
+        self.assertRegex(browser.call_args.args[0], r"^http://127\.0\.0\.1:\d+/#.{40,}$")
+
+
+class MissingSamples(unittest.TestCase):
+
+    def test_a_gap_while_awake_is_noted_and_sleep_or_a_reboot_is_not(self):
+        for at_s, kw, expected in ((330, {}, []), (510, {}, []), (570, {}, ["10 min without a sample while the PC was awake"]), (660, {}, ["11 min without a sample while the PC was awake"]),
+                                   (7200, {"awake_s": 300}, []), (660, {"boot": 5}, [])):
+            with tempfile.TemporaryDirectory() as d, contextlib.closing(store.connect(Path(d) / "m.db")) as con:
+                take(con, reading(table()))
+                take(con, reading(table(), at_s=at_s, **kw))
+                self.assertEqual([x for x, in con.execute("SELECT detail FROM event WHERE kind = 'samples-missed'")], expected, (at_s, kw))
+                self.assertIsNotNone(one(con, "SELECT 1 FROM sample"))
+
+
+if __name__ == "__main__":
+    unittest.main()

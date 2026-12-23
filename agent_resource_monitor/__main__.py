@@ -1,4 +1,6 @@
-"""Command line: python -m agent_resource_monitor collect | status | settings | forget-titles | test-warning"""
+"""Command line: python -m agent_resource_monitor collect | status | screen | settings |
+forget-titles | test-warning
+"""
 
 import argparse
 import contextlib
@@ -9,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import __version__, collector, machine, paths, store
+from . import __version__, collector, machine, paths, screen, store
 
 
 def _logger():
@@ -136,6 +138,11 @@ def cmd_forget_titles(con, args):
                            "or the disk is nearly full. The next daily clean-up tries again")
 
 
+def cmd_screen(con, args):
+    con.close()  # the server opens the database for each request
+    screen.serve(say, lambda text: _logger().error("%s", text), browser=not args.no_browser)
+
+
 def cmd_test_warning(con, args):
     machine.notify("Test from Agent Resource Monitor", "Warnings about memory will look like this.")
     say("Sent a test notification. If none appeared, check Do not disturb in Windows.")
@@ -149,6 +156,8 @@ def main(argv=None):
     c.add_argument("--if-due", action="store_true", help="do nothing until the sampling interval has passed")
     s = sub.add_parser("status", help="show the last sample")
     s.add_argument("--top", type=int, default=15, help="how many owners to list")
+    w = sub.add_parser("screen", help="open the screen, where sessions and leftovers can be stopped")
+    w.add_argument("--no-browser", action="store_true", help="only print the address")
     t = sub.add_parser("settings", help="show the settings, or change one")
     t.add_argument("key", nargs="?", choices=sorted(store.DEFAULTS))
     t.add_argument("value", nargs="?", help='the new value, such as 10, or "my project" for never_stop')
@@ -162,7 +171,7 @@ def main(argv=None):
             sys.stdout.reconfigure(errors="replace")  # titles can hold characters the console lacks
     try:
         with contextlib.closing(store.connect()) as con:
-            {"collect": cmd_collect, "status": cmd_status, "settings": cmd_settings,
+            {"collect": cmd_collect, "status": cmd_status, "settings": cmd_settings, "screen": cmd_screen,
              "forget-titles": cmd_forget_titles, "test-warning": cmd_test_warning}[args.cmd](con, args)
     except Exception as e:
         _logger().error("%s failed: %s: %s", args.cmd, type(e).__name__, e)

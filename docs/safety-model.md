@@ -2,7 +2,7 @@
 
 This page says what the tool may read, store and do. A change that breaks a rule here needs a change to this page first.
 
-**Today the tool only records and warns.** It cannot stop anything yet. The rules for stopping are written down now so that the code is built to them.
+**The recorder only records and warns.** Only the screen can stop something, and only what a person chose and confirmed there.
 
 ## What it reads
 
@@ -22,6 +22,7 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **Codex helpers:** the name of each kind of helper, with its number of copies, their figures, and when the oldest and newest started. The name is a package, an MCP server or a program, never a script that Codex ran.
 - **Events:** what the collector noticed, such as new field names in the session files, and each memory warning.
 - **Treat the file as private.** It holds session titles, folder names and the short labels described below.
+- **The activity log:** each stop, refusal and cancellation, with the session's ID and the process numbers. It never holds a title, so `forget-titles` also takes the name out of what the screen shows for old stops.
 - **It never holds** a command line, a program's path or the content of a session.
 - **Short labels** such as `@playwright/mcp` are derived from command lines. Option values, assignments, web addresses and anything shaped like a key are left out before a label is chosen.
 - **Nothing leaves the PC.** The tool makes no network calls.
@@ -44,19 +45,38 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 
 Windows reuses process numbers, so a number alone never identifies a process. The tool uses the number together with the start time, and both must match within one millisecond. A process counts as a child only when its parent started before it, or at most one second after it, because a clock correction can make a child look older.
 
-## Rules for stopping (not built yet)
+## The screen
 
-What may be stopped at all, and what needs a second confirmation, is still being decided. These rules hold either way, except that the list in rule 5 may change.
+`python -m agent_resource_monitor screen` starts a small web server and opens its page.
+
+- **It listens on `127.0.0.1` only,** on a new port each time. Other computers cannot reach it.
+- **Every request for data or for a stop needs a token** made at launch. It travels in the address after the `#`, which browsers do not send to any server. The browser keeps that address in its history and may sync it with your browser account. The token works only on this PC, and only until the screen closes.
+- **It refuses other websites.** The `Host` and `Origin` of a request must be its own, and a stop must be a `POST` with JSON.
+- **The page loads nothing from the internet,** and treats titles as plain text.
+- **It closes by itself** 10 minutes after the page was closed.
+- **It stores no samples.** It writes only to the activity log.
+
+## Rules for stopping
+
+Today the screen can stop leftovers and idle sessions, one at a time. Codex, browsers and other programs are only shown.
 
 1. Nothing stops without a person choosing it and confirming it.
 2. Every check runs again at the moment of the stop, not only when the page was drawn.
-3. A stop ends an explicit list of processes, children first. Each start time is checked on an open handle, and the stop goes through that same handle, so a reused number can never be hit.
+3. A stop ends an explicit list of processes, children first. All of them are opened and checked before the first one is ended. Each start time is checked on an open handle, and the stop goes through that same handle, so a reused number can never be hit. If one cannot be opened, nothing is ended.
 4. `taskkill /T` is never used. It can follow a reused number into an unrelated program.
-5. The tool refuses to stop a session that is working or waiting, a process of another user, anything on the never-stop list, and itself.
-6. Every stop, refusal and cancellation goes into the activity log, which is never deleted.
+5. The tool refuses to stop:
+   - a session that is working or waiting, or whose status is not known;
+   - anything that changed after the page was drawn: a new status, a restart or a new process;
+   - a tree that contains another session, a browser window of yours or the Claude app. A Claude process without a readable session file counts as another session;
+   - a process of another user, or one that Windows protects;
+   - anything on the never-stop list, whose words are looked for in titles, folders and the names of all programs in the tree. A session's own `claude.exe` does not count. A word such as `node` protects nearly every session;
+   - itself, and anything it runs inside.
+6. Every stop, refusal and cancellation goes into the activity log, which is never deleted. A stop is written down before it begins, and a session's status is read once more after that, right before the first process ends. A request that names something the screen never showed is refused without a row.
+7. An idle session can still have background work under it. The question names whatever is not a known helper server, and says so when a leftover may still be in use.
 
 ## When something goes wrong
 
 - A session file that cannot be read is skipped and noted as an event.
+- Samples that are missing although the PC was awake are noted as an event.
 - Missing GPU counters leave the GPU figures empty. An empty figure means "not known" and is never shown as zero.
 - If the process table cannot be read completely, no sample is stored. The error goes to `collector.log` beside the database.

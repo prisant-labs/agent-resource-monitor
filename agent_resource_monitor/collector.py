@@ -161,6 +161,13 @@ def _note_format(con, ts, unreadable, fields):
         store.add_event(con, ts, "session-files-unreadable", str(unreadable))
 
 
+def _note_missing(con, ts, gap, minutes):
+    """Record an event when at least one sample is missing although the PC was awake."""
+    if gap > 1.8 * minutes * usage.MINUTE:
+        store.add_event(con, ts, "samples-missed",
+                        "%.0f min without a sample while the PC was awake" % (gap / usage.MINUTE))
+
+
 def _warn(con, ts, memory, held, settings, notify, minutes_old=0):
     """Warn when committed memory has reached the limit, once per step up.
 
@@ -258,6 +265,8 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
         run = prev.run + 1 if prev else 1
         _write(con, ts, run, reading, rows, use, uss, minutes, prev, round((time.perf_counter() - began) * 1000))
         _note_format(con, ts, unreadable, fields)
+        if prev and prev.boot == reading.boot:
+            _note_missing(con, ts, reading.awake - prev.awake, minutes)
         if prev and reading.wall_ft < prev.wall_ft:
             store.add_event(con, ts, "clock-moved-back", "%d s" % ((prev.wall_ft - reading.wall_ft) // 10_000_000))
         store.save_state(con, run, reading)
