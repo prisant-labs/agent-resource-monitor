@@ -73,7 +73,7 @@ To go back, unregister the task, put the copied folder back, run `git checkout v
 **Now** lists everything that uses memory: agent sessions, Codex, ChatGPT, browsers, leftovers and every other program. The arrow beside a name opens its processes.
 
 - **Search** finds a session title, folder, program, helper package or process number. When only a process inside a row matches, the row opens and marks it.
-- **Filters** narrow the list to one app, or to sessions that are idle, working or waiting for you.
+- **Filters** narrow the list to one app, or to sessions that are idle, working or waiting for you. Programs that several apps share, such as `node.exe`, count as Other.
 - **Groups** gather the rows by app, folder, parent folder or state.
 
 The page reads the PC again every 30 seconds and keeps your place. The tab, filters, grouping and row height are there again the next time you start it.

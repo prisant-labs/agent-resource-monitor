@@ -12,6 +12,7 @@ let closed = false;       // the server did not answer the last time
 let asking = null;        // {target, page, at} while the question is open
 let missed = false;       // a newer reading came while the question was open
 let looked = 0;           // when the last reading ended, whether or not it worked
+let took = 0;             // how long it took
 let sort = { by: "commit", down: true };
 let view = null;          // the tab, filters, grouping and row height, which the monitor remembers
 let saving = Promise.resolve();
@@ -127,13 +128,16 @@ function flip(set, key) {
 // What a row says under its name.
 function subText(r) {
   if (r.kind === "session") return list.folderName(r.folder) || where(r);
-  if (r.kind === "leftover") return "Leftover: " + (list.KIND[r.detail] || r.detail);
+  if (r.kind === "leftover") return "Leftover: " + (list.KIND[r.detail] || r.detail) + ", running for " + span(r.age_ms);
   return r.kind === "codex" && r.detail ? "Started by " + r.detail : "";
 }
 
+// One or two letters match a process in nearly every row, so they open none.
+const opens = () => /^\d+$|\S{3}/.test($("search").value.trim());
+
 function drawRow({ row: r, hits }, number) {
   const key = list.id(r);
-  const found = hits.length > 0 && !unopened.has(key);
+  const found = hits.length > 0 && opens() && !unopened.has(key);
   const isOpen = open.has(key) || found;
   const toggle = () => {
     if (isOpen) {
@@ -418,6 +422,7 @@ function gone() {
 async function load(fresh) {
   if (busy) return;
   busy = true;
+  const began = Date.now();
   tick();
   try {
     const next = await api.page(fresh);
@@ -437,6 +442,7 @@ async function load(fresh) {
   }
   busy = false;
   looked = Date.now();
+  took = looked - began;
   tick();
 }
 
@@ -586,10 +592,10 @@ $("resort").addEventListener("click", () => {
   $("list").focus({ preventScroll: true });
 });
 
-// Counted from the end of a reading, so that a slow PC is not kept busy by this page.
+// Counted from the end of a reading, and longer when readings are slow, so that a slow PC is not kept busy by this page.
 const reads = () => !document.hidden && !asking && !(view && view.tab === "history");
 function refreshIfDue() {
-  if (reads() && Date.now() - looked >= REFRESH_MS) load(false);
+  if (reads() && Date.now() - looked >= Math.max(REFRESH_MS, 10 * took)) load(false);
 }
 setInterval(refreshIfDue, 2_000);
 document.addEventListener("visibilitychange", refreshIfDue);

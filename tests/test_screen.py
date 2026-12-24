@@ -177,6 +177,12 @@ class Page(Case):
         chat, = (r for r in page["rows"] if r["label"] == "chatgpt.exe")
         self.assertEqual([(p["pid"], p["depth"]) for p in chat["tree"]], [(600, 0), (701, 0), (700, 0)], "processes of one name are no tree")
 
+    def test_memory_that_was_read_before_the_total_can_exceed_it(self):
+        self.rows.append(proc(700, 100, "huge.exe", priv=5000))
+        page = self.get()
+        self.assertEqual(page["no_process"], 0)
+        self.assertGreater(sum(r["commit"] for r in page["rows"]), page["memory"]["commit_used"])
+
     def test_only_sessions_and_leftovers_can_offer_a_stop(self):
         page = self.get()
         self.assertEqual({r["kind"] for r in page["rows"] if "problems" in r}, {"session", "leftover"})
