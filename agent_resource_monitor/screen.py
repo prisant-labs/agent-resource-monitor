@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from importlib import resources
 
-from . import collector, machine, owners, sessions, stop, store, usage
+from . import collector, history, machine, owners, sessions, stop, store, usage
 
 FRESH_S = 3               # two requests within this time share one reading
 QUIET_MIN = 10            # close after this long without a request, not counting sleep
@@ -28,7 +28,8 @@ BUSIEST = 3
 SLOW_DAYS = 7
 RECENT = 12
 FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
-         **{"/" + name: (name, "text/javascript") for name in ("api.js", "list.js", "page.js")}}
+         **{"/" + name: (name, "text/javascript") for name in (
+             "api.js", "ui.js", "list.js", "charts.js", "history.js", "settings.js", "page.js")}}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -49,6 +50,9 @@ class Monitor:
         self.drawn = collections.OrderedDict()  # {page id: {(kind, key): identity}}
         self.lock = threading.Lock()  # one reading or stop at a time
         self.last = None  # (awake clock, page)
+        self.changes = 0  # how often a setting was changed here
+        self.past = history.History()
+        self.clock = store.now_ms
 
     def _look(self, con):
         """Read the PC and say who owns what. Returns (reading, owned)."""
@@ -67,6 +71,7 @@ class Monitor:
             return {**page, "view": store.view(con)}
 
     def _draw(self, con, reading, owned):
+        changes = self.changes
         settings, procs = store.settings(con), reading.procs
         use = usage.measure(reading, store.previous(con), settings["interval_min"])
         uss = {p: machine.uss_mb(procs[p]) for o in owned if o["kind"] in collector.USS_KINDS for p in o["pids"]}
@@ -103,7 +108,7 @@ class Monitor:
             "rows": listed,
             "activity": recent(con),
         }
-        self.last = (machine.awake_clock(), page)
+        self.last = (machine.awake_clock(), page) if changes == self.changes else None
         return page
 
     @staticmethod
@@ -182,8 +187,49 @@ class Monitor:
     def keep_view(self, choices):
         """Remember how the person arranged the page."""
         with contextlib.closing(self.connect()) as con:
-            store.set_note(con, "view", choices)
+            store.keep_view(con, choices)
         return {}
+
+    def history(self, days):
+        with contextlib.closing(self.connect()) as con:
+            return self.past.period(con, days, self.clock())
+
+    def lines(self):
+        with contextlib.closing(self.connect()) as con:
+            return self.past.lines(con, self.clock())
+
+    def settings(self):
+        """Every setting with what a person needs to know about it."""
+        with contextlib.closing(self.connect()) as con:
+            now = store.settings(con)
+        rows = []
+        for key, (default, low, high) in store.NUMBER_SETTINGS.items():
+            name, unit, text = store.SETTING_TEXT[key]
+            rows.append({"key": key, "name": name, "unit": unit, "text": text, "value": now[key], "default": default,
+                         "low": low, "high": high, "command_only": key in store.COMMAND_ONLY})
+        return {"numbers": rows, "never_stop": now["never_stop"], "never_stop_text": store.SETTING_TEXT["never_stop"][2]}
+
+    def change_setting(self, key, value):
+        if key not in store.NUMBER_SETTINGS or key in store.COMMAND_ONLY:
+            raise store.Refused("This setting cannot be changed here.")
+        with contextlib.closing(self.connect()) as con:
+            store.change_setting(con, key, value)
+        self._changed()
+        return self.settings()
+
+    def change_never_stop(self, add, word, confirm):
+        """Add or remove one word. The page never sends the whole list, because its copy may be old."""
+        if not add and confirm is not True:
+            raise store.Refused("Removing a word takes a protection away, so it has to be confirmed.")
+        with contextlib.closing(self.connect()) as con:
+            (store.add_never_stop if add else store.remove_never_stop)(con, word)
+        self._changed()
+        return self.settings()
+
+    def _changed(self):
+        """What was drawn before may offer a stop that is no longer allowed."""
+        self.changes += 1
+        self.last = None
 
 
 def _busiest_program(pids, procs, use):
@@ -281,6 +327,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json(200, work())
         except (ConnectionError, TimeoutError):
             pass  # the page was closed meanwhile
+        except store.Refused as e:
+            self._json(400, {"error": str(e)})
         except Exception as e:
             self.server.log("screen: %s: %s" % (type(e).__name__, e))
             self._json(500, {"error": str(e) if isinstance(e, machine.ReadError) else "It failed. See collector.log."})
@@ -296,7 +344,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._allowed(post=False):
             return self._json(403, {"error": "refused"})
         m = self.server.monitor
-        work = {"/api/page": m.page, "/api/page?fresh": lambda: m.page(fresh=True), "/api/alive": dict}.get(self.path)
+        work = {"/api/page": m.page, "/api/page?fresh": lambda: m.page(fresh=True), "/api/alive": dict, "/api/lines": m.lines,
+                "/api/settings": m.settings, **{"/api/history/%d" % d: lambda d=d: m.history(d) for d in history.PERIODS}}.get(self.path)
         return self._answer(work) if work else self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -307,7 +356,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._allowed(post=True):
             return self._json(403, {"error": "refused"})
         monitor = self.server.monitor
-        work = {"/api/stop": monitor.stop, "/api/cancel": monitor.cancel, "/api/view": monitor.keep_view}.get(self.path)
+        work = {"/api/stop": monitor.stop, "/api/cancel": monitor.cancel, "/api/view": monitor.keep_view,
+                "/api/setting": monitor.change_setting, "/api/never-stop": monitor.change_never_stop}.get(self.path)
         if work is None:
             return self._json(404, {"error": "not found"})
         try:
@@ -318,13 +368,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 args = [data]
                 if not store.valid_view(data):
                     raise ValueError
+            elif self.path == "/api/setting":
+                args = [data["key"], data["value"]]
+                if not isinstance(args[0], str):
+                    raise ValueError
+            elif self.path == "/api/never-stop":
+                args = [data["add"], data["word"], data.get("confirm")]
+                if not isinstance(args[0], bool) or not isinstance(args[1], str):
+                    raise ValueError
             else:
                 args = [data[k] for k in ("page", "kind", "key")]
                 if not all(isinstance(a, str) for a in args):
                     raise ValueError
         except (ValueError, KeyError, TypeError, RecursionError):
             return self._json(400, {"error": "bad request"})
-        if self.path == "/api/view":  # it can wait for the database, and a stop must not wait for it
+        if self.path not in ("/api/stop", "/api/cancel"):  # these can wait for the database, and a stop must not wait for them
             return self._answer(lambda: work(*args))
         with self.server.answering:
             return self._answer(lambda: work(*args))

@@ -1,0 +1,201 @@
+"""The figures behind the charts, compared with averages worked out by hand."""
+
+import contextlib
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from agent_resource_monitor import history, store
+
+from .helpers import database, proc, reading, session, table
+from .test_records import take
+
+HOUR, MIN = store.HOUR_MS, 60_000
+NOW = 500_000 * HOUR + 30 * MIN  # half past, so that the last step is not a whole one
+
+
+def owner(con, kind, key, label=None, seen=NOW):
+    return con.execute("INSERT INTO owner (kind, key, label, first_seen_ms, last_seen_ms) VALUES (?,?,?,0,?) RETURNING id",
+                       (kind, key, label or key, seen)).fetchone()[0]
+
+
+def sample(con, ts, weight=5 * MIN, cpu=None, unowned=None, limit=1000.0, none=10.0, **owned):
+    """One stored sample. owned: name=(id, memory, processor)."""
+    used = none + sum(mb for _, mb, _ in owned.values())
+    con.execute("INSERT INTO sample VALUES (?,1,?,?,2000,500,?,?,?,?,?,1,100,50,900)",
+                (ts, weight, weight, limit, used, none, cpu, 0.0 if cpu is not None and unowned is None else unowned))
+    for i, mb, share in owned.values():
+        con.execute("INSERT INTO owner_sample VALUES (?,?,1,?,?,NULL,NULL,?,1,1)", (ts, i, mb / 2, mb, share))
+
+
+class Steps(unittest.TestCase):
+
+    def period(self, con, days, now=NOW):
+        return history.History().period(con, days, now)
+
+    def test_an_average_weights_each_sample_and_an_absent_owner_held_nothing(self):
+        with database() as con:
+            s, b = owner(con, "session", "s"), owner(con, "browser", "x.exe")
+            at = 499_999 * HOUR
+            sample(con, at + 5 * MIN, 5 * MIN, cpu=40, unowned=10, a=(s, 100, 30.0))
+            sample(con, at + 20 * MIN, 15 * MIN, cpu=80, unowned=20, a=(s, 300, 20.0), b=(b, 40, 40.0))
+            step, = self.period(con, 7)["steps"]
+        self.assertEqual((step["from"], step["to"], step["covered"]), (at, at + HOUR, 20 * MIN))
+        self.assertEqual(step["commit"], {"claude": (100 * 5 + 300 * 15) / 20, "browsers": 40 * 15 / 20})
+        self.assertEqual((step["none"], step["commit_used"], step["commit_peak"]), (10, (110 * 5 + 350 * 15) / 20, 350))
+        self.assertEqual(step["cpu"], {"claude": (30 * 5 + 20 * 15) / 20, "browsers": 40 * 15 / 20})
+        self.assertEqual((step["unowned"], step["cpu_used"], step["cpu_peak"]), ((10 * 5 + 20 * 15) / 20, (40 * 5 + 80 * 15) / 20, 80))
+        for whole, parts, rest in (("commit_used", "commit", "none"), ("cpu_used", "cpu", "unowned")):
+            self.assertAlmostEqual(step[whole], sum(step[parts].values()) + step[rest], msg="the stack ends at the PC's figure")
+
+    def test_an_unknown_processor_figure_is_left_out_and_never_zero(self):
+        with database() as con:
+            s, at = owner(con, "session", "s"), 499_998 * HOUR
+            sample(con, at + 5 * MIN, cpu=None, a=(s, 100, None))
+            sample(con, at + 60 * MIN - 1, 55 * MIN, cpu=40, a=(s, 100, 40.0))
+            sample(con, at + HOUR + 5 * MIN, cpu=None, a=(s, 200, None))
+            known, unknown = self.period(con, 7)["steps"]
+        self.assertEqual((known["cpu_used"], known["cpu"]), (40, {"claude": 40}))
+        self.assertEqual((unknown["cpu_used"], unknown["cpu"], unknown["unowned"], unknown["cpu_peak"]), (None, None, None, None))
+        self.assertEqual((unknown["commit_used"], unknown["commit"]), (210, {"claude": 200}))
+
+    def test_hours_that_were_rolled_up_give_the_same_figures(self):
+        with database() as con:
+            s, at = owner(con, "session", "s"), 499_950 * HOUR
+            for i in range(24):  # two hours, the second one half known
+                sample(con, at + (5 * i + 5) * MIN - 1, cpu=None if i > 17 else i, unowned=None if i > 17 else i / 2, limit=1000 + i,
+                       a=(s, 100 + i, None if i > 17 else i / 2))
+            before = self.period(con, 7)
+            store.roll_up(con, at + store.DAY_MS + HOUR, 1)  # only the first hour is old enough
+            self.assertEqual(con.execute("SELECT (SELECT COUNT(*) FROM sample), (SELECT COUNT(*) FROM sample_hour)").fetchone(), (12, 1))
+            after = self.period(con, 7)
+            store.roll_up(con, at + 2 * store.DAY_MS, 1)
+            last = self.period(con, 7)
+            quarter, = self.period(con, 90)["steps"]
+        for other in (after, last):
+            for a, b in zip(before["steps"], other["steps"], strict=True):
+                for key in a.keys() - {"limit", "commit", "cpu"}:
+                    self.assertAlmostEqual(a[key], b[key], msg=key)
+                self.assertAlmostEqual(a["commit"]["claude"], b["commit"]["claude"])
+                self.assertAlmostEqual(a["cpu"]["claude"], b["cpu"]["claude"])
+            self.assertEqual(before["largest"], other["largest"])
+        self.assertAlmostEqual(quarter["cpu_used"], sum(range(18)) / 18)
+        self.assertAlmostEqual(quarter["commit"]["claude"], 100 + 23 / 2)
+
+    def test_a_day_shows_each_sample_for_the_time_it_stands_for(self):
+        for minutes in (1, 5, 60):
+            with self.subTest(minutes=minutes), database() as con:
+                s, late = owner(con, "session", "s"), [7_000, 0, 12_000]  # samples are never evenly spaced
+                n = min(200, 1380 // minutes)
+                times = [NOW - (n - 1 - i) * minutes * MIN - late[i % 3] for i in range(n)]
+                for a, b in zip([times[0] - minutes * MIN, *times], times):
+                    sample(con, b, min(b - a, minutes * MIN), a=(s, 100, None))
+                got = self.period(con, 1)["steps"]
+                self.assertEqual(len(got), n)
+                self.assertTrue(all(a["to"] == b["from"] for a, b in zip(got, got[1:])), "no false gaps")
+
+    def test_sleep_is_a_gap_and_the_first_sample_is_known(self):
+        with database() as con:
+            s = owner(con, "session", "s")
+            sample(con, NOW - 9 * HOUR, a=(s, 100, None))
+            sample(con, NOW - HOUR, a=(s, 100, None))
+            got = self.period(con, 1)
+        self.assertEqual(got["first"], NOW - 9 * HOUR)
+        self.assertEqual([(s["from"], s["to"]) for s in got["steps"]], [(NOW - 9 * HOUR - 5 * MIN, NOW - 9 * HOUR), (NOW - HOUR - 5 * MIN, NOW - HOUR)])
+
+    def test_moments_with_totals_only_show_the_pc_and_no_programs(self):
+        with database() as con:
+            s = owner(con, "session", "s")
+            sample(con, NOW - 60 * MIN, a=(s, 100, None))
+            con.execute("INSERT INTO totals VALUES (?, 97, 2000, 1900, 900, 880)", (NOW - 50 * MIN,))
+            sample(con, NOW - 45 * MIN, a=(s, 100, None))
+            day = self.period(con, 1)["steps"]
+            week = self.period(con, 7)["steps"]
+        self.assertEqual([(s["commit_used"], s["commit"], s["cpu_used"]) for s in day], [(110, {"claude": 100}, None), (880, None, 97), (110, {"claude": 100}, None)])
+        self.assertEqual([(s["commit_used"], s["commit_peak"], s["cpu_peak"], s["limit"]) for s in week], [(110, 880, 97, 900)])
+
+    def test_the_lowest_limit_counts(self):
+        with database() as con:
+            s, at = owner(con, "session", "s"), 499_990 * HOUR
+            sample(con, at + MIN, limit=600.0, a=(s, 1, None))
+            sample(con, at + 9 * MIN, limit=900.0, a=(s, 1, None))
+            self.assertEqual(self.period(con, 7)["steps"][0]["limit"], 600)
+
+    def test_an_empty_database(self):
+        with database() as con:
+            for days in history.PERIODS:
+                got = self.period(con, days)
+                self.assertEqual((got["steps"], got["first"], got["largest"], got["slowdowns"]), ([], None, [], []))
+            self.assertEqual(history.History().lines(con, NOW)["lines"], {})
+
+    def test_small_programs_and_the_monitor_are_other(self):
+        with database() as con:
+            sample(con, NOW - MIN, a=(owner(con, "small", ""), 5, None), b=(owner(con, "monitor", ""), 6, None), c=(owner(con, "program", "chatgpt.exe"), 7, None))
+            self.assertEqual(self.period(con, 1)["steps"][0]["commit"], {"other": 11, "chatgpt": 7})
+
+
+class Kept(unittest.TestCase):
+
+    def test_settled_steps_are_not_read_again_and_new_samples_still_count(self):
+        with database() as con:
+            s, past = owner(con, "session", "s", "One"), history.History()
+            for h in range(40, 0, -1):
+                sample(con, NOW - h * HOUR, a=(s, 100 + h, None))
+            first = past.period(con, 7, NOW)
+            with mock.patch.object(history, "steps", wraps=history.steps) as steps:
+                self.assertEqual(past.period(con, 7, NOW), first)
+                self.assertEqual(steps.call_args.args[1:], (500_000 * HOUR, NOW + 1, HOUR))
+                sample(con, NOW + 10 * MIN, a=(s, 900, None))
+                later = past.period(con, 7, NOW + 20 * MIN)
+            self.assertEqual(later["largest"][0]["peak"], 900)
+            self.assertEqual(later, history.History().period(con, 7, NOW + 20 * MIN), "the same as without anything kept")
+            much_later = NOW + 6 * store.DAY_MS
+            self.assertEqual(past.period(con, 7, much_later), history.History().period(con, 7, much_later), "old steps drop out")
+
+    def test_a_title_that_was_forgotten_is_gone_from_the_next_answer(self):
+        with database() as con:
+            root, past = proc(301, 100, "claude.exe", priv=400), history.History()
+            ts = take(con, reading(table(root)), [session(root, title="ZZSECRETZZ")])
+            now = ts + 3 * HOUR
+            self.assertIn("ZZSECRETZZ", str(past.period(con, 7, now)))
+            store.forget_titles(con, store.titles_before(0, now))
+            got = past.period(con, 7, now)
+            self.assertNotIn("ZZSECRETZZ", str(got))
+            self.assertEqual((got["largest"][0]["label"], got["largest"][0]["folder"], got["largest"][0]["peak"]), (store.FORGOTTEN, None, 400))
+
+    def test_a_reader_sees_one_moment_while_samples_move_into_hours(self):
+        with database() as con:
+            s, at = owner(con, "session", "s"), 499_950 * HOUR
+            sample(con, at + MIN, a=(s, 100, None))
+            path = Path(con.execute("PRAGMA database_list").fetchone()[2])
+            real = store.slowdowns
+
+            def move(*args):
+                with contextlib.closing(store.connect(path)) as other:
+                    store.roll_up(other, NOW, 1)
+                return real(*args)
+            with mock.patch.object(history.store, "slowdowns", move):
+                history.History().period(con, 7, NOW)
+            self.assertFalse(con.in_transaction)
+            self.assertEqual(history.History().period(con, 7, NOW)["steps"][0]["commit_used"], 110)
+
+
+class Lines(unittest.TestCase):
+
+    def test_half_hours_of_every_owner_that_is_still_there(self):
+        with database() as con:
+            s, gone = owner(con, "session", "s"), owner(con, "session", "old", seen=NOW - 5 * HOUR)
+            sample(con, NOW - 2 * HOUR - 20 * MIN, 5 * MIN, cpu=10, a=(s, 100, 2.0), b=(gone, 50, 1.0))
+            sample(con, NOW - 2 * HOUR - 10 * MIN, 10 * MIN, cpu=None, a=(s, 400, None))
+            sample(con, NOW - MIN, a=(s, 70, None))
+            got = history.History().lines(con, NOW)
+        self.assertEqual(list(got["lines"]), ["session|s"])
+        line = got["lines"]["session|s"]
+        at = {i: v for i, v in enumerate(line["commit"]) if v is not None}
+        self.assertEqual((len(line["commit"]), at), (48, {42: 300, 46: 70}))
+        self.assertEqual((line["cpu"][42], line["cpu"][46]), (2, None))
+        self.assertEqual(got["from"] + 48 * got["step"], NOW + 30 * MIN)
+
+
+if __name__ == "__main__":
+    unittest.main()

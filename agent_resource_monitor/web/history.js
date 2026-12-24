@@ -1,0 +1,355 @@
+// The History tab, and the small lines and charts in the list. page.js starts it.
+"use strict";
+
+const PAST_MS = 5 * 60_000;  // the recorder stores a sample about this often
+const PERIODS = [[1, "24 hours"], [7, "7 days"], [90, "90 days"]];
+let past = null;          // the period that is drawn
+let pastDays = 1;
+let pastAt = 0;           // when it was read
+let pastAsked = 0;        // tells the newest question from older ones
+let picked = null;        // the start times of the chosen slowdowns
+let lines = null;         // the last 24 hours of each row
+let linesAt = 0;
+
+function svg(tag, attrs, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attrs || {})) {
+    if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else if (value !== null && value !== undefined) node.setAttribute(name, value);
+  }
+  node.append(...children.filter((c) => c !== null && c !== undefined));
+  return node;
+}
+
+// ---------- what each chart shows ----------
+
+const CHARTS = {
+  commit: {
+    title: "Committed memory", unit: 1024, show: gb, rest: "none", restName: "Not in any program",
+    parts: (s) => s.commit, total: (s) => s.commit_used, peak: (s) => s.commit_peak, limit: (s) => s.limit,
+  },
+  cpu: {
+    title: "Processor use", unit: 1, show: pct, rest: "unowned", restName: "Too short-lived to name",
+    parts: (s) => s.cpu, total: (s) => s.cpu_used, peak: (s) => s.cpu_peak, limit: null,
+  },
+};
+const LAYERS = [...list.APPS.map(([app]) => app), "none"];
+
+const partOf = (c, s, layer) => (layer === "none" ? s[c.rest] : c.parts(s)[layer]) || 0;
+const layerName = (c, layer) => (layer === "none" ? c.restName : list.APPS.find(([app]) => app === layer)[1]);
+
+function stepTime(s) {
+  const same = new Date(s.from).toDateString() === new Date(s.to).toDateString();
+  return clock(s.from, true) + " to " + (same ? new Date(s.to).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : clock(s.to, true));
+}
+
+// Everything one step says, as pairs. The readout and the table use the same words.
+function stepFacts(c, s) {
+  const out = [];
+  if (c.total(s) === null) return out;
+  out.push(["total", past.step ? "Average" : "In use", c.show(c.total(s))]);
+  if (past.step) out.push(["peak", "Highest", c.show(c.peak(s))]);
+  if (c.limit) out.push(["limit", "Commit limit", c.show(c.limit(s))]);
+  if (!c.parts(s)) out.push(["unknown", "The programs could not be read", ""]);
+  else for (const layer of LAYERS) out.push([layer, layerName(c, layer), c.show(partOf(c, s, layer))]);
+  return out;
+}
+
+// ---------- drawing a chart ----------
+
+// Makes a chart readable by pointer and by keyboard. `show(i)` puts step i into the readout, or
+// nothing for -1. The chart is one stop for the Tab key.
+function readable(box, count, find, show) {
+  let at = -1;
+  const go = (i) => {
+    at = i;
+    show(i);
+  };
+  box.addEventListener("pointermove", (e) => go(find(e.clientX - box.getBoundingClientRect().left)));
+  box.addEventListener("pointerleave", () => { if (document.activeElement !== box) go(-1); });
+  box.addEventListener("focus", () => { if (at < 0) go(count - 1); });
+  box.addEventListener("blur", () => go(-1));
+  box.addEventListener("keydown", (e) => {
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: count - 1 }[e.key];
+    if (to === undefined || !count) return;
+    e.preventDefault();
+    go(Math.max(0, Math.min(count - 1, to)));
+  });
+}
+
+function drawChart(kind) {
+  const c = CHARTS[kind], box = $(kind + "Chart"), width = box.clientWidth, height = 260;
+  const left = 62, right = width - 12, top = 26, bottom = height - 26;
+  const steps = past.steps, hatch = "hatch-" + kind;
+  if (width < 100) return;
+  const highest = Math.max(1, ...steps.map((s) => Math.max(c.peak(s) || 0, c.limit ? c.limit(s) : 0)));
+  const scale = kind === "cpu" ? { max: 100, at: [0, 25, 50, 75, 100] } : charts.ticks(highest, c.unit);
+  const x = charts.scaleX(past.from, past.to, left, right), y = charts.scaleY(scale.max, top, bottom);
+  const picture = svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" },
+    svg("defs", {}, svg("pattern", { id: hatch, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
+      svg("rect", { width: 6, height: 6, class: "f-paper" }), svg("rect", { width: 3, height: 6, class: "f-other" }))));
+  const put = (...nodes) => picture.append(...nodes);
+  const text = (at, words, attrs) => svg("text", { x: at[0], y: at[1], ...attrs }, words);
+
+  for (const v of scale.at) {
+    put(svg("line", { x1: left, x2: right, y1: y(v), y2: y(v), class: "grid" }),
+      text([left - 8, y(v) + 4], kind === "cpu" ? v + "%" : Math.round(v / c.unit) + " GB", { class: "tick", "text-anchor": "end" }));
+  }
+  for (const t of charts.times(past.from, past.to, pastDays)) {
+    if (x(t) < left + 14 || x(t) > right - 14) continue;
+    const words = pastDays === 1 ? new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
+    put(svg("line", { x1: x(t), x2: x(t), y1: bottom, y2: bottom + 4, class: "grid" }), text([x(t), bottom + 18], words, { class: "tick", "text-anchor": "middle" }));
+  }
+  // A step without this figure is a gap here too. Left blank, it would look like a zero.
+  const thin = steps.length > 1 && x(steps[0].to) - x(steps[0].from) < 3;  // an outline would hide such steps
+  for (const g of charts.gaps(steps.filter((s) => c.total(s) !== null), past.from, past.to, past.first)) {
+    const a = x(g.from), b = x(g.to), words = g.before ? "Not recorded yet" : "No figures";
+    put(svg("rect", { x: a, y: top, width: b - a, height: bottom - top, class: "gapped" }, svg("title", {}, words + ", " + span(g.to - g.from))));
+    if (b - a > 110) put(text([(a + b) / 2, (top + bottom) / 2], words, { class: "tick", "text-anchor": "middle" }));
+  }
+  for (const run of charts.runs(steps, (s) => c.total(s) !== null && c.parts(s))) {
+    const under = new Map(run.map((s) => [s, 0]));
+    for (const layer of LAYERS) {
+      const low = new Map(under);
+      for (const s of run) under.set(s, low.get(s) + partOf(c, s, layer));
+      if (run.every((s) => under.get(s) === low.get(s))) continue;
+      put(svg("path", { d: charts.area(run, (s) => low.get(s), (s) => under.get(s), x, y), class: (thin ? "f-" : "layer f-") + layer,
+        fill: layer === "none" ? `url(#${hatch})` : null }));
+    }
+  }
+  // Where only the PC's totals are known, its own line is all there is.
+  for (const run of charts.runs(steps, (s) => c.total(s) !== null && !c.parts(s))) put(svg("path", { d: charts.line(run, c.total, x, y), class: "total" }));
+  if (past.step) for (const run of charts.runs(steps, (s) => c.peak(s) !== null)) put(svg("path", { d: charts.line(run, c.peak, x, y), class: "peak" }));
+  if (c.limit && steps.length) {
+    for (const run of charts.runs(steps, () => true)) put(svg("path", { d: charts.line(run, c.limit, x, y), class: "limit" }));
+  }
+  for (const m of charts.marks(past.slowdowns, x, left, right)) {
+    const on = picked && m.of.some((s) => picked.includes(s.start_ms));
+    put(svg("g", { class: "mark" + (on ? " on" : ""), onclick: () => pick(m.of) },
+      svg("rect", { x: m.x, y: top - 12, width: m.width, height: bottom - top + 12, class: "wash" }),
+      svg("rect", { x: m.x, y: top - 12, width: m.width, height: 6, rx: 2, class: "flag" }),
+      svg("title", {}, m.of.length === 1 ? "Slow: " + slowText(m.of[0]) : many(m.of.length, "slowdown"))));
+  }
+  if (c.limit && steps.length) {
+    const limit = c.limit(steps[steps.length - 1]);
+    put(text([right, y(limit) - (y(limit) > top + 18 ? 6 : -15)], "Commit limit " + gb(limit), { class: "tick over", "text-anchor": "end" }));
+  }
+  const cross = svg("line", { y1: top, y2: bottom, class: "cross", visibility: "hidden" });
+  put(cross);
+
+  const fresh = box.cloneNode(false);  // without the listeners of the last drawing
+  const readout = el("div", { class: "readout", role: "status", hidden: true });
+  fresh.append(picture, readout);
+  box.replaceWith(fresh);
+  readable(fresh, steps.length, (px) => charts.nearest(steps, past.from + ((px - left) / (right - left)) * (past.to - past.from)), (i) => {
+    readout.hidden = i < 0 || !steps[i];
+    cross.setAttribute("visibility", readout.hidden ? "hidden" : "visible");
+    if (readout.hidden) return;
+    const s = steps[i], middle = x((s.from + s.to) / 2), facts = stepFacts(c, s);
+    cross.setAttribute("x1", middle);
+    cross.setAttribute("x2", middle);
+    readout.replaceChildren(el("p", {}, stepTime(s)), ...(facts.length ? [el("dl", {}, ...facts.flatMap(([key, name, value]) =>
+      [el("dt", {}, el("i", { class: "k-" + key }), name), el("dd", { class: "num" }, value)]))] : [el("p", {}, "No figures.")]));
+    readout.style.left = (middle > width / 2 ? middle - readout.offsetWidth - 12 : middle + 12) + "px";
+  });
+}
+
+function drawTable(kind) {
+  const c = CHARTS[kind], box = $(kind + "Table");
+  if (!box.open) return box.lastElementChild.replaceChildren();
+  const names = [past.step ? "Average" : "In use", ...(past.step ? ["Highest"] : []), ...(c.limit ? ["Limit"] : []), ...LAYERS.map((layer) => layerName(c, layer))];
+  const cells = (s) => {
+    const parts = c.parts(s), total = c.total(s);
+    return [total, ...(past.step ? [c.peak(s)] : []), ...(c.limit ? [c.limit(s)] : []), ...LAYERS.map((layer) => (parts ? partOf(c, s, layer) : null))];
+  };
+  return box.lastElementChild.replaceChildren(el("table", {},
+    el("thead", {}, el("tr", {}, head("When"), ...names.map((name) => head(name, true)))),
+    el("tbody", {}, ...[...past.steps].reverse().map((s) => el("tr", {}, el("td", { class: "num when" }, stepTime(s)),
+      ...cells(s).map((v) => cell(v === null ? "–" : c.show(v), true)))))));
+}
+
+// ---------- the rest of the tab ----------
+
+const slowText = (s) => clock(s.start_ms, true) + ", " + (s.last_ms - s.start_ms < 60_000 ? "a minute" : span(s.last_ms - s.start_ms)) + ", " + peakText(s);
+
+function pick(some) {
+  const starts = some.map((s) => s.start_ms);
+  picked = picked && starts.every((t) => picked.includes(t)) && starts.length === picked.length ? null : starts;
+  drawPast();
+}
+
+function drawPast() {
+  const focused = document.activeElement && document.activeElement.dataset.focus;
+  for (const button of $("periods").children) button.setAttribute("aria-pressed", String(Number(button.dataset.days) === pastDays));
+  $("pastNote").textContent = past.first === null ? "The recorder has not stored anything yet."
+    : (past.step ? "Each step is an average over " + (past.step === 3_600_000 ? "one hour" : "6 hours") + ", and the thin line above it is the highest value in that time."
+      : "Each step is one sample.") + " A helper whose session has ended counts under Other for its first 30 minutes, and then under Leftovers.";
+  for (const kind of Object.keys(CHARTS)) {
+    drawChart(kind);
+    drawTable(kind);
+  }
+  $("pastSlow").replaceChildren(...(past.slowdowns.length ? past.slowdowns.map((s) => {
+    const on = Boolean(picked && picked.includes(s.start_ms));
+    return el("li", {}, el("button", { type: "button", class: "arrowed", "data-focus": "slow" + s.start_ms, "aria-expanded": String(on), onclick: () => pick([s]) },
+      el("span", { class: "arrow" }), slowText(s)), on ? el("div", { class: "causes" }, ...slowCauses(s)) : null);
+  }) : [el("li", { class: "empty" }, "None in this period.")]));
+  const live = new Map(page.rows.filter((r) => r.kind === "session").map((r) => [r.key, r]));
+  table("largest", [head("Session"), head("Highest", true), head("When", true), head("Now", true)], past.largest.map((s) => {
+    const now = live.get(s.key), nameless = list.UNNAMED.includes(s.label);
+    return el("tr", {}, el("td", { class: "name" }, el("div", { class: "title" }, s.label),
+      el("div", { class: "sub", title: s.folder }, list.folderName(s.folder) || (nameless ? "session " + s.key.slice(0, 8) : ""))),
+    cell(gb(s.peak), true), cell(clock(s.at, true), true), cell(now ? gb(now.commit) : "Ended", true));
+  }), "No session was recorded in this period.");
+  again(focused);
+}
+
+async function loadPast() {
+  const mine = ++pastAsked, days = pastDays;
+  $("pastBody").classList.add("waiting");
+  try {
+    const next = await api.history(days);
+    if (mine !== pastAsked) return;
+    if (!past || days !== past.days) picked = null;
+    past = { ...next, days };
+    pastAt = Date.now();
+    $("pastError").hidden = true;
+    $("pastBody").hidden = false;
+    if (view.tab === "history") drawPast();
+  } catch (e) {
+    if (mine !== pastAsked) return;
+    pastAt = Date.now();
+    $("pastError").textContent = e.closed ? "The monitor does not answer." : "The history could not be read: " + e.message;
+    $("pastError").hidden = false;
+  }
+  if (mine === pastAsked) $("pastBody").classList.remove("waiting");
+}
+
+// The last day of every row, for the small lines. Asked for with the first reading, and then now and then.
+async function loadLines() {
+  linesAt = Date.now();
+  try {
+    lines = await api.lines();
+    if (page && !asking) drawList(true);
+  } catch { /* the list works without them */ }
+}
+
+function pastIfDue() {
+  if (document.hidden || asking || !page || closed) return;
+  if (view.tab === "history" && Date.now() - pastAt >= PAST_MS) loadPast();
+  if (view.tab === "now" && Date.now() - linesAt >= PAST_MS) loadLines();
+}
+
+// ---------- small lines and charts in the list ----------
+
+const lineOf = (r) => (lines && r.kind !== "monitor" && lines.lines[list.id(r)]) || null;
+
+function spark(r) {
+  const line = lineOf(r), width = 92, height = 24;
+  if (!line) return "";
+  const steps = charts.toSteps(line.commit, lines.from, lines.step), known = line.commit.filter((v) => v !== null);
+  const x = charts.scaleX(lines.from, lines.from + lines.step * steps.length, 0, width), y = charts.scaleY(Math.max(1, ...known), 2, height - 1);
+  const words = "Memory over 24 hours: from " + gb(Math.min(...known)) + " to " + gb(Math.max(...known));
+  return svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, class: "spark", role: "img", "aria-label": words }, svg("title", {}, words),
+    ...charts.runs(steps, (s) => s.value !== null).flatMap((run) => [
+      svg("path", { d: charts.area(run, () => 0, (s) => s.value, x, y), class: "wash" }), svg("path", { d: charts.line(run, (s) => s.value, x, y), class: "line" })]));
+}
+
+// Two charts of one row, side by side.
+function rowCharts(r, key) {
+  if (r.kind === "monitor") return el("p", { class: "note" }, "The recorder's own figures are stored under this name, not those of this screen, so there is no history here.");
+  if (!lines) return el("p", { class: "note" }, "Reading the last 24 hours…");
+  const line = lineOf(r);
+  if (!line) return el("p", { class: "note" }, "No history yet. Programs this small are recorded together, as Small programs.");
+  return el("div", { class: "duo" }, rowChart(line.commit, "Committed memory, last 24 hours", gb, null, "m" + key, r),
+    rowChart(line.cpu, "Processor use, last 24 hours", pct, 1, "c" + key, r));
+}
+
+function rowChart(values, title, show, least, key, r) {
+  const width = 380, height = 84, known = values.filter((v) => v !== null);
+  const steps = charts.toSteps(values, lines.from, lines.step), highest = Math.max(least || 1, ...known);
+  const x = charts.scaleX(lines.from, lines.from + lines.step * steps.length, 0, width), y = charts.scaleY(highest, 6, height - 2);
+  const usual = known.length ? "Highest " + show(Math.max(...known)) : "Not known";
+  const said = el("span", { class: "num", role: "status" }, usual);
+  const cross = svg("line", { y1: 0, y2: height, class: "cross", visibility: "hidden" });
+  const box = el("div", { class: "small-chart", tabindex: "0", role: "group", "data-focus": "chart" + key,
+    "aria-label": title + " of " + r.label + ". Left and right arrow keys read the figures." },
+  svg("svg", { viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: "none", "aria-hidden": "true" },
+    svg("line", { x1: 0, x2: width, y1: height - 1, y2: height - 1, class: "grid" }),
+    ...charts.runs(steps, (s) => s.value !== null).flatMap((run) => [
+      svg("path", { d: charts.area(run, () => 0, (s) => s.value, x, y), class: "wash" }), svg("path", { d: charts.line(run, (s) => s.value, x, y), class: "line" })]),
+    cross));
+  readable(box, steps.length, (px) => charts.nearest(steps, lines.from + (px / box.clientWidth) * lines.step * steps.length), (i) => {
+    cross.setAttribute("visibility", i < 0 ? "hidden" : "visible");
+    if (i < 0) return void (said.textContent = usual);
+    const middle = x((steps[i].from + steps[i].to) / 2);
+    cross.setAttribute("x1", middle);
+    cross.setAttribute("x2", middle);
+    said.textContent = clock(steps[i].from) + ": " + (steps[i].value === null ? "nothing recorded" : show(steps[i].value));
+  });
+  return el("div", {}, el("div", { class: "bar-head" }, el("span", {}, title), said), box);
+}
+
+// ---------- sessions as blocks, and folders ----------
+
+function drawBlocks() {
+  const sessions = page.rows.filter((r) => r.kind === "session").sort((a, b) => b.commit - a.commit);
+  const total = sessions.reduce((sum, r) => sum + r.commit, 0), idle = sessions.filter((r) => list.state(r, page.idle_hours) === "long");
+  $("blocksPart").hidden = !sessions.length;
+  $("blocks").replaceChildren(...sessions.map((r) => {
+    const block = el("div", { class: list.state(r, page.idle_hours) === "long" ? "long-idle" : null, title: r.label + "\n" + gb(r.commit) + ", " + (STATUS[r.status] || "Unknown"),
+      onclick: () => showRow(r) });
+    block.style.flexGrow = r.commit;
+    return block;
+  }));
+  $("blocks").setAttribute("aria-label", many(sessions.length, "session") + " with " + gb(total) + ". " + idle.length + " idle for over " + page.idle_hours + " hours.");
+  $("blocksTotal").textContent = many(sessions.length, "session") + ", " + gb(total);
+  $("blocksIdle").textContent = "Idle over " + page.idle_hours + " h: " + idle.length;
+}
+
+// From a block to its row, whatever is filtered now.
+function showRow(r) {
+  $("search").value = "";
+  folder = "";
+  open.add(list.id(r));
+  shut.clear();
+  choose({ app: "all", state: "any" });
+  again("open" + list.id(r));
+  document.activeElement.scrollIntoView({ block: "center" });
+}
+
+function drawFolders() {
+  const found = list.folders(page.rows), most = found.length ? found[0].commit : 1;
+  $("foldersPart").hidden = !found.length;
+  $("foldersName").textContent = "Memory by folder (" + found.length + ")";
+  $("folders").replaceChildren(...found.map((f) => {
+    const bar = el("i", {});
+    bar.style.width = (100 * f.commit) / most + "%";
+    return el("li", {}, el("button", { type: "button", "data-focus": "folder" + f.key, "aria-pressed": String(folder === f.key), title: f.path || null, onclick: () => {
+      folder = folder === f.key ? "" : f.key;
+      drawFolders();
+      drawList();
+      again("folder" + f.key);
+    } }, el("span", { class: "title" }, f.name), el("span", { class: "track" }, bar),
+    el("span", { class: "num" }, gb(f.commit)), el("span", { class: "sub" }, many(f.sessions, "session"))));
+  }));
+}
+
+function startHistory() {
+  $("periods").replaceChildren(...PERIODS.map(([days, name]) => el("button", { type: "button", class: "chip", "data-days": String(days),
+    "aria-pressed": String(days === pastDays), onclick: () => {
+      pastDays = days;
+      for (const b of $("periods").children) b.setAttribute("aria-pressed", String(Number(b.dataset.days) === days));
+      loadPast();
+    } }, name)));
+  $("pastLegend").replaceChildren(...list.APPS.map(([app, name]) => el("li", {}, el("i", { class: "g-" + app }), name)),
+    el("li", {}, el("i", { class: "g-none" }), "Not in any program, or too short-lived to name"), el("li", {}, el("i", { class: "k-slow" }), "Slowdown"));
+  for (const kind of Object.keys(CHARTS)) $(kind + "Table").addEventListener("toggle", () => { if (past) drawTable(kind); });
+  let width = 0;
+  new ResizeObserver(([entry]) => {
+    const now = Math.round(entry.contentRect.width);
+    if (now && now !== width && past && view.tab === "history") drawPast();
+    width = now;
+  }).observe($("pastBody"));
+  setInterval(pastIfDue, 2_000);
+}

@@ -4,7 +4,6 @@
 
 const REFRESH_MS = 30_000;
 const ALIVE_MS = 60_000;
-const $ = (id) => document.getElementById(id);
 
 let page = null;          // what is drawn now
 let busy = false;         // a reading is under way
@@ -14,40 +13,14 @@ let missed = false;       // a newer reading came while the question was open
 let looked = 0;           // when the last reading ended, whether or not it worked
 let took = 0;             // how long it took
 let sort = { by: "commit", down: true };
+let folder = "";          // the chosen folder. Never stored, because forget-titles could not delete it
+let rush = false;         // a reading was asked for while another was under way
 let view = null;          // the tab, filters, grouping and row height, which the monitor remembers
 let saving = Promise.resolve();
 const open = new Set();   // the rows and groups a person opened or closed. Never stored
 const shut = new Set();
 const unopened = new Set();  // rows and groups that the search opened and the person closed again
 let order = null;         // the rows as they were last drawn
-
-// ---------- small helpers ----------
-
-function el(tag, attrs, ...children) {
-  const node = document.createElement(tag);
-  for (const [name, value] of Object.entries(attrs || {})) {
-    if (value === null || value === undefined || value === false) continue;
-    if (name === "class") node.className = value;
-    else if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
-    else node.setAttribute(name, value === true ? "" : value);
-  }
-  node.append(...children.filter((c) => c !== null && c !== undefined));
-  return node;
-}
-
-const gb = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb > 0 && mb < 1 ? "<1 MB" : Math.round(mb) + " MB");
-const pct = (v) => (v === null ? "–" : v.toFixed(1) + "%");
-const plain = (n) => n.toLocaleString("en-US");
-const many = (n, one, more) => n + " " + (n === 1 ? one : more || one + "s");
-
-function span(ms) {
-  if (ms === null || ms === undefined) return "–";
-  const min = ms / 60_000;
-  if (min < 1) return "under a minute";
-  if (min < 90) return Math.round(min) + " min";
-  if (min < 48 * 60) return Math.round(min / 60) + " h";
-  return Math.round(min / 1440) + " days";
-}
 
 // ---------- the parts ----------
 
@@ -112,7 +85,7 @@ const STATUS = { idle: "Idle", busy: "Working", waiting: "Waiting for you" };
 
 // ---------- the list ----------
 
-const COLUMNS = 8;
+const COLUMNS = 9;
 
 function stopCell(t) {
   if (!t.problems) return cell("", true);  // a kind that is only shown
@@ -155,7 +128,7 @@ function drawRow({ row: r, hits }, number) {
     el("td", {}, r.kind === "session"
       ? el("span", { class: "status s-" + (STATUS[r.status] ? r.status : "unknown") }, STATUS[r.status] || "Unknown") : ""),
     cell(r.kind === "session" ? span(r.idle_ms) : "", true, list.state(r, page.idle_hours) === "long" ? "long" : ""),
-    cell(plain(r.tree.length), true), cell(gb(r.commit), true),
+    cell(plain(r.tree.length), true), cell(gb(r.commit), true), el("td", {}, r.kind === "session" ? spark(r) : ""),
     cell(r.free === undefined || r.free === null ? "" : (r.free_estimated ? "~" : "") + gb(r.free), true),
     cell(pct(r.cpu), true), stopCell(r))];
   if (isOpen) out.push(el("tr", { class: "inside", id: inside }, el("td", { colspan: COLUMNS }, ...drawInside(r, open.has(key) ? null : hits, hits, key))));
@@ -166,6 +139,7 @@ function drawRow({ row: r, hits }, number) {
 function drawInside(r, only, hits, key) {
   const facts = [gb(r.ram) + " of RAM", r.age_ms === null ? "" : "running for " + span(r.age_ms), where(r)].filter(Boolean);
   const out = [el("p", { class: "note" }, facts.join(" · "))];
+  if (!only) out.push(rowCharts(r, key));  // a search can open many rows at once, and those show only what it found
   if (r.helpers) out.push(drawHelpers(r.helpers));
   const some = only ? list.branch(r.tree, only) : r.tree, marked = new Set(hits);
   out.push(el("table", { class: "procs", "aria-label": "Processes of " + r.label },
@@ -213,15 +187,17 @@ function drawGroup(g, number) {
 function drawList(hold) {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   const inside = $("list").contains(document.activeElement);
-  const now = list.arrange(page.rows, view, $("search").value, sort, page.idle_hours, hold ? order : null);
-  order = now.groups.flatMap((g) => g.items.map((item) => list.id(item.row)));
+  const now = list.arrange(page.rows, { ...view, folder }, $("search").value, sort, page.idle_hours, hold ? order : null);
+  order = list.placed(now.groups);
   if (!hold) $("resort").hidden = true;
   const grouped = view.group !== "none";
   $("chips").replaceChildren(...[["all", "All"], ...list.APPS].map(([app, name]) =>
     el("button", { type: "button", class: "chip", "data-focus": "app" + app, "aria-pressed": String(view.app === app),
       onclick: () => choose({ app }) }, name + " ", el("span", { class: "num" }, plain(now.counts[app])))));
-  $("shown").textContent = "Showing " + (now.shown < now.total ? plain(now.shown) + " of " + plain(now.total) : "all " + plain(now.total)) + ".";
-  $("clear").hidden = !$("search").value && view.app === "all" && view.state === "any";
+  const shown = "Showing " + (now.shown < now.total ? plain(now.shown) + " of " + plain(now.total) : "all " + plain(now.total)) +
+    (folder ? ", in one folder" : "") + ".";
+  if ($("shown").textContent !== shown) $("shown").textContent = shown;  // a screen reader reads every change
+  $("clear").hidden = !$("search").value && !folder && view.app === "all" && view.state === "any";
   $("expand").hidden = $("collapse").hidden = !grouped || !now.shown;
   $("list").classList.toggle("compact", view.rows === "compact");
   let number = 0;
@@ -229,7 +205,7 @@ function drawList(hold) {
     ...(grouped && closedGroups().has(groupId(g)) ? [] : g.items.flatMap((item) => drawRow(item, number++)))));
   $("list").replaceChildren(now.shown ? el("table", { class: "owners" },
     el("thead", {}, el("tr", {}, head("Name"), head("Status"), sortHead("Idle for", "idle"), head("Processes", true),
-      sortHead("Committed", "commit"), sortHead("Would free", "free"), sortHead("CPU", "cpu"), el("td", {}))), ...bodies)
+      sortHead("Committed", "commit"), head("Last 24 h"), sortHead("Would free", "free"), sortHead("CPU", "cpu"), el("td", {}))), ...bodies)
     : el("p", { class: "empty" }, "Nothing matches."));
   // When its row is gone, the focus must not land on another row's button.
   if (!again(focused) && inside) $("list").focus({ preventScroll: true });
@@ -258,11 +234,15 @@ function drawListNote() {
 
 function choose(change) {
   view = { ...view, ...change };
-  const kept = view;
-  // One after the other, so that the last choice wins. A choice that cannot be kept is not worth a message.
-  saving = saving.then(() => api.view(kept)).catch(() => {});
+  // Only what was changed, because another window may have changed the rest. One after the other,
+  // so that the last choice wins. A choice that cannot be kept is not worth a message.
+  saving = saving.then(() => api.view(change)).catch(() => {});
   drawView();
-  if ("tab" in change) refreshIfDue();
+  if ("tab" in change) {
+    if (view.tab === "history" && past) drawPast();
+    refreshIfDue();
+    pastIfDue();
+  }
   else drawList();
 }
 
@@ -337,19 +317,23 @@ function drawBusiest() {
   }));
 }
 
+function slowCauses(s) {
+  const causes = s.causes.map((c) => {
+    const owner = ownerText(c.kind, c.owner);
+    return el("div", { class: "cause" }, causeName(c) + ", " + causeShare(c), owner ? el("div", { class: "sub" }, owner) : null);
+  });
+  if (!causes.length) causes.push(s.sampled ? "No single program stood out." : s.running ? "Not known yet." : "Not known. No sample was stored while it lasted.");
+  if (unseen(s)) causes.push(el("div", { class: "cause sub" }, unseen(s)));
+  return causes;
+}
+
 function drawSlowdowns() {
   table("slowdowns", [head("When"), head("Peak"), head("Main causes")],
     page.slowdowns.map((s) => {
       const end = s.running ? "now" : new Date(s.start_ms).toDateString() === new Date(s.last_ms).toDateString()
         ? new Date(s.last_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : clock(s.last_ms, true);
-      const causes = s.causes.map((c) => {
-        const owner = ownerText(c.kind, c.owner);
-        return el("div", { class: "cause" }, causeName(c) + ", " + causeShare(c), owner ? el("div", { class: "sub" }, owner) : null);
-      });
-      if (!causes.length) causes.push(s.sampled ? "No single program stood out." : s.running ? "Not known yet." : "Not known. No sample was stored while it lasted.");
-      if (unseen(s)) causes.push(el("div", { class: "cause sub" }, unseen(s)));
       return el("tr", {}, el("td", { class: "num when" }, clock(s.start_ms, true) + " to " + end),
-        el("td", { class: "num" }, peakText(s)), el("td", { class: "name wide" }, ...causes));
+        el("td", { class: "num" }, peakText(s)), el("td", { class: "name wide" }, ...slowCauses(s)));
     }), "None. A slowdown is about two minutes at the processor or RAM limit.");
 }
 
@@ -383,7 +367,8 @@ function activityDetail(a) {
   } else if (text.startsWith("{")) {
     try {
       const d = JSON.parse(text);
-      text = "to" in d ? "From " + JSON.stringify(d.from) + " to " + JSON.stringify(d.to) + "."
+      text = "added" in d ? "Added " + JSON.stringify(d.added) + "." : "removed" in d ? "Removed " + JSON.stringify(d.removed) + "."
+        : "to" in d ? "From " + JSON.stringify(d.from) + " to " + JSON.stringify(d.to) + "."
         : many(d.sessions, "session") + ("scripts" in d ? " and " + many(d.scripts, "script name") : "") + ".";
     } catch { /* shown as it is */ }
   }
@@ -394,9 +379,15 @@ function activityDetail(a) {
 function redraw() {
   drawSlow();
   drawTop();
+  drawBlocks();
+  if (folder && !list.folders(page.rows).some((f) => f.key === folder)) folder = "";  // its last session is gone
+  const focused = document.activeElement && document.activeElement.dataset.focus;
+  drawFolders();
+  again(focused);
+  drawProtected();
   drawBusiest();
   drawListNote();
-  const busyHere = $("list").matches(":hover") || $("list").contains(document.activeElement);
+  const busyHere = ["list", "resort"].some((id) => $(id).matches(":hover") || $(id).contains(document.activeElement));
   drawList(busyHere);
   $("resort").hidden = !busyHere;
   drawSlowdowns();
@@ -420,7 +411,10 @@ function gone() {
 }
 
 async function load(fresh) {
-  if (busy) return;
+  if (busy) {
+    rush = rush || fresh;
+    return;
+  }
   busy = true;
   const began = Date.now();
   tick();
@@ -444,6 +438,10 @@ async function load(fresh) {
   looked = Date.now();
   took = looked - began;
   tick();
+  if (rush) {
+    rush = false;
+    load(true);
+  } else pastIfDue();
 }
 
 function recorderNotice() {
@@ -553,7 +551,10 @@ $("askGo").addEventListener("click", go);
 $("askCancel").addEventListener("click", () => $("ask").close());
 $("ask").addEventListener("cancel", (e) => { if ($("askCancel").disabled) e.preventDefault(); });
 $("ask").addEventListener("close", closed_question);
-$("refresh").addEventListener("click", () => load(true));
+$("refresh").addEventListener("click", () => {
+  pastAt = linesAt = 0;
+  load(true);
+});
 
 for (const tab of $("tabs").children) tab.addEventListener("click", () => choose({ tab: tab.dataset.tab }));
 $("tabs").addEventListener("keydown", (e) => {
@@ -574,11 +575,13 @@ $("group").addEventListener("change", (e) => choose({ group: e.target.value }));
 $("compact").addEventListener("change", (e) => choose({ rows: e.target.checked ? "compact" : "comfortable" }));
 $("clear").addEventListener("click", () => {
   $("search").value = "";
+  folder = "";
   unopened.clear();
   choose({ app: "all", state: "any" });
+  drawFolders();
   $("search").focus();
 });
-const everyGroup = () => list.arrange(page.rows, view, $("search").value, sort, page.idle_hours).groups.map(groupId);
+const everyGroup = () => list.arrange(page.rows, { ...view, folder }, $("search").value, sort, page.idle_hours).groups.map(groupId);
 $("expand").addEventListener("click", () => {
   everyGroup().forEach((key) => closedGroups().delete(key));
   drawList(true);
@@ -593,13 +596,16 @@ $("resort").addEventListener("click", () => {
 });
 
 // Counted from the end of a reading, and longer when readings are slow, so that a slow PC is not kept busy by this page.
-const reads = () => !document.hidden && !asking && !(view && view.tab === "history");
+const reads = () => !document.hidden && !asking;
 function refreshIfDue() {
-  if (reads() && Date.now() - looked >= Math.max(REFRESH_MS, 10 * took)) load(false);
+  const wait = view && view.tab === "history" ? PAST_MS : REFRESH_MS;  // its charts change that seldom
+  if (reads() && Date.now() - looked >= Math.max(wait, 10 * took)) load(false);
 }
 setInterval(refreshIfDue, 2_000);
 document.addEventListener("visibilitychange", refreshIfDue);
 // A page that reads nothing still says it is there, or the monitor would close.
-setInterval(() => { if (!reads()) api.alive().catch((e) => { if (e.closed) gone(); }); }, ALIVE_MS);
+setInterval(() => { if (!reads() || Date.now() - looked > ALIVE_MS) api.alive().catch((e) => { if (e.closed) gone(); }); }, ALIVE_MS);
 setInterval(tick, 5_000);
+startHistory();
+startSettings();
 load(false);

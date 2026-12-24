@@ -11,10 +11,16 @@ All notable changes to this project are documented in this file. The format foll
 - Filters for Claude, Codex, ChatGPT, browsers, leftovers and other programs, and for sessions that are idle, working or waiting.
 - Grouping by app, folder, parent folder or state, and a compact row height.
 - Three tabs: Now, History and Activity. The tab, filters, grouping and row height are remembered between starts.
+- History charts: committed memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit, slowdowns and their causes, and the ten sessions that held the most memory. Every chart can be read with the keyboard and as a table.
+- The last 24 hours of each session as a small line in the list, and two charts at the top of an opened row.
+- One block for each session, sized by its memory, and memory added up by folder. Choosing a folder shows only its sessions.
+- Settings on the page, each with an explanation and its range. Words can be added to and removed from the never-stop list one at a time.
 
 ### Changed
 
-- The page reads the PC every 30 seconds instead of every minute, counted from the end of the last reading.
+- The page reads the PC every 30 seconds instead of every minute, counted from the end of the last reading. While History is open, it reads every 5 minutes.
+- The never-stop list is read once more right before a stop ends its first process.
+- A change to the never-stop list is logged as the word that was added or removed when it is made on the page.
 
 ## [0.2.0] - 2026-12-23
 

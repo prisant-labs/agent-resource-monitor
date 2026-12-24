@@ -12,6 +12,7 @@ const list = (() => {
 
   const id = (r) => r.kind + "|" + r.key;
   const parts = (path) => path.split(/[\\/]+/).filter(Boolean);
+  const UNNAMED = ["Untitled session", "Forgotten session"];
   const folderName = (path) => (path ? parts(path).pop() || path : "");
 
   function parentOf(path) {
@@ -29,15 +30,19 @@ const list = (() => {
   // ---------- search ----------
 
   const terms = (text) => text.toLowerCase().split(/\s+/).filter(Boolean);
-  const about = (r) => [r.label, r.folder, APP[r.app], KIND[r.detail], r.kind === "session" ? "session " + r.key : ""]
+  const about = (r) => [r.label, r.folder, APP[r.app], KIND[r.detail], r.kind === "session" ? "session" : "",
+    UNNAMED.includes(r.label) ? r.key.slice(0, 8) : ""]
     .filter(Boolean).join("\n").toLowerCase();
+
+  // The number of a session, from its beginning. A few of its characters say nothing about it.
+  const isId = (r, w) => r.kind === "session" && w.length >= Math.min(8, r.key.length) && r.key.toLowerCase().startsWith(w);
 
   // Every word has to be found: in what the row says about itself, or else all remaining words in
   // one of its processes. Gives null, or the numbers of the processes that made the row match.
   function match(r, words) {
     if (!words.length) return [];
     const own = about(r);
-    const rest = words.filter((w) => !own.includes(w));
+    const rest = words.filter((w) => !own.includes(w) && !isId(r, w));
     if (!rest.length) return [];
     const hits = r.tree.filter((p) => {
       const text = (p.name + "\n" + p.what).toLowerCase();
@@ -86,14 +91,33 @@ const list = (() => {
     return ["/" + parts(path).join("/").toLowerCase(), folderName(path), path];
   }
 
-  // What to draw. `view` holds app, state and group, as they are stored. Gives the groups with
-  // their rows, how many rows there are and are shown, and how many each app filter would show.
-  // `held` is the order to keep, as a list of row IDs. New rows then come last.
+  // The folders of the running sessions, the one with the most memory first.
+  function folders(rows) {
+    const found = new Map();
+    for (const r of rows) {
+      if (r.kind !== "session") continue;
+      const [key, name, path] = groupOf(r, "folder", 0);
+      if (!found.has(key)) found.set(key, { key, name, path, commit: 0, sessions: 0 });
+      const f = found.get(key);
+      f.commit += r.commit;
+      f.sessions++;
+    }
+    const all = [...found.values()], names = all.map((f) => f.name);
+    // Two folders of one name also show the folder they are in.
+    for (const f of all) if (f.path && names.filter((n) => n === f.name).length > 1) f.name = parts(f.path).slice(-2).join("\\");
+    return all.sort((a, b) => b.commit - a.commit || a.key.localeCompare(b.key));
+  }
+
+  // What to draw. `view` holds app, state and group, as they are stored, and the key of a folder,
+  // which never is. Gives the groups with their rows, how many rows there are and are shown, and
+  // how many each app filter would show. `held` is what placed() gave for the last drawing: each
+  // row then stays where it was, also in its group, and new rows come last.
   function arrange(rows, view, search, sort, idleHours, held) {
     const words = terms(search), counts = { all: 0 }, shown = [];
     for (const [app] of APPS) counts[app] = 0;
     for (const r of rows) {
       if (view.state !== "any" && state(r, idleHours) !== view.state) continue;
+      if (view.folder && (r.kind !== "session" || groupOf(r, "folder", idleHours)[0] !== view.folder)) continue;
       const hits = match(r, words);
       if (!hits) continue;
       counts.all++;
@@ -101,11 +125,13 @@ const list = (() => {
       if (view.app === "all" || view.app === r.app) shown.push({ row: r, hits });
     }
     const order = compare(sort), groups = new Map();
-    const place = held && new Map(held.map((key, i) => [key, i]));
-    const at = (item) => place.get(id(item.row)) ?? held.length;
+    const place = held && new Map(held.map((h, i) => [h.id, { ...h, i }]));
+    const at = (item) => place.get(id(item.row))?.i ?? held.length;
     shown.sort((a, b) => (held && at(a) - at(b)) || order(a.row, b.row));
     for (const item of shown) {
-      const [key, name, path] = view.group === "none" ? ["", "", ""] : groupOf(item.row, view.group, idleHours);
+      const [key, name, path] = view.group === "none" ? ["", "", ""]
+        : !held ? groupOf(item.row, view.group, idleHours)
+        : place.get(id(item.row))?.group ?? ["+new", "New since the list was sorted", ""];
       if (!groups.has(key)) groups.set(key, { key, name, path, commit: 0, items: [] });
       const g = groups.get(key);
       g.items.push(item);
@@ -113,11 +139,13 @@ const list = (() => {
     }
     const all = [...groups.values()];
     if (!held) all.sort((a, b) => b.commit - a.commit || a.key.localeCompare(b.key));
-    return { groups: all,
-      shown: shown.length, total: rows.length, counts };
+    return { groups: all, shown: shown.length, total: rows.length, counts };
   }
 
-  return { APPS, KIND, id, folderName, state, arrange, branch };
+  // Where each row stands now, to keep it there.
+  const placed = (groups) => groups.flatMap((g) => g.items.map((item) => ({ id: id(item.row), group: [g.key, g.name, g.path] })));
+
+  return { APPS, KIND, id, folderName, state, folders, arrange, placed, branch, UNNAMED };
 })();
 
 if (typeof module !== "undefined") module.exports = list;

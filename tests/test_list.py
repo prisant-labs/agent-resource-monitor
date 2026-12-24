@@ -10,11 +10,17 @@ from agent_resource_monitor import machine
 NODE = shutil.which("node")
 
 
-class TheList(unittest.TestCase):
+@unittest.skipUnless(NODE, "needs Node, which the tool itself does not")
+class InNode(unittest.TestCase):
 
-    @unittest.skipUnless(NODE, "needs Node, which the tool itself does not")
     def test_the_logic_of_the_list(self):
-        done = subprocess.run([NODE, str(Path(__file__).with_name("list_test.js"))], capture_output=True, text=True,
+        self.run_file("list_test.js")
+
+    def test_the_geometry_of_the_charts(self):
+        self.run_file("charts_test.js")
+
+    def run_file(self, name):
+        done = subprocess.run([NODE, str(Path(__file__).with_name(name))], capture_output=True, text=True,
                               encoding="utf-8", timeout=30, creationflags=machine.NO_WINDOW)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertRegex(done.stdout, r"^\d+ tests ran")

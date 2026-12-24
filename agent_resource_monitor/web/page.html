@@ -6,7 +6,11 @@
 <title>Agent Resource Monitor</title>
 <link rel="stylesheet" href="/page.css">
 <script src="/api.js" defer></script>
+<script src="/ui.js" defer></script>
 <script src="/list.js" defer></script>
+<script src="/charts.js" defer></script>
+<script src="/history.js" defer></script>
+<script src="/settings.js" defer></script>
 <script src="/page.js" defer></script>
 </head>
 <body>
@@ -15,6 +19,7 @@
   <div class="top-right">
     <span id="fresh" role="status">Reading this PC…</span>
     <button class="btn small" type="button" id="refresh">Refresh</button>
+    <button class="btn small" type="button" id="openSettings">Settings</button>
   </div>
 </header>
 
@@ -40,6 +45,15 @@
     <div class="bar" id="bar" role="img"></div>
     <ul class="legend" id="legend"></ul>
     <p class="note">Windows refuses new memory at the limit, even while RAM is free.</p>
+    <div id="blocksPart" hidden>
+      <div class="bar-head"><span>Claude sessions, one block for each</span><span class="num" id="blocksTotal"></span></div>
+      <div class="blocks" id="blocks" role="img"></div>
+      <ul class="legend"><li><i class="long-idle"></i><span id="blocksIdle"></span></li></ul>
+    </div>
+    <details id="foldersPart" hidden>
+      <summary id="foldersName"></summary>
+      <ul class="folders" id="folders"></ul>
+    </details>
   </section>
 
   <section id="busiestPart" hidden>
@@ -88,7 +102,22 @@
 
   <section id="history" role="tabpanel" aria-labelledby="tab-history" hidden>
     <h2>History</h2>
-    <p class="note">There are no charts yet. The recorder already stores the figures they will show.</p>
+    <div class="chips" id="periods" role="group" aria-label="Period"></div>
+    <div class="notice" id="pastError" role="alert" hidden></div>
+    <div id="pastBody" hidden>
+      <p class="note" id="pastNote"></p>
+      <ul class="legend" id="pastLegend"></ul>
+      <h3>Committed memory by app</h3>
+      <div class="chart" id="commitChart" data-focus="commitChart" tabindex="0" role="group" aria-label="Committed memory by app. Left and right arrow keys read the figures."></div>
+      <details class="figures" id="commitTable"><summary>Show as a table</summary><div class="scroll tall"></div></details>
+      <h3>Processor use by app</h3>
+      <div class="chart" id="cpuChart" data-focus="cpuChart" tabindex="0" role="group" aria-label="Processor use by app. Left and right arrow keys read the figures."></div>
+      <details class="figures" id="cpuTable"><summary>Show as a table</summary><div class="scroll tall"></div></details>
+      <h3>Slowdowns in this period</h3>
+      <ul class="slowlist" id="pastSlow"></ul>
+      <h3>Sessions that held the most memory</h3>
+      <div class="scroll" id="largest"></div>
+    </div>
   </section>
 
   <div id="activityTab" role="tabpanel" aria-labelledby="tab-activity" hidden>
@@ -101,6 +130,23 @@
   </section>
   </div>
 </main>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <div class="dlg">
+    <h2 id="settingsTitle">Settings</h2>
+    <div id="settingsSaid" role="status"></div>
+    <div id="numbers"></div>
+    <h3>Never stop</h3>
+    <p class="note" id="wordsText"></p>
+    <ul class="words" id="words"></ul>
+    <form class="entry" id="addWord">
+      <input type="text" id="word" maxlength="100" aria-label="A word to protect" placeholder="A word to protect" autocomplete="off" spellcheck="false">
+      <button class="btn small" type="submit">Add</button>
+    </form>
+    <p class="note" id="wordsNow"></p>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" id="closeSettings">Close</button></div>
+</dialog>
 
 <dialog id="ask" aria-labelledby="askTitle" aria-describedby="askWhat askWhere askCautions askAfter">
   <div class="dlg">

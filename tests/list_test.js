@@ -85,11 +85,40 @@ const tests = {
     assert.deepEqual(keys(look({}, "", { by: "idle", down: true })).slice(0, 2), ["s2", "s1"]);
     assert.deepEqual(keys(look({}, "", { by: "free", down: false }))[0], "900-1");
   },
+  "a folder can be chosen, and holds its sessions only"() {
+    const found = list.folders(ROWS);
+    assert.deepEqual(found.map((f) => [f.name, f.commit, f.sessions]), [["alpha", 500, 2], ["beta", 100, 1], ["Folder not known", 90, 1], ["D:", 80, 1]]);
+    const r = look({ folder: found[0].key });
+    assert.deepEqual([keys(r), r.total, r.counts.all, r.counts.claude], [["s1", "s2"], 10, 2, 2]);
+    assert.deepEqual(keys(look({ folder: found[0].key, state: "long" })), ["s2"]);
+    assert.equal(look({ folder: "/gone" }).shown, 0);
+  },
+  "folders of one name show where they are"() {
+    const at = (folder) => ({ ...ROWS.find((r) => r.kind === "session"), folder, commit: 1 });
+    assert.deepEqual(list.folders([at("E:\\a\\api"), at("E:\\b\\api"), at("E:\\b\\web")]).map((f) => f.name).sort(), ["a\\api", "b\\api", "web"]);
+  },
   "a held order stays, and new rows come last"() {
-    const held = ["session|s3", "gone|x", "browser|firefox.exe", "session|s1"];
-    const order = (view) => list.arrange(ROWS, { ...ALL, ...view }, "", { by: "commit", down: true }, 24, held);
-    assert.deepEqual(keys(order({})).slice(0, 5), ["s3", "firefox.exe", "s1", "600-1", "chatgpt.exe"]);
-    assert.deepEqual(order({ group: "app" }).groups.map((g) => g.name), ["Claude", "Browsers", "Codex", "ChatGPT", "Leftovers", "Other"]);
+    const held = ["session|s3", "gone|x", "browser|firefox.exe", "session|s1"].map((id) => ({ id, group: ["", "", ""] }));
+    const now = list.arrange(ROWS, ALL, "", { by: "commit", down: true }, 24, held);
+    assert.deepEqual(keys(now).slice(0, 5), ["s3", "firefox.exe", "s1", "600-1", "chatgpt.exe"]);
+  },
+  "a row that changes keeps its place in its group, so that no Stop button moves"() {
+    const drawn = (r) => r.groups.flatMap((g) => [g.name, ...g.items.map((i) => i.row.key)]);
+    const by = { by: "commit", down: true }, view = { ...ALL, group: "state" };
+    const before = look({ group: "state" }), held = list.placed(before.groups);
+    const later = ROWS.map((r) => (r.key === "s1" ? { ...r, status: "busy", commit: 9999 } : r.key === "s3" ? { ...r, status: "idle", commit: 0 } : r));
+    assert.notDeepEqual(drawn(list.arrange(later, view, "", by, 24)), drawn(before), "sorted again, they move");
+    assert.deepEqual(drawn(list.arrange(later, view, "", by, 24, held)), drawn(before));
+    const more = list.arrange([session("s9", "New", 5000), ...later], view, "", by, 24, held);
+    assert.deepEqual(drawn(more), [...drawn(before), "New since the list was sorted", "s9"]);
+    assert.deepEqual(drawn(list.arrange([session("s9", "New", 5000), ...later], view, "", by, 24, list.placed(more.groups))), drawn(more), "also the next time");
+  },
+  "a session is found by the beginning of its number, and not by chance"() {
+    const id = "7f3a4242-0000-4000-8000-00000000cafe", find = (text, label = "Fix it") =>
+      list.arrange([session(id, label, 1)], ALL, text, { by: "commit", down: true }, 24).shown;
+    assert.deepEqual([id, "7F3A4242", "7f3a4242-0000"].map((t) => find(t)), [1, 1, 1]);
+    assert.deepEqual(["cafe", "4242", "7f3a"].map((t) => find(t)), [0, 0, 0]);
+    assert.equal(find("7f3a", "Untitled session"), 1, "there it can be read in the row");
   },
   "nothing it was given is changed"() {
     const before = JSON.stringify(ROWS);

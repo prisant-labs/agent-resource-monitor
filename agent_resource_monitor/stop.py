@@ -214,7 +214,11 @@ def run(con, target, then, look, status_now, me, only=None, hold=machine.hold, u
         # From here no number in the tree can be reused.
         free = sum(uss_of(procs[p])[0] for p in pids if held[p])
         row = log(con, target, "started", pids=pids, would_free=free)  # if this fails, nothing is ended
-        # Has the session begun to work? This comes last, because writing the row can wait for the database.
+        # These two come last, because writing the row can wait for the database.
+        if on_never_stop_list(owner, procs, store.settings(con)["never_stop"]):
+            why = ["It is on your never-stop list."]
+            return {"outcome": "refused", "problems": why + settle(row, "refused", why)}
+        # Has the session begun to work?
         if owner["session"] and status_now(then["root"]) != ("idle", then["status_at"]):
             why = ["Its status changed just now."]
             return {"outcome": "refused", "problems": why + settle(row, "refused", why)}
