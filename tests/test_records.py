@@ -210,13 +210,18 @@ class Pressure(unittest.TestCase):
             ts = take(con, reading(table(), at_s=1500, commit_used=9000, idle=SECOND, total=2 * SECOND))
             self.assertEqual(one(con, "SELECT weight_ms, cpu_pct FROM sample WHERE ts_ms = ?", ts), (1_500_000, 50))
 
-    def interval(self, *steps):
-        """Samples and changed intervals, as (minute, new interval or None). Returns (weight, cpu, missed) of the last sample."""
+    def interval(self, *steps, boot=None):
+        """Runs and changed intervals, as (minute, new interval or None). Returns (weight, cpu, missed) of the last sample.
+
+        boot: the minute from which on the PC was started again.
+        """
         with database() as con:
+            ts = None
             for at, minutes in steps:
                 if minutes:
                     store.change_setting(con, "interval_min", minutes)
-                ts = take(con, reading(table(), at_s=60 * at, idle=60 * at * SECOND, total=120 * at * SECOND), if_due=True)
+                kw = {"boot": 5, "awake_s": 60 * (at - boot) - 3500} if boot is not None and at >= boot else {}
+                ts = take(con, reading(table(), at_s=60 * at, idle=60 * at * SECOND, total=120 * at * SECOND, **kw), if_due=True) or ts
             return (*one(con, "SELECT weight_ms / 60000, cpu_pct FROM sample WHERE ts_ms = ?", ts),
                     one(con, "SELECT COUNT(*) FROM event WHERE kind = 'samples-missed'")[0])
 
@@ -232,6 +237,14 @@ class Pressure(unittest.TestCase):
 
     def test_a_real_gap_is_noted_although_the_interval_changed(self):
         self.assertEqual(self.interval((0, 5), (19, 1)), (5, 50, 1))
+
+    def test_a_gap_after_the_interval_was_lowered_is_noted(self):
+        later = [(m, None) for m in (2, 3, 4)]
+        self.assertEqual(self.interval((0, 60), (1, 5), *later, (100, None)), (6, None, 1), "at minute 1 a sample was due by minute 6")
+        self.assertEqual(self.interval((0, 5), (1, 60), (2, 5), (100, None)), (7, None, 1))
+
+    def test_a_sample_after_a_restart_stands_for_the_present_interval(self):
+        self.assertEqual(self.interval((0, 60), (2, 5), (600, None), boot=600), (5, None, 0))
 
 
 class Small(unittest.TestCase):

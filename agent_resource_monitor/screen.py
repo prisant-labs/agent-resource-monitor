@@ -74,7 +74,8 @@ class Monitor:
     def _draw(self, con, reading, owned):
         changes = self.changes
         settings, procs = store.settings(con), reading.procs
-        use = usage.measure(reading, store.previous(con), collector.watched_min(con, settings))
+        minutes = collector.watched_min(con, settings, reading.awake)
+        use = usage.measure(reading, store.previous(con), minutes)
         uss = {p: machine.uss_mb(procs[p]) for o in owned if o["kind"] in collector.USS_KINDS for p in o["pids"]}
         rows = collector.owner_rows(owned, reading, use, uss)
         now, m = machine.ft_to_ms(reading.wall_ft), reading.memory
@@ -100,7 +101,7 @@ class Monitor:
             "id": page_id, "at_ms": now, "memory": m, "groups": groups,
             "no_process": max(0.0, m["commit_used"] - sum(groups.values())),
             "warn_pct": settings["warn_commit_pct"], "idle_hours": settings["idle_hours"],
-            "recorder": {"last_ms": last, "interval_min": settings["interval_min"],
+            "recorder": {"last_ms": last, "interval_min": minutes,
                          "totals_ms": store.last_totals(con)},
             "cpu": use.machine_cpu,
             "busiest": [{"kind": r["kind"], "name": r["label"], "cpu": r["cpu"],

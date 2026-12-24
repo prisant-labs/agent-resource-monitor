@@ -28,12 +28,17 @@ def interval_min(settings, memory, slow=False):
     return settings["interval_min"]
 
 
-def watched_min(con, settings):
-    """The longest interval that applied since the last sample.
+def watched_min(con, settings, awake):
+    """How many minutes may lie between the last sample and the next one, by every setting since.
 
-    The time since then has to be judged by it. By a new, shorter one it would look like a gap.
+    A longer interval that applied since then still counts, or the time would look like a gap. But
+    from the moment it was lowered, the next sample is due within the new one.
     """
-    return max(settings["interval_min"], store.note(con, "watched_min", 0))
+    now, last = settings["interval_min"], store.last_run(con)
+    gone = awake - last[2] if last else -1
+    if gone < 0:  # the first sample, or the PC was started again
+        return now
+    return max(now, min(store.note(con, "watched_min", 0), -(-gone // usage.MINUTE) + now))
 
 
 def is_due(last, wall_ft, awake, minutes):
@@ -303,9 +308,9 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
     slow, cpu = _watch(con, totals, settings)
     memory = totals.memory
     # Not the shorter pressure interval: the time up to this sample was watched at the normal one.
-    minutes = watched_min(con, settings)
+    minutes = watched_min(con, settings, totals.awake)
     if minutes != store.note(con, "watched_min"):
-        store.set_note(con, "watched_min", minutes)  # it may be lowered before the next sample is due
+        store.set_note(con, "watched_min", minutes)  # the setting may change again before the next sample
     if if_due:
         # A new warning does not wait for the interval: it needs a sample to name the largest owners.
         now, limit = warning.share(memory), settings["warn_commit_pct"]

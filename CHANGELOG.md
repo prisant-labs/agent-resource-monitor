@@ -11,7 +11,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Fixed
 
 - Lowering the time between samples no longer logs a false "samples are missing" event. The next sample also stands for all the time since the one before, and keeps its processor figures.
-- An hour that is rolled up keeps its lowest commit limit, as the charts show for newer hours, and no longer its highest. Hours that were rolled up before keep the old value.
+- An hour that is rolled up keeps its lowest commit limit, as the charts show for newer hours, and no longer its highest. It also keeps the peaks of readings that failed. Hours that were rolled up before keep the old values.
 
 ## [0.3.0] - 2026-12-24
 

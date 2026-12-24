@@ -341,6 +341,14 @@ class Settings(Case):
         self.send("/api/setting", key="idle_hours", value=2)
         self.assertEqual(self.log(), [("idle_hours", {"from": 24, "to": 2})])
 
+    def test_a_shorter_interval_does_not_make_the_recorder_look_late(self):
+        self.send("/api/setting", key="interval_min", value=60)
+        with contextlib.closing(store.connect(self.path)) as con:
+            take(con, reading(table(*self.rows)), self.files)
+        self.send("/api/setting", key="interval_min", value=5)
+        self.reads = 40 * 60 - 1  # the next reading comes 40 minutes after the sample
+        self.assertEqual(self.ask("GET", "/api/page?fresh")[1]["recorder"]["interval_min"], 45)
+
     def test_a_value_out_of_range_is_refused_with_the_range(self):
         for value in (0, 61, 5.5, 5.0, True, "7", None, [], -1):
             self.assertEqual(self.send("/api/setting", key="interval_min", value=value),

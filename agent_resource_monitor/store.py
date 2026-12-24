@@ -473,6 +473,17 @@ FROM owner_sample o JOIN sample s USING (ts_ms) WHERE o.ts_ms >= ? AND o.ts_ms <
 """
 
 
+# Moments with totals only add no weight and no owners, but an hour keeps their peaks and limit.
+_ROLL_TOTALS = """
+UPDATE sample_hour SET commit_limit_mb = MIN(commit_limit_mb, t.limit_mb),
+  commit_used_max = MAX(commit_used_max, t.used), ram_used_max = MAX(ram_used_max, t.ram),
+  cpu_max = MAX(COALESCE(cpu_max, t.cpu), COALESCE(t.cpu, cpu_max))
+FROM (SELECT ts_ms / 3600000 * 3600000 AS hour, MIN(commit_limit_mb) AS limit_mb, MAX(commit_used_mb) AS used,
+        MAX(ram_used_mb) AS ram, MAX(cpu_pct) AS cpu FROM totals WHERE ts_ms < ? GROUP BY hour) t
+WHERE hour_ms = t.hour
+"""
+
+
 def _merge(con, table, keys):
     """The ON CONFLICT clause that adds counts and sums, and keeps the larger maximum and the lower commit limit."""
     parts = []
@@ -501,7 +512,9 @@ def roll_up(con, now, retention_days):
         first = con.execute("SELECT MIN(ts_ms) FROM sample WHERE ts_ms < ?", (cutoff,)).fetchone()[0]
         if first is None:
             # Not part of the hourly averages: the next full sample already covers this time.
-            con.execute("DELETE FROM totals WHERE ts_ms < ?", (cutoff,))
+            with transaction(con):
+                con.execute(_ROLL_TOTALS, (cutoff,))
+                con.execute("DELETE FROM totals WHERE ts_ms < ?", (cutoff,))
             return moved
         span = (first, min(first // DAY_MS * DAY_MS + DAY_MS, cutoff))
         with transaction(con):
