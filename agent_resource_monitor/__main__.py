@@ -46,6 +46,7 @@ def pct(value):
 
 
 def cmd_collect(con, args):
+    machine.leave_low_priority()
     ts = collector.collect(con, if_due=args.if_due, notify=machine.notify)
     if ts is None:
         say("No sample stored: none is due, or another run stored one meanwhile.")
@@ -128,11 +129,13 @@ def cmd_forget_titles(con, args):
     before = store.titles_before(args.days, store.now_ms())
     which = "not seen for %d days" % args.days if args.days else "of any age"
     if not args.yes:
-        say("%d sessions %s have a title or folder stored. Add --yes to delete those. This cannot be undone." % (
-            store.count_titles(con, before), which))
+        say("%d sessions %s have a title or folder stored, and slowdowns from that time name %d scripts. "
+            "Add --yes to delete those. This cannot be undone." % (
+                store.count_titles(con, before), which, store.count_scripts(con, before)))
         return
-    count = store.forget_titles(con, before, args.days)
-    say("Deleted the titles and folders of %d sessions %s. Their figures stay." % (count, which))
+    count, scripts = store.forget_titles(con, before, args.days)
+    say("Deleted the titles and folders of %d sessions %s, and %d script names. Their figures stay." % (
+        count, which, scripts))
     if not store.scrub(con):
         raise RuntimeError("old copies of the text may still be in the file, because the database was in use "
                            "or the disk is nearly full. The next daily clean-up tries again")

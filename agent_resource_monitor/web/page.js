@@ -149,6 +149,80 @@ function drawLeftovers() {
     "Nothing was left behind.");
 }
 
+// ---------- slowdowns and the processor ----------
+
+const OWNER = { session: "Claude session", leftover: "Leftover", codex: "Codex", monitor: "This monitor", "claude-desktop": "Claude desktop app" };
+const whole = (v) => Math.round(v) + "%";
+
+// What an owner is called beside the name of its program. A plain program has nothing to add.
+function ownerText(kind, name) {
+  if (kind === "session" || kind === "leftover") return OWNER[kind] + ": " + name;
+  return OWNER[kind] || (kind === "browser" ? name : "");
+}
+
+function clock(ms, day) {
+  const at = new Date(ms);
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return day || at.toDateString() !== new Date(page.at_ms).toDateString()
+    ? at.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + time : time;
+}
+
+const causeName = (c) => c.program + (c.script ? " running " + c.script : "");
+const causeShare = (c) => whole(c.share) + (c.of === "ram" ? " of RAM" : " of the processor");
+
+function peakText(s) {
+  const parts = [];
+  if (s.why !== "ram" && s.cpu_peak !== null) parts.push("processor " + whole(s.cpu_peak));
+  if (s.why !== "cpu") parts.push("RAM " + whole(s.ram_peak));
+  return parts.join(", ");
+}
+
+// Processes that start and end between two samples belong to nobody, and can be most of the load.
+const unseen = (s) => (s.why !== "ram" && s.unowned >= 10
+  ? "Another " + whole(s.unowned) + " of the processor went to programs too short-lived to name." : "");
+
+function drawSlow() {
+  const s = page.slowdowns.find((x) => x.running);
+  $("slow").hidden = !s;
+  if (!s) return $("slow").replaceChildren();
+  const [main, ...others] = s.causes;
+  const lines = [el("p", {}, el("b", {}, "Slow since " + clock(s.start_ms) + "."),
+    main ? " Main cause: " + causeName(main) + ", " + causeShare(main) + "." : s.sampled ? " No single program stands out." : " The cause is not known yet.",
+    " Peak: " + peakText(s) + ".")];
+  const owner = main && ownerText(main.kind, main.owner);
+  if (owner) lines.push(el("p", {}, owner));
+  if (others.length) lines.push(el("p", {}, "Also: " + others.map((c) => causeName(c) + ", " + causeShare(c)).join("; ") + "."));
+  if (unseen(s)) lines.push(el("p", {}, unseen(s)));
+  return $("slow").replaceChildren(...lines);
+}
+
+function drawBusiest() {
+  const since = page.recorder.last_ms === null ? null : page.at_ms - page.recorder.last_ms;
+  $("busiestNote").textContent = page.cpu === null ? "Processor use is not known until the next sample."
+    : "Share of the whole processor since the last sample, " + agoText(since) + ". All programs together: " + whole(page.cpu) + ".";
+  $("busiest").replaceChildren(...page.busiest.map((b) => {
+    const known = ["session", "leftover"].includes(b.kind) ? OWNER[b.kind] + ", mostly " + b.program : "";
+    return el("li", {}, el("div", { class: "num" }, pct(b.cpu)), el("div", { class: "title" }, b.name),
+      known ? el("div", { class: "sub" }, known) : null);
+  }));
+}
+
+function drawSlowdowns() {
+  table("slowdowns", [head("When"), head("Peak"), head("Main causes")],
+    page.slowdowns.map((s) => {
+      const end = s.running ? "now" : new Date(s.start_ms).toDateString() === new Date(s.last_ms).toDateString()
+        ? new Date(s.last_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : clock(s.last_ms, true);
+      const causes = s.causes.map((c) => {
+        const owner = ownerText(c.kind, c.owner);
+        return el("div", { class: "cause" }, causeName(c) + ", " + causeShare(c), owner ? el("div", { class: "sub" }, owner) : null);
+      });
+      if (!causes.length) causes.push(s.sampled ? "No single program stood out." : s.running ? "Not known yet." : "Not known. No sample was stored while it lasted.");
+      if (unseen(s)) causes.push(el("div", { class: "cause sub" }, unseen(s)));
+      return el("tr", {}, el("td", { class: "num when" }, clock(s.start_ms, true) + " to " + end),
+        el("td", { class: "num" }, peakText(s)), el("td", { class: "name wide" }, ...causes));
+    }), "None. A slowdown is about two minutes at the processor or RAM limit.");
+}
+
 function drawRest() {
   const ago = (ms) => (ms === null ? "–" : span(page.at_ms - ms));
   $("codexPart").hidden = !page.codex.length;
@@ -192,7 +266,7 @@ function activityDetail(a) {
     try {
       const d = JSON.parse(text);
       text = "to" in d ? "From " + JSON.stringify(d.from) + " to " + JSON.stringify(d.to) + "."
-        : many(d.sessions, "session") + ".";
+        : many(d.sessions, "session") + ("scripts" in d ? " and " + many(d.scripts, "script name") : "") + ".";
     } catch { /* shown as it is */ }
   }
   if (a.outcome === "stopped" && a.free) return "Would free " + gb(a.free) + ". " + text;
@@ -201,11 +275,14 @@ function activityDetail(a) {
 
 function redraw() {
   const focused = document.activeElement && document.activeElement.dataset.focus;
+  drawSlow();
   drawTop();
+  drawBusiest();
   drawSessions();
   drawLeftovers();
+  drawSlowdowns();
   drawRest();
-  for (const id of ["sessionsPart", "leftoversPart", "programsPart", "activityPart"]) $(id).hidden = false;
+  for (const id of ["busiestPart", "sessionsPart", "leftoversPart", "programsPart", "activityPart"]) $(id).hidden = false;
   if (focused) {
     const again = [...document.querySelectorAll("[data-focus]")].find((n) => n.dataset.focus === focused);
     if (again) again.focus({ preventScroll: true });
@@ -251,6 +328,10 @@ function recorderNotice() {
   const r = page.recorder;
   if (r.last_ms === null) return "The recorder has not stored anything yet, so CPU use is not known and there is no history.";
   const late = page.at_ms - r.last_ms;
+  // A reading that is under way right now also shows up here, so give it time to finish.
+  if (r.totals_ms !== null && page.at_ms - r.totals_ms > 3 * 60_000) {
+    return "Since " + clock(r.totals_ms) + " the recorder could only store the PC's totals. What used them is not known.";
+  }
   return late > Math.max(3 * r.interval_min, 10) * 60_000
     ? "The recorder has not stored a sample for " + span(late) + ". CPU figures may be missing." : "";
 }

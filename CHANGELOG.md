@@ -4,6 +4,26 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+**Upgrading:** follow [the steps in the README](README.md#upgrading-from-010). The scheduled task has to be registered again, or the recorder still stops while the processor is full. The database moves to schema version 3 when this version first opens it, and version 0.1.0 cannot open it after that.
+
+### Added
+
+- Slowdowns. One is recorded when processor use stays at 90 percent, or RAM at 95 percent, for about two minutes. It keeps its start, its end, its peak and up to three main causes. The `slow_cpu_pct` and `slow_ram_pct` settings change the limits, and 100 turns a limit off.
+- The file name of the script that a main cause ran, such as `simulate.cjs`, without its folder or arguments. `forget-titles` and the `title_days` setting also delete these names.
+- On the screen: a running slowdown at the top, the three owners that use the most processor time now, and the slowdowns of the last 7 days under Activity.
+- The PC's totals are stored when a full reading fails or takes too long.
+
+### Changed
+
+- The PC is sampled every minute during a slowdown.
+- The scheduled task runs at normal priority.
+
+### Fixed
+
+- The recorder stored nothing while other programs used the whole processor. Windows ran its task below normal priority, so it got no processor time.
+
 ## [0.1.0] - 2026-12-23
 
 The first tagged version. There is no installer yet.

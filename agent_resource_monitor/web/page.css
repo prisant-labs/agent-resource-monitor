@@ -33,9 +33,19 @@ button { font: inherit; color: inherit; }
 main { padding-bottom: 64px; }
 section { margin-top: 32px; }
 h2 { margin: 0 0 2px; font-size: 18px; font-weight: 600; }
+h3 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
 .count { color: var(--ink-2); font-weight: 400; }
 .note { margin: 0 0 10px; color: var(--ink-2); font-size: 13.5px; max-width: 80ch; }
 .notice { margin-top: 18px; padding: 10px 14px; border-radius: 8px; background: var(--banner); color: var(--banner-ink); }
+
+.slow { margin-top: 18px; padding: 12px 16px; border-radius: 8px; border: 1px solid var(--critical-ink); background: var(--surface); }
+.slow p { margin: 0; overflow-wrap: anywhere; }
+.slow p + p { margin-top: 2px; color: var(--ink-2); font-size: 14px; }
+.slow b { color: var(--critical-ink); }
+
+.busiest { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.busiest li { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; overflow-wrap: anywhere; }
+.busiest .num { font-size: 24px; line-height: 1.3; }
 
 .hero { margin-top: 26px; }
 .hero h1 { margin: 0; font-family: var(--display); font-weight: 400; font-size: clamp(28px, 4.2vw, 44px); line-height: 1.1; }
@@ -61,6 +71,10 @@ h2 { margin: 0 0 2px; font-size: 18px; font-weight: 600; }
 .g-none { background: repeating-linear-gradient(45deg, var(--other) 0 3px, var(--surface) 3px 6px); }
 
 .scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.tall { max-height: 340px; overflow-y: auto; }
+.name.wide { max-width: none; }
+#slowdowns td { vertical-align: top; }
+.cause + .cause { margin-top: 4px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; font-weight: 600; font-size: 13px; color: var(--ink-2); background: var(--surface-2); padding: 9px 12px; white-space: nowrap; }
 th button { background: none; border: 0; padding: 0; font-weight: 600; cursor: pointer; }
@@ -100,6 +114,11 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
 
 @media (max-width: 640px) {
   .top, main { padding-left: 16px; padding-right: 16px; }
+  .busiest { grid-template-columns: 1fr; }
+  #slowdowns thead { display: none; }
+  #slowdowns table, #slowdowns tbody, #slowdowns tr, #slowdowns td { display: block; }
+  #slowdowns td { border-top: 0; padding-bottom: 0; white-space: normal; }
+  #slowdowns tr { border-top: 1px solid var(--line-soft); padding-bottom: 10px; }
   .facts { grid-template-columns: 1fr auto; }
   .facts dt, .facts dd { grid-row: auto; }
 }

@@ -1,6 +1,7 @@
 """The SQLite database: schema, settings, and rolling old samples up into hours."""
 
 import contextlib
+import hashlib
 import json
 import sqlite3
 import time
@@ -8,7 +9,7 @@ import time
 from . import paths
 from .usage import Previous
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 BUSY_TIMEOUT_S = 30
 HOUR_MS = 3_600_000
 DAY_MS = 24 * HOUR_MS
@@ -20,6 +21,28 @@ CREATE TABLE helper_sample (           -- what a Codex tree consists of. Not rol
   ram_mb REAL NOT NULL, commit_mb REAL NOT NULL, uss_mb REAL, cpu_pct REAL,
   oldest_ms INTEGER, newest_ms INTEGER,  -- when the oldest and the newest copy started
   PRIMARY KEY (ts_ms, owner_id, name)) WITHOUT ROWID;
+"""
+
+SLOWDOWN = """
+CREATE TABLE totals (                  -- a moment when a full reading was tried and failed, so its owners are not known
+  ts_ms INTEGER PRIMARY KEY, cpu_pct REAL,
+  ram_total_mb REAL NOT NULL, ram_used_mb REAL NOT NULL,
+  commit_limit_mb REAL NOT NULL, commit_used_mb REAL NOT NULL);
+CREATE TABLE slowdown (
+  id INTEGER PRIMARY KEY, start_ms INTEGER NOT NULL,
+  last_ms INTEGER NOT NULL,            -- the last time a limit was reached
+  end_ms INTEGER,                      -- NULL while it lasts
+  why TEXT NOT NULL,                   -- which limits were reached: cpu, ram or cpu+ram
+  cpu_peak_pct REAL, ram_peak_pct REAL NOT NULL,
+  weight_ms INTEGER NOT NULL,          -- how much of it the samples behind its causes cover
+  unowned_sum REAL NOT NULL);          -- processor use that no owner was found for, times the weight
+CREATE TABLE slowdown_cause (          -- three for each slowdown, and more candidates while it lasts
+  id INTEGER PRIMARY KEY, slowdown_id INTEGER NOT NULL, owner_id INTEGER NOT NULL,
+  hash TEXT,                           -- tells candidates apart. NULL once the slowdown is over
+  program TEXT NOT NULL,
+  script TEXT,                         -- a file name, for the three main causes only
+  cpu_sum REAL NOT NULL, ram_sum REAL NOT NULL,
+  UNIQUE (slowdown_id, owner_id, hash));
 """
 
 SCHEMA = """
@@ -81,10 +104,10 @@ CREATE TABLE activity (                -- what was done in this tool. Rows are n
 CREATE TABLE event (id INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT);
 CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE note (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- the collector's own memory
-""" + HELPER_SAMPLE
+""" + HELPER_SAMPLE + SLOWDOWN
 
 # What brings a database of each older version up to the next one.
-MIGRATIONS = {1: HELPER_SAMPLE}
+MIGRATIONS = {1: HELPER_SAMPLE, 2: SLOWDOWN}
 
 
 class SchemaError(Exception):
@@ -172,6 +195,8 @@ NUMBER_SETTINGS = {
     "pressure_interval_min": (1, 1, 60),
     "pressure_commit_pct": (85, 1, 100),
     "warn_commit_pct": (85, 1, 100),  # 100 turns the warning off
+    "slow_cpu_pct": (90, 1, 100),     # processor use that makes a slowdown. 100 turns it off
+    "slow_ram_pct": (95, 1, 100),     # the same for RAM in use
     "retention_days": (90, 1, 3650),
     "title_days": (0, 0, 3650),       # 0 keeps session titles and folders
     "idle_hours": (24, 1, 8760),
@@ -239,8 +264,16 @@ def count_titles(con, before_ms):
     return con.execute("SELECT COUNT(*) FROM session WHERE " + _OLD_TITLES, (before_ms,)).fetchone()[0]
 
 
+_OLD_SCRIPTS = "script IS NOT NULL AND slowdown_id IN (SELECT id FROM slowdown WHERE last_ms < ?)"
+
+
+def count_scripts(con, before_ms):
+    return con.execute("SELECT COUNT(*) FROM slowdown_cause WHERE " + _OLD_SCRIPTS, (before_ms,)).fetchone()[0]
+
+
 def forget_titles(con, before_ms, days=None):
-    """Drop the title and folder of sessions last seen before a moment. Returns how many.
+    """Drop the title and folder of sessions last seen before a moment, and the script names of
+    slowdowns that were over by then. Returns how many sessions and how many script names.
 
     Their figures stay. Call `scrub` afterwards, because the old text is still in the file.
     `days` is what a person asked for, and puts the action in the activity log.
@@ -249,13 +282,20 @@ def forget_titles(con, before_ms, days=None):
         count = con.execute("UPDATE session SET title = NULL, cwd = NULL WHERE " + _OLD_TITLES, (before_ms,)).rowcount
         con.execute("UPDATE owner SET label = ? WHERE kind = 'session' AND detail IS NULL AND last_seen_ms < ?",
                     (FORGOTTEN, before_ms))
-        if count:  # numbered, so a scrub already under way cannot count as this one's
-            set_note(con, "scrub_asked", note(con, "scrub_asked", 0) + 1)
+        scripts = con.execute("UPDATE slowdown_cause SET script = NULL WHERE " + _OLD_SCRIPTS, (before_ms,)).rowcount
+        if count or scripts:
+            _ask_for_a_scrub(con)
         if days is not None:
             con.execute("INSERT INTO activity (ts_ms, kind, target_kind, outcome, detail) "
                         "VALUES (?, 'forget-titles', 'session', 'done', ?)",
-                        (now_ms(), json.dumps({"not_seen_for_days": days, "sessions": count})))
-    return count
+                        (now_ms(), json.dumps({"not_seen_for_days": days, "sessions": count, "scripts": scripts})))
+    return count, scripts
+
+
+def _ask_for_a_scrub(con):
+    """Have the daily clean-up rewrite the file, which still holds text that was just deleted."""
+    # Numbered, so a scrub already under way cannot count as this one's.
+    set_note(con, "scrub_asked", note(con, "scrub_asked", 0) + 1)
 
 
 def scrub(con):
@@ -290,6 +330,12 @@ def last_sample(con):
     """The time of the last run's sample, or None. Not the newest time: the clock can move back."""
     row = con.execute("SELECT ts_ms FROM sample JOIN run_state USING (run) ORDER BY ts_ms DESC LIMIT 1").fetchone()
     return None if row is None else row[0]
+
+
+def last_totals(con):
+    """Since when full readings have been tried without success, or None when the last one succeeded."""
+    row = con.execute("SELECT MIN(ts_ms) FROM totals WHERE ts_ms > ?", (last_sample(con) or 0,)).fetchone()
+    return row[0]
 
 
 def previous(con):
@@ -368,6 +414,8 @@ def roll_up(con, now, retention_days):
     while True:
         first = con.execute("SELECT MIN(ts_ms) FROM sample WHERE ts_ms < ?", (cutoff,)).fetchone()[0]
         if first is None:
+            # Not part of the hourly averages: the next full sample already covers this time.
+            con.execute("DELETE FROM totals WHERE ts_ms < ?", (cutoff,))
             return moved
         span = (first, min(first // DAY_MS * DAY_MS + DAY_MS, cutoff))
         with transaction(con):
@@ -376,3 +424,81 @@ def roll_up(con, now, retention_days):
             con.execute("DELETE FROM owner_sample WHERE ts_ms >= ? AND ts_ms < ?", span)
             con.execute("DELETE FROM helper_sample WHERE ts_ms >= ? AND ts_ms < ?", span)
             moved += con.execute("DELETE FROM sample WHERE ts_ms >= ? AND ts_ms < ?", span).rowcount
+
+
+# ---------- slowdowns ----------
+
+MAIN_CAUSES = 3
+LEAST_PCT = 1.0          # a smaller share is not a cause
+SILENT_MS = 10 * 60_000  # without news for this long, a slowdown is not shown as running
+
+# The share that matters is that of the limit that was reached, and the larger one when both were.
+_SHARE = "CASE s.why WHEN 'cpu' THEN c.cpu_sum WHEN 'ram' THEN c.ram_sum ELSE MAX(c.cpu_sum, c.ram_sum) END / MAX(s.weight_ms, 1)"
+_MAIN = ("SELECT c.id FROM slowdown_cause c JOIN slowdown s ON s.id = c.slowdown_id WHERE s.id = :id AND %s >= %g "
+         "ORDER BY %s DESC, c.id LIMIT %d" % (_SHARE, LEAST_PCT, _SHARE, MAIN_CAUSES))
+
+
+def save_slowdown(con, state):
+    """Store an open slowdown from its state, and give the state its `id`."""
+    why = "+".join(state["why"])
+    if "id" in state:
+        con.execute("UPDATE slowdown SET last_ms = ?, why = ?, cpu_peak_pct = ?, ram_peak_pct = ? WHERE id = ?",
+                    (state["end_ms"], why, state["cpu"], state["ram"], state["id"]))
+    else:
+        state["id"] = con.execute(
+            "INSERT INTO slowdown (start_ms, last_ms, why, cpu_peak_pct, ram_peak_pct, weight_ms, unowned_sum) "
+            "VALUES (?,?,?,?,?,0,0)", (state["start_ms"], state["end_ms"], why, state["cpu"], state["ram"])).lastrowid
+
+
+def end_slowdown(con, state):
+    """Close a slowdown, and keep only its main causes."""
+    con.execute("UPDATE slowdown SET end_ms = last_ms WHERE id = ?", (state["id"],))
+    others = "slowdown_id = :id AND id NOT IN (%s)" % _MAIN
+    if con.execute("SELECT 1 FROM slowdown_cause WHERE script IS NOT NULL AND " + others, {"id": state["id"]}).fetchone():
+        _ask_for_a_scrub(con)
+    con.execute("DELETE FROM slowdown_cause WHERE " + others, {"id": state["id"]})
+    con.execute("UPDATE slowdown_cause SET hash = NULL WHERE slowdown_id = ?", (state["id"],))
+
+
+def add_causes(con, slowdown_id, weight_ms, unowned_pct, groups):
+    """Add one sample to a slowdown. groups: (owner_id, program, script, cpu, ram), shares in percent."""
+    con.execute("UPDATE slowdown SET weight_ms = weight_ms + ?, unowned_sum = unowned_sum + ? WHERE id = ?",
+                (weight_ms, unowned_pct * weight_ms, slowdown_id))
+    scripts = {}
+    for owner_id, program, script, cpu, ram in groups:
+        name = hashlib.blake2b(json.dumps([program, script]).encode("utf-8"), digest_size=8).hexdigest()
+        row_id = con.execute(
+            "INSERT INTO slowdown_cause (slowdown_id, owner_id, hash, program, cpu_sum, ram_sum) VALUES (?,?,?,?,?,?) "
+            "ON CONFLICT (slowdown_id, owner_id, hash) DO UPDATE SET cpu_sum = cpu_sum + excluded.cpu_sum, "
+            "ram_sum = ram_sum + excluded.ram_sum RETURNING id",
+            (slowdown_id, owner_id, name, program, cpu * weight_ms, ram * weight_ms)).fetchone()[0]
+        scripts[row_id] = script or None
+    # Only the main causes may keep the name of a script. Sums only grow, so a cause joins them in
+    # a sample that it is part of, and its name is known here. The exception is a slowdown that
+    # reaches a second limit, which changes the order: a name can then be missing until its next sample.
+    main = [i for i, in con.execute(_MAIN, {"id": slowdown_id})]
+    dropped = con.execute("UPDATE slowdown_cause SET script = NULL WHERE script IS NOT NULL AND slowdown_id = :id "
+                          "AND id NOT IN (%s)" % _MAIN, {"id": slowdown_id}).rowcount
+    if dropped:
+        _ask_for_a_scrub(con)
+    con.executemany("UPDATE slowdown_cause SET script = ? WHERE id = ?", [(scripts[i], i) for i in main if i in scripts])
+
+
+def slowdowns(con, since_ms, now):
+    """Slowdowns that lasted until after a moment, newest first, each with its main causes."""
+    out = []
+    for sid, start, last, end, why, cpu, ram, weight, unowned in con.execute(
+            "SELECT id, start_ms, last_ms, end_ms, why, cpu_peak_pct, ram_peak_pct, weight_ms, unowned_sum FROM slowdown "
+            "WHERE last_ms >= ? ORDER BY start_ms DESC, id DESC", (since_ms,)).fetchall():
+        causes = con.execute(
+            "SELECT o.kind, o.label, c.program, c.script, c.cpu_sum / ?1, c.ram_sum / ?1 FROM slowdown_cause c "
+            "JOIN owner o ON o.id = c.owner_id JOIN slowdown s ON s.id = c.slowdown_id "
+            "WHERE c.id IN (%s) ORDER BY %s DESC, c.id" % (_MAIN.replace(":id", "?2"), _SHARE), (max(weight, 1), sid)).fetchall()
+        out.append({
+            "start_ms": start, "last_ms": last, "running": end is None and now - last < SILENT_MS, "why": why,
+            "cpu_peak": cpu, "ram_peak": ram, "unowned": unowned / weight if weight else None, "sampled": weight > 0,
+            "causes": [{"kind": k, "owner": label, "program": program, "script": script or "",
+                        "of": of, "share": c if of == "cpu" else r}
+                       for k, label, program, script, c, r in causes
+                       for of in ["cpu" if why == "cpu" or (why != "ram" and c >= r) else "ram"]]})
+    return out

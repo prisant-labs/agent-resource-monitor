@@ -12,7 +12,7 @@ from xml.etree import ElementTree
 from agent_resource_monitor import __main__ as cli
 from agent_resource_monitor import collector, machine, store, warning
 
-from .helpers import SECOND, database, proc, reading, session, table
+from .helpers import SECOND, database, proc, reading, session, table, totals
 from .test_records import CommandLineOutput, one, take
 
 ROOT = proc(301, 100, "claude.exe", priv=3000, ws=200)
@@ -121,12 +121,9 @@ class Collected(unittest.TestCase):
         with database() as con:
             store.change_setting(con, "warn_commit_pct", 60)
             notify = mock.Mock(side_effect=[machine.NotifyError("slow"), None])
-            with mock.patch.object(machine, "memory_totals", return_value={"commit_used": 70, "commit_limit": 100}):
-                for i, stored in enumerate((True, True, False)):
-                    r = reading(table(), at_s=60 * i, commit_used=7000)
-                    with mock.patch.object(machine, "wall_ft", return_value=r.wall_ft), \
-                            mock.patch.object(machine, "awake_clock", return_value=r.awake):
-                        self.assertEqual(take(con, r, if_due=True, notify=notify) is not None, stored, i)
+            for i, stored in enumerate((True, True, False)):
+                r = reading(table(), at_s=60 * i, commit_used=7000)
+                self.assertEqual(take(con, r, if_due=True, notify=notify) is not None, stored, i)
             self.assertEqual(notify.call_count, 2)
 
     def test_a_run_that_cannot_show_warnings_leaves_none_waiting(self):
@@ -136,14 +133,10 @@ class Collected(unittest.TestCase):
 
     def test_a_dip_seen_only_between_samples_rearms_it(self):
         with database() as con:
-            r = reading(table(), commit_used=9100)
-            r.wall_ft, r.awake = machine.wall_ft() - 5 * SECOND, machine.awake_clock() - 5 * SECOND
-            take(con, r)
-            r = reading(table(), commit_used=8900)
-            r.wall_ft, r.awake = machine.wall_ft(), machine.awake_clock()
-            for used, stored in ((60, False), (89, True)):
-                with mock.patch.object(machine, "memory_totals", return_value={"commit_used": used, "commit_limit": 100}):
-                    self.assertEqual(take(con, r, if_due=True) is not None, stored, used)
+            take(con, reading(table(), commit_used=9100))
+            for at_s, used, stored in ((5, 6000, False), (6, 8900, True)):
+                r = reading(table(), at_s=at_s, commit_used=used)
+                self.assertEqual(take(con, r, if_due=True) is not None, stored, used)
             self.assertEqual(len(events(con)), 2)
 
     def test_the_setting_moves_the_limit(self):
@@ -158,31 +151,23 @@ class Collected(unittest.TestCase):
     def test_a_new_warning_does_not_wait_for_the_interval(self):
         with database() as con:
             store.change_setting(con, "warn_commit_pct", 60)
-            first = reading(table())
-            first.wall_ft, first.awake = machine.wall_ft() - 70 * SECOND, machine.awake_clock() - 70 * SECOND
-            take(con, first)
-            memory = {"commit_used": 70, "commit_limit": 100}
-            now = reading(table(), commit_used=7000)
-            now.wall_ft, now.awake = machine.wall_ft(), machine.awake_clock()
-            with mock.patch.object(machine, "memory_totals", return_value=memory):
-                self.assertIsNotNone(take(con, now, if_due=True))
-                self.assertEqual(len(events(con)), 1)
-                self.assertIsNone(take(con, now, if_due=True))  # warned already, so back to the interval
+            take(con, reading(table()))
+            now = reading(table(), at_s=70, commit_used=7000)
+            self.assertIsNotNone(take(con, now, if_due=True))
+            self.assertEqual(len(events(con)), 1)
+            self.assertIsNone(take(con, now, if_due=True))  # warned already, so back to the interval
 
     def test_a_failed_read_still_warns_with_the_last_figures(self):
         with database() as con:
-            r = reading(table(ROOT))
-            r.wall_ft = machine.wall_ft() - 240 * SECOND
-            take(con, r, [session(ROOT)])
+            take(con, reading(table(ROOT)), [session(ROOT)])
             shown = []
-            memory = {"commit_used": 95 * 1024, "commit_limit": 100 * 1024}
+            later = totals(reading(table(), at_s=240), commit_used=95 * 1024, commit_limit=100 * 1024)
 
             def fail():
                 raise machine.ReadError("no table")
-            with mock.patch.object(machine, "memory_totals", return_value=memory):
-                for _ in range(2):
-                    with self.assertRaises(machine.ReadError):
-                        collector.collect(con, read=fail, notify=lambda *a: shown.append(a))
+            for _ in range(2):
+                with self.assertRaises(machine.ReadError):
+                    collector.collect(con, read=fail, notify=lambda *a: shown.append(a), read_totals=lambda: later)
             self.assertEqual(len(shown), 1)
             self.assertIn("Largest 4 min ago: 1 Claude session 2.9 GB", shown[0][1])
             self.assertEqual(one(con, "SELECT COUNT(*) FROM sample"), (1,))
@@ -190,21 +175,18 @@ class Collected(unittest.TestCase):
 
     def test_the_last_figures_are_those_of_the_last_run_even_after_the_clock_moved_back(self):
         with database() as con:
-            now = machine.wall_ft()
-            for ago_s, mb in ((600, 1024), (-6 * 3600, 9999), (5, 2048)):
-                r = reading(table(dict(ROOT, priv=mb)), at_s=1000 - ago_s)
-                r.wall_ft = now - ago_s * SECOND
-                take(con, r, [session(ROOT)])
+            for ago_s, awake_s, mb in ((600, 400, 1024), (-6 * 3600, 700, 9999), (5, 995, 2048)):
+                take(con, reading(table(dict(ROOT, priv=mb)), at_s=1000 - ago_s, awake_s=awake_s), [session(ROOT)])
             shown = []
-            with mock.patch.object(machine, "memory_totals", return_value={"commit_used": 95, "commit_limit": 100}):
-                collector._warn_without_a_sample(con, store.settings(con), lambda *a: shown.append(a[1]))
+            now = totals(reading(table(), at_s=1000), commit_used=95, commit_limit=100)
+            collector._warn_without_a_sample(con, now, store.settings(con), lambda *a: shown.append(a[1]))
             self.assertIn("Largest 1 min ago: 1 Claude session 2.0 GB", shown[0])
 
     def test_a_warning_before_the_first_sample_shows_in_status(self):
         with tempfile.TemporaryDirectory() as d:
             with contextlib.closing(store.connect(Path(d) / "monitor.db")) as con:
-                with mock.patch.object(machine, "memory_totals", return_value={"commit_used": 95, "commit_limit": 100}):
-                    collector._warn_without_a_sample(con, store.settings(con), None)
+                now = totals(reading(table()), commit_used=95, commit_limit=100)
+                collector._warn_without_a_sample(con, now, store.settings(con), None)
             self.assertIn("Memory is 95% committed", CommandLineOutput().run_cli(d, "status")[1])
 
 

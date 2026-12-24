@@ -16,6 +16,7 @@ from .helpers import MCP, SECOND, database, proc, reading, session, table
 from .test_records import CommandLineOutput, one, take
 
 SCHEMA_V1 = Path(__file__).with_name("schema_v1.sql")
+SCHEMA_V2 = Path(__file__).with_name("schema_v2.sql")
 NPX = "cmd.exe /d /s /c \"npx -y @playwright/mcp@latest\""
 APP = proc(600, 100, "chatgpt.exe", 9)
 CODEX = proc(601, 600, "codex.exe", 8, cmd="codex.exe app-server", priv=100, ws=10)
@@ -181,12 +182,12 @@ class Titles(unittest.TestCase):
             before = store.titles_before(30, ts)
             figures = con.execute("SELECT * FROM owner_sample ORDER BY 1, 2").fetchall()
             self.assertEqual(store.count_titles(con, before), 1)
-            self.assertEqual(store.forget_titles(con, before, 30), 1)
+            self.assertEqual(store.forget_titles(con, before, 30), (1, 0))
             self.assertEqual(self.state(con), ([("old", None, None), ("new", "Kept title", "E:\\kept")],
                                                [("old", store.FORGOTTEN), ("new", "Kept title")]))
             self.assertEqual(con.execute("SELECT * FROM owner_sample ORDER BY 1, 2").fetchall(), figures)
             self.assertEqual(json.loads(one(con, "SELECT detail FROM activity WHERE kind = 'forget-titles'")[0]),
-                             {"not_seen_for_days": 30, "sessions": 1})
+                             {"not_seen_for_days": 30, "sessions": 1, "scripts": 0})
 
     def test_no_byte_of_the_text_is_left_in_any_file(self):
         with tempfile.TemporaryDirectory() as d:
@@ -283,7 +284,7 @@ class Titles(unittest.TestCase):
             before = con.execute(labels).fetchall()
             self.assertIn(("session", "Session with no file"), before)
             self.assertIn(("program", "a.exe"), before)
-            self.assertEqual(store.forget_titles(con, store.titles_before(0, 0)), 1)
+            self.assertEqual(store.forget_titles(con, store.titles_before(0, 0)), (1, 0))
             self.assertEqual(one(con, "SELECT cwd FROM session"), (None,))
             self.assertEqual(con.execute(labels).fetchall(), before)
 
@@ -310,7 +311,7 @@ class Titles(unittest.TestCase):
     def test_a_running_session_gets_its_title_back(self):
         with database() as con:
             self.fill(con)
-            self.assertEqual(store.forget_titles(con, store.titles_before(0, 0)), 2)
+            self.assertEqual(store.forget_titles(con, store.titles_before(0, 0)), (2, 0))
             take(con, reading(table(self.ROOTS[1]), at_s=40 * 86400 + 300), [session(self.ROOTS[1], "new", "Back")])
             self.assertEqual(self.state(con)[1], [("old", store.FORGOTTEN), ("new", "Back")])
 
@@ -367,6 +368,21 @@ class Upgrade(unittest.TestCase):
                 self.assertEqual(one(con, "SELECT COUNT(*) FROM sample"), (1,))
                 self.assertEqual(store.settings(con)["interval_min"], 10)
                 self.assertIsNotNone(take(con, reading(table(*TREE))))
+
+    def test_an_upgrade_from_version_2_keeps_every_row(self):
+        with tempfile.TemporaryDirectory() as d, database() as new:
+            path = Path(d) / "monitor.db"
+            with contextlib.closing(sqlite3.connect(path)) as con:
+                con.executescript(SCHEMA_V2.read_text(encoding="utf-8") + "PRAGMA user_version = 2;")
+                tables = [name for name, in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+                for name in tables:
+                    columns = con.execute("SELECT COUNT(*) FROM pragma_table_info(?)", (name,)).fetchone()[0]
+                    con.execute("INSERT INTO %s VALUES (%s)" % (name, ",".join("1" * columns)))
+                con.commit()
+                before = {name: con.execute("SELECT * FROM " + name).fetchall() for name in tables}
+            with contextlib.closing(store.connect(path)) as con:
+                self.assertEqual({name: con.execute("SELECT * FROM " + name).fetchall() for name in tables}, before)
+                self.assertEqual(self.shape(con), self.shape(new))
 
     def test_an_upgrade_done_by_another_run_meanwhile_is_not_done_twice(self):
         with tempfile.TemporaryDirectory() as d:
