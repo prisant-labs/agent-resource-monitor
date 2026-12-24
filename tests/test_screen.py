@@ -25,6 +25,10 @@ from .test_stop import KID, ORPHAN, ROOT, Fake
 TITLE = "<img src=x onerror=alert(1)> \u201cq\u201d"
 
 
+def of_kind(page, kind):
+    return [r for r in page["rows"] if r["kind"] == kind]
+
+
 class Case(unittest.TestCase):
 
     def setUp(self):
@@ -106,6 +110,7 @@ class Defences(Case):
             status, text, answer = self.ask("GET", path, X_Monitor_Token=None)
             self.assertEqual(status, 200)
             self.assertNotIn(self.server.token.encode(), text)
+            text = text.replace(b"http://www.w3.org/2000/svg", b"")  # the name of a format, which nothing opens
             self.assertNotRegex(text, rb"https?://|innerHTML|insertAdjacentHTML|document\.write|eval\(")
             self.assertIn("default-src 'none'", answer.getheader("Content-Security-Policy"))
             self.assertNotIn("unsafe", answer.getheader("Content-Security-Policy"))
@@ -145,39 +150,69 @@ class Page(Case):
 
     def test_what_it_holds(self):
         page = self.get()
-        s, = page["sessions"]
+        s, = of_kind(page, "session")
         self.assertEqual((s["key"], s["label"], s["folder"], s["status"], s["commit"], s["problems"]),
                          ("s1", TITLE, "E:\\demo", "idle", 305, []))
         self.assertEqual([(p["name"], p["what"], p["depth"]) for p in s["tree"]], [("claude.exe", "", 0), ("cmd.exe", "@playwright/mcp", 1)])
-        self.assertEqual([x["detail"] for x in page["leftovers"]], ["mcp-server"])
-        self.assertEqual({h["name"]: h["copies"] for h in page["codex"]}["@playwright/mcp"], 2)
+        self.assertEqual([x["detail"] for x in of_kind(page, "leftover")], ["mcp-server"])
+        self.assertEqual({h["name"]: h["copies"] for r in of_kind(page, "codex") for h in r["helpers"]}["@playwright/mcp"], 2)
         self.assertAlmostEqual(sum(page["groups"].values()), sum(r["priv"] for r in table(*self.rows).values()))
+        for app, mb in page["groups"].items():  # one colour and one filter for each
+            self.assertAlmostEqual(mb, sum(r["commit"] for r in page["rows"] if r["app"] == app))
         self.assertIsNone(page["recorder"]["last_ms"])
         self.assertIsNone(s["cpu"])
 
+    def test_the_list_holds_every_owner_and_adds_up_to_the_headline(self):
+        self.rows += [proc(700, 100, "chatgpt.exe", priv=0.4), proc(701, 700, "chatgpt.exe", priv=7), proc(702, 100, "firefox.exe", priv=3),
+                      proc(703, 100, "tiny.exe", priv=0.01)]
+        self.monitor.me = 703
+        page = self.get()
+        everyone = table(*self.rows)
+        self.assertEqual(sorted(p["pid"] for r in page["rows"] for p in r["tree"]), sorted(set(everyone) - {0}))
+        held = sum(r["commit"] for r in page["rows"])
+        self.assertAlmostEqual(held, sum(p["commit"] for r in page["rows"] for p in r["tree"]))
+        self.assertGreater(page["no_process"], 0)
+        self.assertAlmostEqual(held + page["no_process"], page["memory"]["commit_used"])
+        self.assertEqual({(r["label"], r["app"]) for r in page["rows"] if r["kind"] not in ("session", "leftover", "codex")},
+                         {("chatgpt.exe", "chatgpt"), ("Firefox", "browsers"), ("This monitor", "other"), ("explorer.exe", "other"), ("system", "other")})
+        chat, = (r for r in page["rows"] if r["label"] == "chatgpt.exe")
+        self.assertEqual([(p["pid"], p["depth"]) for p in chat["tree"]], [(600, 0), (701, 0), (700, 0)], "processes of one name are no tree")
+
+    def test_memory_that_was_read_before_the_total_can_exceed_it(self):
+        self.rows.append(proc(700, 100, "huge.exe", priv=5000))
+        page = self.get()
+        self.assertEqual(page["no_process"], 0)
+        self.assertGreater(sum(r["commit"] for r in page["rows"]), page["memory"]["commit_used"])
+
+    def test_only_sessions_and_leftovers_can_offer_a_stop(self):
+        page = self.get()
+        self.assertEqual({r["kind"] for r in page["rows"] if "problems" in r}, {"session", "leftover"})
+        self.assertEqual({kind for kind, _ in self.monitor.drawn[page["id"]]}, {"session", "leftover"})
+
     def test_no_command_line_reaches_the_page(self):
-        self.rows.append(proc(700, 301, "python.exe", cmd="python.exe C:\\ZZMARKERZZ\\ZZMARKERZZ.py --key ZZMARKERZZ", exe="C:\\ZZMARKERZZ\\python.exe"))
+        for pid, parent in ((700, 301), (701, 100)):  # in a session, and on its own
+            self.rows.append(proc(pid, parent, "python.exe", cmd="python.exe C:\\ZZMARKERZZ\\ZZMARKERZZ.py --key ZZMARKERZZ", exe="C:\\ZZMARKERZZ\\python.exe"))
         self.assertNotIn("ZZMARKERZZ", json.dumps(self.get()))
 
     def test_the_figures_a_person_decides_by(self):
         page = self.get()
-        s, now = page["sessions"][0], page["at_ms"]
-        self.assertEqual((s["free"], s["free_estimated"], s["app"]), (ROOT["ws"] / 2 + KID["ws"] / 2, False, session(ROOT)["entrypoint"]))
+        s, now = of_kind(page, "session")[0], page["at_ms"]
+        self.assertEqual((s["free"], s["free_estimated"], s["started_by"]), (ROOT["ws"] / 2 + KID["ws"] / 2, False, session(ROOT)["entrypoint"]))
         self.assertEqual(s["idle_ms"], now - 1 if session(ROOT)["status_at_ms"] == 1 else now - session(ROOT)["status_at_ms"])
         self.assertEqual([p["commit"] for p in s["tree"]], [ROOT["priv"], KID["priv"]])
         self.assertEqual(s["age_ms"], now - machine.ft_to_ms(ROOT["start"]))
         self.assertEqual(page["idle_hours"], 24)
         self.files = [session(ROOT, status="busy", title="  ")]
-        s, = self.get()["sessions"]
+        s, = of_kind(self.get(), "session")
         self.assertEqual((s["idle_ms"], s["problems"], s["label"]), (None, ["It is working."], "Untitled session"))
 
     def test_what_the_page_offers_no_button_for(self):
         with contextlib.closing(store.connect(self.path)) as con:
             store.change_setting(con, "never_stop", ["demo"])
-        self.assertEqual(self.get()["sessions"][0]["problems"], ["It is on your never-stop list."])
+        self.assertEqual(of_kind(self.get(), "session")[0]["problems"], ["It is on your never-stop list."])
         self.rows.append(proc(900, 302, "python.exe", 1))
         self.monitor.me = 900
-        s, = self.get()["sessions"]
+        s, = of_kind(self.get(), "session")
         self.assertIn("This monitor runs inside it.", s["problems"])
         self.assertNotIn(900, [p["pid"] for p in s["tree"]])
 
@@ -202,12 +237,189 @@ class Page(Case):
             take(con, reading(table(*self.rows)), self.files)
             before = con.execute("SELECT (SELECT COUNT(*) FROM sample), (SELECT cpu FROM proc_counter WHERE pid = 301)").fetchone()
             self.rows[0] = dict(ROOT, cpu=5 * SECOND)
-            self.assertEqual(self.get()["sessions"][0]["cpu"], 50)
+            s, = of_kind(self.get(), "session")
+            self.assertEqual((s["cpu"], [p["cpu"] for p in s["tree"]]), (50, [50, 0]))
+            con.execute("DELETE FROM proc_counter WHERE pid = 302")
+            s, = of_kind(self.get(), "session")
+            self.assertEqual([p["cpu"] for p in s["tree"]], [25, None], "not known is not zero")
             self.assertEqual(con.execute("SELECT (SELECT COUNT(*) FROM sample), (SELECT cpu FROM proc_counter WHERE pid = 301)").fetchone(), before)
 
     def test_a_read_that_fails_says_so(self):
         with mock.patch.object(self.monitor, "read", side_effect=machine.ReadError("the process query took too long")):
             self.assertEqual(self.ask("GET", "/api/page")[:2], (500, {"error": "the process query took too long"}))
+
+
+class View(Case):
+
+    CHOSEN = {"tab": "activity", "app": "chatgpt", "state": "long", "group": "parent", "rows": "compact"}
+
+    def view(self):
+        return self.ask("GET", "/api/page")[1]["view"]
+
+    def test_the_choices_are_there_after_a_restart_and_in_a_page_that_was_already_drawn(self):
+        self.assertEqual(self.view(), {"tab": "now", "app": "all", "state": "any", "group": "none", "rows": "comfortable"})
+        self.assertEqual(self.ask("POST", "/api/view", self.CHOSEN)[:2], (200, {}))
+        self.assertEqual((self.view(), self.reads), (self.CHOSEN, 1))
+        self.monitor.last = None
+        again = screen.Monitor(connect=self.monitor.connect, read=self.read, read_sessions=self.monitor.read_sessions, me=-1, only=set())
+        self.assertEqual(again.page()["view"], self.CHOSEN)
+        self.assertEqual(self.activity(), [], "an arrangement is not an action")
+
+    def test_only_known_words_are_kept(self):
+        for bad in (b"", b"[]", {}, {**self.CHOSEN, "search": "secret"}, {**self.CHOSEN, "tab": "secret"}, {**self.CHOSEN, "app": ["all"]},
+                    {**self.CHOSEN, "rows": None}):
+            self.assertEqual(self.ask("POST", "/api/view", bad)[0], 400, bad)
+        with contextlib.closing(store.connect(self.path)) as con:
+            self.assertIsNone(store.note(con, "view"))
+            for kept in ("text", {"tab": "gone", "app": ["x"], "group": "app"}):
+                store.set_note(con, "view", kept)
+                self.assertEqual(self.view()["tab"], "now")
+        self.assertEqual(self.view()["group"], "app")
+
+    def test_two_windows_keep_each_others_choices(self):
+        self.ask("POST", "/api/view", {"group": "folder", "rows": "compact"})
+        self.ask("POST", "/api/view", {"app": "codex"})
+        self.assertEqual(self.view(), {"tab": "now", "app": "codex", "state": "any", "group": "folder", "rows": "compact"})
+
+    def test_it_does_not_hold_up_a_stop(self):
+        with self.server.answering:
+            self.assertEqual(self.ask("POST", "/api/view", self.CHOSEN)[0], 200)
+
+    def test_it_needs_what_a_stop_needs(self):
+        for bad in ({"X_Monitor_Token": None}, {"Host": "evil.example"}, {"Origin": None}, {"Origin": "https://evil.example"}, {"Content_Type": "text/plain"}):
+            self.assertEqual(self.ask("POST", "/api/view", self.CHOSEN, **bad)[0], 403, bad)
+
+
+class Charts(Case):
+
+    def test_what_the_page_asks_for(self):
+        with contextlib.closing(store.connect(self.path)) as con:
+            ts = take(con, reading(table(*self.rows)), self.files)
+        self.monitor.clock = lambda: ts + 1000
+        for days in (1, 7, 90):
+            status, got, _ = self.ask("GET", "/api/history/%d" % days)
+            self.assertEqual((status, len(got["steps"]), got["largest"][0]["label"]), (200, 1, TITLE))
+        self.assertIn("session|s1", self.ask("GET", "/api/lines")[1]["lines"])
+        self.assertEqual(self.reads, 0, "no chart reads the PC")
+        for path in ("/api/history", "/api/history/2", "/api/history/1?x", "/api/history/"):
+            self.assertEqual(self.ask("GET", path)[0], 404, path)
+        for path in ("/api/history/1", "/api/lines", "/api/settings"):
+            self.assertEqual(self.ask("GET", path, X_Monitor_Token=None)[0], 403, path)
+
+    def test_a_chart_waits_for_no_reading_and_no_stop(self):
+        with self.monitor.lock, self.server.answering:
+            self.assertEqual(self.ask("GET", "/api/history/90")[0], 200)
+            self.assertEqual(self.ask("GET", "/api/lines")[0], 200)
+
+
+class Settings(Case):
+
+    def send(self, path, **body):
+        return self.ask("POST", path, body)[:2]
+
+    def stored(self):
+        with contextlib.closing(store.connect(self.path)) as con:
+            return store.settings(con)
+
+    def log(self):
+        with contextlib.closing(store.connect(self.path)) as con:
+            return [(k, json.loads(d)) for k, d in con.execute("SELECT target_key, detail FROM activity ORDER BY id")]
+
+    def test_every_setting_is_explained(self):
+        got = self.ask("GET", "/api/settings")[1]
+        self.assertEqual({r["key"] for r in got["numbers"]} | {"never_stop"}, set(store.DEFAULTS))
+        self.assertEqual(set(store.SETTING_TEXT), set(store.DEFAULTS))
+        self.assertTrue(all(r["name"] and r["unit"] and r["text"] and r["low"] <= r["value"] <= r["high"] for r in got["numbers"]))
+        self.assertEqual({r["key"] for r in got["numbers"] if r["command_only"]}, {"retention_days", "title_days"})
+
+    def test_a_number_is_changed_at_once_and_logged_once(self):
+        page = self.ask("GET", "/api/page")[1]
+        self.assertEqual(page["idle_hours"], 24)
+        status, got = self.send("/api/setting", key="idle_hours", value=2)
+        self.assertEqual((status, next(r["value"] for r in got["numbers"] if r["key"] == "idle_hours")), (200, 2))
+        self.assertEqual(self.ask("GET", "/api/page")[1]["idle_hours"], 2, "the next page is not the old one")
+        self.send("/api/setting", key="idle_hours", value=2)
+        self.assertEqual(self.log(), [("idle_hours", {"from": 24, "to": 2})])
+
+    def test_a_value_out_of_range_is_refused_with_the_range(self):
+        for value in (0, 61, 5.5, 5.0, True, "7", None, [], -1):
+            self.assertEqual(self.send("/api/setting", key="interval_min", value=value),
+                             (400, {"error": "interval_min must be a whole number from 1 to 60."}), value)
+        self.assertEqual((self.stored(), self.log()), (store.DEFAULTS, []))
+
+    def test_what_deletes_history_cannot_be_changed_here(self):
+        for key in ("retention_days", "title_days", "never_stop", "nonsense", ""):
+            self.assertEqual(self.send("/api/setting", key=key, value=1), (400, {"error": "This setting cannot be changed here."}))
+        self.assertEqual((self.stored(), self.log()), (store.DEFAULTS, []))
+
+    def test_a_word_protects_from_the_next_page_on(self):
+        self.assertEqual(of_kind(self.ask("GET", "/api/page")[1], "session")[0]["problems"], [])
+        status, got = self.send("/api/never-stop", add=True, word="  Demo ")
+        self.assertEqual((status, got["never_stop"]), (200, ["Demo"]))
+        self.assertEqual(of_kind(self.ask("GET", "/api/page")[1], "session")[0]["problems"], ["It is on your never-stop list."])
+        self.send("/api/never-stop", add=True, word="demo")
+        self.assertEqual(self.log(), [("never_stop", {"added": "Demo"})], "the same word is not added twice")
+
+    def test_a_page_with_an_old_copy_of_the_list_removes_nobody_elses_word(self):
+        with contextlib.closing(store.connect(self.path)) as con:
+            store.change_setting(con, "never_stop", ["one"])
+            self.ask("GET", "/api/settings")
+            store.add_never_stop(con, "two")
+        self.send("/api/never-stop", add=True, word="three")
+        self.assertEqual(self.stored()["never_stop"], ["one", "two", "three"])
+
+    def test_a_word_is_removed_only_when_that_is_confirmed(self):
+        self.send("/api/never-stop", add=True, word="demo")
+        for confirm in (None, False, 1, "true"):
+            status, got = self.send("/api/never-stop", add=False, word="demo", confirm=confirm)
+            self.assertEqual((status, "confirmed" in got["error"], self.stored()["never_stop"]), (400, True, ["demo"]))
+        self.assertEqual(self.send("/api/never-stop", add=False, word="demo", confirm=True)[1]["never_stop"], [])
+        self.assertEqual(self.log()[-1], ("never_stop", {"removed": "demo"}))
+
+    def test_words_that_would_protect_nothing_or_everything(self):
+        for word in ("", "   ", "a\nb", "\x00", "x" * 101):
+            self.assertEqual(self.send("/api/never-stop", add=True, word=word)[0], 400, word)
+        for body in ({"add": True}, {"add": "yes", "word": "x"}, {"add": True, "word": 5}, {"word": "x"}):
+            self.assertEqual(self.ask("POST", "/api/never-stop", body)[0], 400, body)
+        self.assertEqual(self.stored()["never_stop"], [])
+
+    def test_a_change_needs_what_a_stop_needs_and_does_not_hold_one_up(self):
+        for path, body in (("/api/setting", {"key": "idle_hours", "value": 3}), ("/api/never-stop", {"add": True, "word": "x"})):
+            for bad in ({"X_Monitor_Token": None}, {"Host": "evil.example"}, {"Origin": None}, {"Origin": "https://evil.example"}, {"Content_Type": "text/plain"}):
+                self.assertEqual(self.ask("POST", path, body, **bad)[0], 403, bad)
+            self.assertEqual(self.log(), [])
+        with self.server.answering:
+            self.assertEqual(self.ask("POST", "/api/setting", {"key": "idle_hours", "value": 3})[0], 200)
+
+    def test_a_change_in_the_middle_of_a_page_does_no_harm(self):
+        self.monitor.page()
+        real, monitor = screen.machine.awake_clock, self.monitor
+
+        def clock():
+            monitor._changed()
+            return real()
+        with mock.patch.object(screen.machine, "awake_clock", clock):
+            self.assertIn("rows", monitor.page())
+
+    def test_a_reading_that_began_before_a_change_is_not_shown_again(self):
+        real, monitor = self.monitor.read_sessions, self.monitor
+
+        def change():
+            monitor.read_sessions = real
+            monitor.change_setting("idle_hours", 5)
+            return real()
+        before = screen.store.settings
+
+        def settings(con):  # the change comes right after the page has read the settings
+            got = before(con)
+            if screen.store.settings is settings:
+                screen.store.settings = before
+                change()
+            return got
+        with mock.patch.object(screen.store, "settings", settings):
+            self.assertEqual(monitor.page()["idle_hours"], 24)
+        self.assertIsNone(monitor.last)
+        self.assertEqual(monitor.page()["idle_hours"], 5)
 
 
 class Stopping(Case):
@@ -236,7 +448,7 @@ class Stopping(Case):
         self.assertNotIn("pids", result)
         reads = self.reads
         after = self.ask("GET", "/api/page")[1]
-        self.assertEqual((after["sessions"], self.reads), ([], reads), "the page after a stop is already there")
+        self.assertEqual((of_kind(after, "session"), self.reads), ([], reads), "the page after a stop is already there")
         self.assertEqual((after["activity"][0]["kind"], after["activity"][0]["outcome"]), ("stop", "stopped"))
 
     def test_a_pc_that_cannot_be_read_after_a_stop(self):

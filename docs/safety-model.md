@@ -2,7 +2,7 @@
 
 This page says what the tool may read, store and do. A change that breaks a rule here needs a change to this page first.
 
-**The recorder only records and warns.** Only the screen can stop something, and only what a person chose and confirmed there.
+**The recorder only records and warns.** Only the screen can stop something, and only what a person chose and confirmed there. The screen can also change settings, including the never-stop list.
 
 ## What it reads
 
@@ -18,7 +18,8 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **Figures:** memory, CPU and GPU by owner, with program names.
 - **Sessions:** ID, title, working folder, status, when the status changed, and which app started it.
 - **Processes:** numbers, start times, and CPU and GPU totals from the last run only.
-- **Your settings** and each change to them, including the names on the never-stop list.
+- **Your settings** and each change to them, including the words on the never-stop list. A word stays readable in the activity log after it is removed from the list.
+- **How you arranged the page:** the tab, the app and state filters, the grouping and the row height, as fixed words. What you type into the search box and the folders you look at are never stored.
 - **Codex helpers:** the name of each kind of helper, with its number of copies, their figures, and when the oldest and newest started. The name is a package, an MCP server or a program, never a script that Codex ran.
 - **Slowdowns:** when one began and ended, its peak, and up to three main causes, each with its owner's number, its program, its share, and the file name of the script it ran. A slowdown holds no session title. Slowdowns are kept, like the hourly averages, and are not deleted after the retention time.
 - **Script file names,** such as `simulate.cjs`, for the main causes of a slowdown. The only other place that can hold one is the short label of a leftover, described below. The name never comes with its folder or arguments. It is left out when it is shaped like a key, or when the command does not make clear which word is the script. While a slowdown lasts, other candidates are kept without a script name, under a short hash that tells them apart. They and all hashes are deleted when it ends.
@@ -54,12 +55,15 @@ Windows reuses process numbers, so a number alone never identifies a process. Th
 `python -m agent_resource_monitor screen` starts a small web server and opens its page.
 
 - **It listens on `127.0.0.1` only,** on a new port each time. Other computers cannot reach it.
-- **Every request for data or for a stop needs a token** made at launch. It travels in the address after the `#`, which browsers do not send to any server. The browser keeps that address in its history and may sync it with your browser account. The token works only on this PC, and only until the screen closes.
-- **It refuses other websites.** The `Host` and `Origin` of a request must be its own, and a stop must be a `POST` with JSON.
+- **Every request for data, for a stop or for a changed setting needs a token** made at launch. It travels in the address after the `#`, which browsers do not send to any server. The browser keeps that address in its history and may sync it with your browser account. The token works only on this PC, and only until the screen closes.
+- **It refuses other websites.** The `Host` and `Origin` of a request must be its own, and a stop or a changed setting must be a `POST` with JSON.
 - **The page loads nothing from the internet,** and treats titles as plain text.
 - **It closes by itself** 10 minutes after the page was closed.
 - **The tray program** starts the same command and opens the same address. It never ends a process, not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. The screen also closes if the tray program is gone.
-- **It stores no samples.** It writes only to the activity log.
+- **It stores no samples.** It writes only to your settings, the activity log and how you arranged the page.
+- **It shows the stored history,** with the titles and folders of sessions that have ended, for up to 90 days back. `forget-titles` removes those names here too.
+- **It cannot delete history.** A lower `retention_days`, or any `title_days` but 0, deletes something for good, so the page shows these two and leaves changing them to the command line.
+- **It shows every process** with its name, its number and the package it runs, such as `@playwright/mcp`. Command lines never reach the page.
 
 ## Rules for stopping
 
@@ -76,8 +80,11 @@ Today the screen can stop leftovers and idle sessions, one at a time. Codex, bro
    - a process of another user, or one that Windows protects;
    - anything on the never-stop list, whose words are looked for in titles, folders and the names of all programs in the tree. A session's own `claude.exe` does not count. A word such as `node` protects nearly every session;
    - itself, and anything it runs inside.
+
+   The never-stop list is read once more after the stop is written down, right before the first process ends. A word added while a stop is under way therefore still counts.
 6. Every stop, refusal and cancellation goes into the activity log, which is never deleted. A stop is written down before it begins, and a session's status is read once more after that, right before the first process ends. A request that names something the screen never showed is refused without a row.
-7. An idle session can still have background work under it. The question names whatever is not a known helper server, and says so when a leftover may still be in use.
+7. The page can add a word to the never-stop list at once. Taking one off makes something stoppable again, so the page asks first, and the server refuses a removal that was not confirmed. Each change is logged as one word added or removed.
+8. An idle session can still have background work under it. The question names whatever is not a known helper server, and says so when a leftover may still be in use.
 
 ## When something goes wrong
 

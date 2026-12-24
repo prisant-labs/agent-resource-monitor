@@ -7,6 +7,7 @@ import sqlite3
 import time
 
 from . import paths
+from .owners import APPS
 from .usage import Previous
 
 SCHEMA_VERSION = 3
@@ -202,6 +203,27 @@ NUMBER_SETTINGS = {
     "idle_hours": (24, 1, 8760),
 }
 DEFAULTS = {**{k: v[0] for k, v in NUMBER_SETTINGS.items()}, "never_stop": []}
+# What a person reads about each: a name, the unit, and what it does.
+SETTING_TEXT = {
+    "interval_min": ("Time between samples", "minutes", "How often the recorder stores what uses this PC."),
+    "pressure_interval_min": ("Time between samples when it is tight", "minutes",
+                              "Used while memory is nearly full, and during a slowdown."),
+    "pressure_commit_pct": ("Memory counts as nearly full at", "% of the commit limit", "From here on, samples come more often."),
+    "warn_commit_pct": ("Warn about memory at", "% of the commit limit", "Shows a Windows notification. 100 turns it off."),
+    "slow_cpu_pct": ("A slowdown starts at", "% processor use", "Recorded after about two minutes at this level. 100 turns it off."),
+    "slow_ram_pct": ("A slowdown also starts at", "% RAM in use", "Recorded after about two minutes at this level. 100 turns it off."),
+    "idle_hours": ("A session is idle for long after", "hours", "Marks sessions on this page. Nothing is stopped by itself."),
+    "retention_days": ("Keep every sample for", "days", "After that, only an average for each hour is kept."),
+    "title_days": ("Forget session titles after", "days", "Deletes titles, folders and script names. 0 keeps them."),
+    "never_stop": ("Never stop", "", "Sessions and leftovers with one of these words in their title, folder or program names cannot be stopped."),
+}
+# These can delete what cannot be brought back, so they are changed with the command only.
+COMMAND_ONLY = ("retention_days", "title_days")
+MAX_WORD = 100
+
+
+class Refused(ValueError):
+    """A change that was not made, with the reason as a sentence for the person who asked."""
 
 
 def valid_setting(key, value):
@@ -209,6 +231,15 @@ def valid_setting(key, value):
         _, low, high = NUMBER_SETTINGS[key]
         return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
     return key == "never_stop" and isinstance(value, list) and all(isinstance(v, str) and v for v in value)
+
+
+def refusal(key, value):
+    """Why a value cannot be stored, as a sentence, or None."""
+    if valid_setting(key, value):
+        return None
+    if key in NUMBER_SETTINGS:
+        return "%s must be a whole number from %d to %d." % (key, *NUMBER_SETTINGS[key][1:])
+    return "not a valid value for %s: %r" % (key, value)
 
 
 def settings(con):
@@ -224,15 +255,37 @@ def settings(con):
 
 def change_setting(con, key, value):
     """Store one setting and record the change in the activity log."""
-    if not valid_setting(key, value):
-        raise ValueError("not a valid value for %s: %r" % (key, value))
+    if refusal(key, value):
+        raise Refused(refusal(key, value))
     with transaction(con):
         old = settings(con)[key]
-        con.execute("INSERT INTO setting VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                    (key, json.dumps(value)))
-        con.execute("INSERT INTO activity (ts_ms, kind, target_kind, target_key, outcome, detail) "
-                    "VALUES (?, 'setting', 'setting', ?, 'changed', ?)",
-                    (now_ms(), key, json.dumps({"from": old, "to": value})))
+        if value != old:
+            _keep_setting(con, key, value, {"from": old, "to": value})
+
+
+def _keep_setting(con, key, value, change):
+    con.execute("INSERT INTO setting VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (key, json.dumps(value)))
+    con.execute("INSERT INTO activity (ts_ms, kind, target_kind, target_key, outcome, detail) "
+                "VALUES (?, 'setting', 'setting', ?, 'changed', ?)", (now_ms(), key, json.dumps(change)))
+
+
+def add_never_stop(con, word):
+    """Protect one more word. The list is read and written in one step, so that no other change is lost."""
+    word = word.strip()
+    if not word or len(word) > MAX_WORD or not word.isprintable():
+        raise Refused("A word needs 1 to %d ordinary characters." % MAX_WORD)
+    with transaction(con):
+        words = settings(con)["never_stop"]
+        if word.lower() not in (w.lower() for w in words):
+            _keep_setting(con, "never_stop", [*words, word], {"added": word})
+
+
+def remove_never_stop(con, word):
+    with transaction(con):
+        words = settings(con)["never_stop"]
+        if word in words:
+            _keep_setting(con, "never_stop", [w for w in words if w != word], {"removed": word})
 
 
 def note(con, key, default=None):
@@ -247,6 +300,37 @@ def set_note(con, key, value):
 
 def add_event(con, ts_ms, kind, detail):
     con.execute("INSERT INTO event (ts_ms, kind, detail) VALUES (?, ?, ?)", (ts_ms, kind, detail))
+
+
+# ---------- how the page looks ----------
+
+# What the page may keep between two starts. Only fixed words are ever stored: never a search or
+# a folder, which `forget-titles` could not delete here. The first word of each is the default.
+VIEW = {
+    "tab": ("now", "history", "activity"),
+    "app": ("all", *APPS),
+    "state": ("any", "long", "busy", "waiting"),
+    "group": ("none", "app", "folder", "parent", "state"),
+    "rows": ("comfortable", "compact"),
+}
+
+
+def valid_view(choices):
+    """Whether these are one or more choices, all of them known words."""
+    return isinstance(choices, dict) and bool(choices) and all(k in VIEW and choices[k] in VIEW[k] for k in choices)
+
+
+def keep_view(con, choices):
+    """Change some choices and leave the others, which another window may have changed."""
+    with transaction(con):
+        set_note(con, "view", {**view(con), **choices})
+
+
+def view(con):
+    """The choices to start the page with."""
+    kept = note(con, "view")
+    kept = kept if isinstance(kept, dict) else {}
+    return {k: kept[k] if kept.get(k) in words else words[0] for k, words in VIEW.items()}
 
 
 # ---------- forgetting titles ----------

@@ -10,7 +10,7 @@ python -m agent_resource_monitor collect         # take one sample
 python -m agent_resource_monitor status          # show the last sample
 ```
 
-The `python` you use needs `psutil` and `pywin32` (`python -m pip install psutil pywin32`). Without `psutil`, two of the live tests fail and the memory a stop would free is only estimated.
+The `python` you use needs `psutil` and `pywin32` (`python -m pip install psutil pywin32`). Without `psutil`, two of the live tests fail and the memory a stop would free is only estimated. The tests of `web/list.js` and `web/charts.js` need Node and are skipped without it.
 
 Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** command during development. Otherwise the sample goes into the user's real history. If the schema changed, even `status` upgrades the real database, and the installed recorder then refuses it.
 
@@ -34,7 +34,11 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/slowdown.py` | When the PC counts as slow, from its totals alone. Pure functions |
 | `agent_resource_monitor/stop.py` | What may be stopped, the checks, and the stop itself |
 | `agent_resource_monitor/screen.py` | The screen's local web server. The page is in `web/` |
+| `agent_resource_monitor/web/list.js` | Search, filters, order and groups of the list. Pure functions, tested by `tests/list_test.js` |
+| `agent_resource_monitor/web/charts.js` | The geometry of the charts. Pure functions, tested by `tests/charts_test.js` |
+| `agent_resource_monitor/web/history.js`, `settings.js`, `ui.js`, `page.js` | The History tab and the small charts, the settings panel, shared helpers, and the rest. `page.js` loads last and starts the others |
 | `tray/Tray.cs` | The tray program. It only starts and stops the screen. `scripts/build-tray.ps1` builds it |
+| `agent_resource_monitor/history.py` | The figures behind the charts, from raw samples and hours together |
 | `agent_resource_monitor/store.py` | SQLite schema, settings and the hourly roll-up |
 | `agent_resource_monitor/collector.py` | One run, from reading to storing |
 
@@ -48,7 +52,7 @@ To make a version: set the number, move the `Unreleased` notes in `CHANGELOG.md`
 
 - An unknown CPU or GPU figure is `NULL`, never 0.
 - Samples are not evenly spaced. An average over samples must weight each one by `sample.weight_ms`.
-- An owner's hourly average divides by the hour's weight in `sample_hour`, not by the owner's own sample count.
+- An owner's hourly average divides by the hour's weight in `sample_hour`, not by the owner's own sample count. A processor average divides by the weight of the samples whose processor figure is known, `cpu_weight_ms` in an hour.
 - Owners' GPU figures do not add up to the machine's, because each shows its busiest engine.
 - A moment without owners goes into `totals`, never into `sample`. There it would lower every owner's hourly average.
 - The totals are stored before the full reading, because Windows may end the run during it.
@@ -58,5 +62,6 @@ To make a version: set the number, move the `Unreleased` notes in `CHANGELOG.md`
 - A schema change needs a new `SCHEMA_VERSION` and a step in `MIGRATIONS`. People's history cannot be recreated.
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
 - To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Nothing else can then be stopped.
+- How the page is arranged is stored as fixed words from `store.VIEW`. Never store a search or a folder there, because `forget-titles` cannot delete it.
 - The page sets text with `textContent` only. Titles come from other programs.
 - `collect()` shows no notification unless it is given `notify`. Keep it that way, so that tests stay silent.

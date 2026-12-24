@@ -7,7 +7,7 @@
 ![Network](https://img.shields.io/badge/network-local%20only-brightgreen?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen shows what uses memory now, and can stop idle sessions and leftovers. The recorder also notes when the PC was slow, and why. There are no history charts yet. Versions are tagged, but there is no installer.
+> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen lists everything that uses memory now, with search and filters, and can stop idle sessions and leftovers. The recorder also notes when the PC was slow, and why. Charts show the last 24 hours, 7 days or 90 days. Versions are tagged, but there is no installer.
 
 ## The problem
 
@@ -23,7 +23,7 @@ General process tools show these as dozens of identical `node.exe` or `claude.ex
 - **Look inside Codex.** Codex starts its own set of helper servers. The tool counts the copies of each, with their memory, CPU and age.
 - **Warn before memory runs out.** A Windows notification at 85 percent committed names the largest owners.
 - **Explain a slow PC.** When the processor or RAM stays at its limit for about two minutes, the tool records when that began and ended, its peak and its main causes, down to the name of the script.
-- **Keep a history.** Memory, CPU and GPU are sampled on a schedule and kept in a local database, 90 days by default. Charts show how each owner changed over days.
+- **Keep a history.** Memory, CPU and GPU are sampled on a schedule and kept in a local database, 90 days by default. Charts show how each app and each session changed.
 - **Stop what you choose, safely.** Every stop asks for confirmation. The tool checks each process's start time before ending it, so a reused process ID cannot point it at the wrong program.
 - **Log every action.** Each stop, refusal and settings change made in the tool is recorded.
 
@@ -49,15 +49,19 @@ CPU and GPU appear from the second sample on, because they are averages between 
 
 A slowdown is only noticed while that task is registered.
 
-To change a setting, give its name and the new value, such as `python -m agent_resource_monitor settings slow_cpu_pct 80`.
+To change a setting without the screen, give its name and the new value, such as `python -m agent_resource_monitor settings slow_cpu_pct 80`.
 
 If something fails, the command prints the reason, and `collector.log` in the folder below keeps it. `status` shows how long ago the last sample was stored.
 
 The history is stored in `~/.agent-resource-monitor/`. It holds session titles and folder names, so treat it as private. [The safety model](docs/safety-model.md) lists everything the tool reads and stores.
 
+### Upgrading from 0.2.0
+
+Close the screen, get the new code with `git pull`, and start the screen again. The database does not change, and the scheduled task can stay as it is.
+
 ### Upgrading from 0.1.0
 
-Version 0.2.0 changes the database when it first opens it, and version 0.1.0 cannot open it afterwards. The scheduled task runs every minute, so stop it before you change anything.
+Version 0.2.0 and later change the database when they first open it, and version 0.1.0 cannot open it afterwards. The scheduled task runs every minute, so stop it before you change anything.
 
 1. Close the screen, and run `scripts/register-task.ps1 -Unregister`. The history stays.
 2. Copy the folder `~/.agent-resource-monitor/`, in case you want to go back.
@@ -68,13 +72,28 @@ To go back, unregister the task, put the copied folder back, run `git checkout v
 
 ## The screen
 
-`screen` opens a page that lists agent sessions, leftovers, Codex helpers and the largest other programs, by memory. Sessions can also be sorted by idle time.
+`screen` opens a page with three tabs: **Now**, **History** and **Activity**, and a button for the settings.
+
+**Now** lists everything that uses memory: agent sessions, Codex, ChatGPT, browsers, leftovers and every other program. The arrow beside a name opens its processes, with charts of its memory and processor use over the last 24 hours.
+
+- **Search** finds a session title, folder, program, helper package or process number. When only a process inside a row matches, the row opens and marks it.
+- **Filters** narrow the list to one app, or to sessions that are idle, working or waiting for you. Programs that several apps share, such as `node.exe`, count as Other.
+- **Groups** gather the rows by app, folder, parent folder or state.
+
+- **One block for each session** shows which sessions hold the most memory, and which have been idle for long. A click leads to the session's row.
+- **Memory by folder** adds up the sessions that work in one folder. A click shows only those sessions.
+
+The page reads the PC again every 30 seconds and keeps your place. While History is open, it reads every 5 minutes. The tab, filters, grouping and row height are there again the next time you start it.
 
 It also shows the three owners that use the most processor time now. A slowdown that is under way appears at the top with its main cause, and those of the last 7 days are listed under **Activity**. The limits are the `slow_cpu_pct` and `slow_ram_pct` settings, 90 and 95 percent by default. Slowdowns never show a notification.
 
+**History** shows committed memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit and every slowdown. Point at a chart to read its figures, or select it and use the arrow keys. Below the charts are the causes of each slowdown and the ten sessions that held the most memory. A time without samples, such as sleep, stays empty and is labelled. The 7-day and 90-day charts show averages, with a thin line for the highest value.
+
 **Stop** appears beside idle sessions and leftovers. It first asks, and shows what would end, how much memory that frees, and any work that seems to be running underneath. Everything is then checked again before anything ends. A session that is working or waiting for you cannot be stopped. A stopped session from the Claude app keeps its conversation, and a new message starts it again.
 
-To protect something for good, put a word from its title, folder or program name on the never-stop list: `python -m agent_resource_monitor settings never_stop "my-project"`. This replaces the whole list.
+To protect something for good, put a word from its title, folder or program name on the never-stop list under **Settings**. The panel says at once how many sessions and leftovers the list protects. On the command line, `python -m agent_resource_monitor settings never_stop "my-project"` replaces the whole list.
+
+**Settings** also changes the time between samples, the limits for warnings and slowdowns, and when a session counts as idle for long. How long history is kept can only be changed on the command line, because a lower value deletes history for good.
 
 The page is served on this PC only, and closes by itself 10 minutes after its tab is closed.
 

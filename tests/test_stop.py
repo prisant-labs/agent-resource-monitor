@@ -177,6 +177,19 @@ class WhatIsRefused(Case):
                      me=900, hold=fake.hold, uss_of=lambda r: (1.0, False))
             self.assertEqual(seen, [((301, ROOT["start"]), ("started",))])
 
+    def test_a_word_added_while_the_stop_was_under_way_still_protects(self):
+        with database() as con:
+            fake, (procs, owned) = Fake(), owned_by(TREE, [session(ROOT)])
+
+            def uss_of(_row):  # the last thing before the log is written
+                store.add_never_stop(con, "parser")
+                return 1.0, False
+            result = stop.run(con, ("session", "s1"), stop.identity(find(owned, "session"), procs), lambda: (procs, owned),
+                              lambda root: self.fail("the list is looked at first"), me=900, hold=fake.hold, uss_of=uss_of)
+            self.refused(result, fake, "never-stop list")
+            self.assertEqual(fake.open, set(), "every handle is closed")
+            self.assertEqual(one(con, "SELECT outcome, checks FROM activity WHERE kind = 'stop'"), ("refused", '["It is on your never-stop list."]'))
+
     def test_a_tree_that_has_gone_by_itself(self):
         with database() as con:
             self.refused(*self.attempt(con, fake=Fake(gone=[301, 302, 303])), "not running any more")

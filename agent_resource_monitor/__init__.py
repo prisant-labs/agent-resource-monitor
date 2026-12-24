@@ -1,3 +1,3 @@
 """Agent Resource Monitor: which agent session, helper or leftover is using this PC."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

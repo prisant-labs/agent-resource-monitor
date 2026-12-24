@@ -17,28 +17,25 @@ import threading
 import webbrowser
 from importlib import resources
 
-from . import collector, machine, owners, sessions, stop, store, usage
+from . import collector, history, machine, owners, sessions, stop, store, usage
 
 FRESH_S = 3               # two requests within this time share one reading
 QUIET_MIN = 10            # close after this long without a request, not counting sleep
 CLOSING_S = 90            # how long closing may wait for a stop that is under way
-KEPT = 5                  # how many drawn pages can still be acted on
+KEPT = 10                 # how many drawn pages can still be acted on, over all open windows
 MAX_BODY = 4096
-PROGRAMS = 8
 BUSIEST = 3
 SLOW_DAYS = 7
 RECENT = 12
 FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
-         "/api.js": ("api.js", "text/javascript"), "/page.js": ("page.js", "text/javascript")}
+         **{"/" + name: (name, "text/javascript") for name in (
+             "api.js", "ui.js", "list.js", "charts.js", "history.js", "settings.js", "page.js")}}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
     "Cross-Origin-Resource-Policy": "same-origin", "Cross-Origin-Opener-Policy": "same-origin",
 }
-# The parts of the bar: owner kind -> group.
-GROUPS = {"session": "sessions", "codex": "codex", "claude-desktop": "desktop", "browser": "browsers",
-          "leftover": "leftovers"}
 
 
 class Monitor:
@@ -53,6 +50,9 @@ class Monitor:
         self.drawn = collections.OrderedDict()  # {page id: {(kind, key): identity}}
         self.lock = threading.Lock()  # one reading or stop at a time
         self.last = None  # (awake clock, page)
+        self.changes = 0  # how often a setting was changed here
+        self.past = history.History()
+        self.clock = store.now_ms
 
     def _look(self, con):
         """Read the PC and say who owns what. Returns (reading, owned)."""
@@ -64,11 +64,15 @@ class Monitor:
     def page(self, fresh=False):
         """Everything the page shows."""
         with self.lock, contextlib.closing(self.connect()) as con:
-            if self.last and not fresh and 0 <= machine.awake_clock() - self.last[0] < FRESH_S * 10_000_000:
-                return self.last[1]
-            return self._draw(con, *self._look(con))
+            last = self.last  # read once, because a changed setting clears it without the lock
+            if last and not fresh and 0 <= machine.awake_clock() - last[0] < FRESH_S * 10_000_000:
+                page = last[1]
+            else:
+                page = self._draw(con, *self._look(con))
+            return {**page, "view": store.view(con)}
 
     def _draw(self, con, reading, owned):
+        changes = self.changes
         settings, procs = store.settings(con), reading.procs
         use = usage.measure(reading, store.previous(con), settings["interval_min"])
         uss = {p: machine.uss_mb(procs[p]) for o in owned if o["kind"] in collector.USS_KINDS for p in o["pids"]}
@@ -79,21 +83,17 @@ class Monitor:
         while len(self.drawn) > KEPT:
             self.drawn.popitem(last=False)
 
-        groups = dict.fromkeys([*GROUPS.values(), "programs"], 0.0)
+        groups = dict.fromkeys(owners.APPS, 0.0)
         for r in rows:
-            groups[GROUPS.get(r["kind"], "programs")] += r["commit"]
-        targets = {"session": [], "leftover": []}
+            groups[owners.app_of(r["kind"], r["key"])] += r["commit"]
+        listed = []
         for r in rows:
-            if r["kind"] in targets:
-                why = stop.problems(r, owned, procs, settings["never_stop"], self.me)
-                targets[r["kind"]].append(self._target(r, procs, now, why))
-        helpers = collections.defaultdict(list)
-        for r in rows:
-            if r["kind"] == "codex":
-                for h in collector.helper_rows(procs, r, use, uss):
-                    helpers[h["name"]].append(h)
-        programs = sorted((r for r in rows if r["kind"] in ("program", "browser", "claude-desktop")),
-                          key=lambda r: -r["commit"])[:PROGRAMS]
+            row = self._row(r, procs, now, use)
+            if r["kind"] in stop.KINDS:
+                row |= self._target(r, procs, now, stop.problems(r, owned, procs, settings["never_stop"], self.me))
+            elif r["kind"] == "codex":
+                row["helpers"] = collector.helper_rows(procs, r, use, uss)
+            listed.append(row)
         busiest = sorted((r for r in rows if r["cpu"]), key=lambda r: -r["cpu"])[:BUSIEST]
         last = store.last_sample(con)
         page = {
@@ -106,34 +106,43 @@ class Monitor:
             "busiest": [{"kind": r["kind"], "name": r["label"], "cpu": r["cpu"],
                          "program": _busiest_program(r["pids"], procs, use)} for r in busiest],
             "slowdowns": store.slowdowns(con, now - SLOW_DAYS * store.DAY_MS, now),
-            "sessions": targets["session"], "leftovers": targets["leftover"],
-            "codex": [_together(name, hs) for name, hs in helpers.items()],
-            "programs": [{"name": r["label"], "commit": r["commit"], "ram": r["ram"], "cpu": r["cpu"],
-                          "procs": r["procs"]} for r in programs],
+            "rows": listed,
             "activity": recent(con),
         }
-        self.last = (machine.awake_clock(), page)
+        self.last = (machine.awake_clock(), page) if changes == self.changes else None
         return page
 
     @staticmethod
-    def _target(r, procs, now, why):
-        s = r["session"] or {}
+    def _row(r, procs, now, use):
+        """What the list shows about any owner."""
+        by_name = r["kind"] in ("program", "browser")  # every process of that name, which is no tree
+        pids = sorted(r["pids"], key=lambda p: -procs[p]["priv"]) if by_name else r["pids"]
         depth = {}
         tree = []
-        for p in r["pids"]:
-            parent = owners.linked(procs, p)
+        for p in pids:
+            parent = None if by_name else owners.linked(procs, p)
             depth[p] = depth.get(parent["pid"], -1) + 1 if parent else 0
             tree.append({"pid": p, "name": procs[p]["name"], "what": owners.package_from_cmdline(procs[p]["cmd"]),
-                         "commit": procs[p]["priv"], "depth": depth[p]})
+                         "commit": procs[p]["priv"], "cpu": use.cpu_of(p), "depth": depth[p]})
+        start = min((procs[p]["start"] for p in pids if procs[p]["start"]), default=None)
+        return {
+            "kind": r["kind"], "key": r["key"], "label": r["label"], "detail": r["detail"],
+            "app": owners.app_of(r["kind"], r["key"]), "commit": r["commit"], "ram": r["ram"], "cpu": r["cpu"],
+            "age_ms": max(0, now - machine.ft_to_ms(start)) if start else None, "tree": tree,
+        }
+
+    @staticmethod
+    def _target(r, procs, now, why):
+        """What the list also shows about an owner of a kind that can be stopped."""
+        s = r["session"] or {}
         since = s.get("status_at_ms")
         start = procs[r["pids"][0]]["start"]
         return {
-            "kind": r["kind"], "key": r["key"], "label": r["label"], "detail": r["detail"], "folder": s.get("cwd"),
-            "status": s.get("status"), "app": s.get("entrypoint"),
+            "folder": s.get("cwd"), "status": s.get("status"), "started_by": s.get("entrypoint"),
             "idle_ms": max(0, now - since) if since and s.get("status") == "idle" else None,
             "age_ms": max(0, now - machine.ft_to_ms(start)) if start else None,
-            "commit": r["commit"], "ram": r["ram"], "free": r["uss"], "free_estimated": bool(r["uss_estimated"]),
-            "cpu": r["cpu"], "tree": tree, "problems": why, "cautions": stop.cautions(r, procs, r["cpu"]),
+            "free": r["uss"], "free_estimated": bool(r["uss_estimated"]),
+            "problems": why, "cautions": stop.cautions(r, procs, r["cpu"]),
         }
 
     def stop(self, page_id, kind, key):
@@ -176,6 +185,53 @@ class Monitor:
                 stop.log(con, (kind, key), "cancelled")
         return {}
 
+    def keep_view(self, choices):
+        """Remember how the person arranged the page."""
+        with contextlib.closing(self.connect()) as con:
+            store.keep_view(con, choices)
+        return {}
+
+    def history(self, days):
+        with contextlib.closing(self.connect()) as con:
+            return self.past.period(con, days, self.clock())
+
+    def lines(self):
+        with contextlib.closing(self.connect()) as con:
+            return self.past.lines(con, self.clock())
+
+    def settings(self):
+        """Every setting with what a person needs to know about it."""
+        with contextlib.closing(self.connect()) as con:
+            now = store.settings(con)
+        rows = []
+        for key, (default, low, high) in store.NUMBER_SETTINGS.items():
+            name, unit, text = store.SETTING_TEXT[key]
+            rows.append({"key": key, "name": name, "unit": unit, "text": text, "value": now[key], "default": default,
+                         "low": low, "high": high, "command_only": key in store.COMMAND_ONLY})
+        return {"numbers": rows, "never_stop": now["never_stop"], "never_stop_text": store.SETTING_TEXT["never_stop"][2]}
+
+    def change_setting(self, key, value):
+        if key not in store.NUMBER_SETTINGS or key in store.COMMAND_ONLY:
+            raise store.Refused("This setting cannot be changed here.")
+        with contextlib.closing(self.connect()) as con:
+            store.change_setting(con, key, value)
+        self._changed()
+        return self.settings()
+
+    def change_never_stop(self, add, word, confirm):
+        """Add or remove one word. The page never sends the whole list, because its copy may be old."""
+        if not add and confirm is not True:
+            raise store.Refused("Removing a word takes a protection away, so it has to be confirmed.")
+        with contextlib.closing(self.connect()) as con:
+            (store.add_never_stop if add else store.remove_never_stop)(con, word)
+        self._changed()
+        return self.settings()
+
+    def _changed(self):
+        """What was drawn before may offer a stop that is no longer allowed."""
+        self.changes += 1
+        self.last = None
+
 
 def _busiest_program(pids, procs, use):
     """The name of the program that uses the most processor time among some processes."""
@@ -183,15 +239,6 @@ def _busiest_program(pids, procs, use):
     for p in pids:
         names[procs[p]["name"]].append(p)
     return max(names, key=lambda name: use.cpu(names[name]))
-
-
-def _together(name, rows):
-    """One helper over every Codex tree."""
-    cpu = [h["cpu"] for h in rows if h["cpu"] is not None]
-    return {"name": name, **{k: sum(h[k] for h in rows) for k in ("copies", "procs", "commit", "ram")},
-            "cpu": sum(cpu) if cpu else None,
-            "oldest_ms": min((h["oldest"] for h in rows if h["oldest"] is not None), default=None),
-            "newest_ms": max((h["newest"] for h in rows if h["newest"] is not None), default=None)}
 
 
 def recent(con):
@@ -281,6 +328,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json(200, work())
         except (ConnectionError, TimeoutError):
             pass  # the page was closed meanwhile
+        except store.Refused as e:
+            self._json(400, {"error": str(e)})
         except Exception as e:
             self.server.log("screen: %s: %s" % (type(e).__name__, e))
             self._json(500, {"error": str(e) if isinstance(e, machine.ReadError) else "It failed. See collector.log."})
@@ -296,7 +345,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._allowed(post=False):
             return self._json(403, {"error": "refused"})
         m = self.server.monitor
-        work = {"/api/page": m.page, "/api/page?fresh": lambda: m.page(fresh=True), "/api/alive": dict}.get(self.path)
+        work = {"/api/page": m.page, "/api/page?fresh": lambda: m.page(fresh=True), "/api/alive": dict, "/api/lines": m.lines,
+                "/api/settings": m.settings, **{"/api/history/%d" % d: lambda d=d: m.history(d) for d in history.PERIODS}}.get(self.path)
         return self._answer(work) if work else self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -306,18 +356,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(min(size, 16 * MAX_BODY))
         if not self._allowed(post=True):
             return self._json(403, {"error": "refused"})
-        work = {"/api/stop": self.server.monitor.stop, "/api/cancel": self.server.monitor.cancel}.get(self.path)
+        monitor = self.server.monitor
+        work = {"/api/stop": monitor.stop, "/api/cancel": monitor.cancel, "/api/view": monitor.keep_view,
+                "/api/setting": monitor.change_setting, "/api/never-stop": monitor.change_never_stop}.get(self.path)
         if work is None:
             return self._json(404, {"error": "not found"})
         try:
             if size > MAX_BODY:
                 raise ValueError
             data = json.loads(body)
-            args = [data[k] for k in ("page", "kind", "key")]
-            if not all(isinstance(a, str) for a in args):
-                raise ValueError
+            if self.path == "/api/view":
+                args = [data]
+                if not store.valid_view(data):
+                    raise ValueError
+            elif self.path == "/api/setting":
+                args = [data["key"], data["value"]]
+                if not isinstance(args[0], str):
+                    raise ValueError
+            elif self.path == "/api/never-stop":
+                args = [data["add"], data["word"], data.get("confirm")]
+                if not isinstance(args[0], bool) or not isinstance(args[1], str):
+                    raise ValueError
+            else:
+                args = [data[k] for k in ("page", "kind", "key")]
+                if not all(isinstance(a, str) for a in args):
+                    raise ValueError
         except (ValueError, KeyError, TypeError, RecursionError):
             return self._json(400, {"error": "bad request"})
+        if self.path not in ("/api/stop", "/api/cancel"):  # these can wait for the database, and a stop must not wait for them
+            return self._answer(lambda: work(*args))
         with self.server.answering:
             return self._answer(lambda: work(*args))
 

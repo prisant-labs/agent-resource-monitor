@@ -243,5 +243,15 @@ class Rejections(unittest.TestCase):
         self.assertEqual(found["claude-desktop", ""]["pids"], [301])
 
 
+class Apps(unittest.TestCase):
+
+    def test_every_owner_is_in_one_app(self):
+        for kind, key, app in (("session", "s", "claude"), ("claude-desktop", "", "claude"), ("program", "claude.exe", "claude"), ("codex", "1-2", "codex"),
+                               ("program", "codex-helper.exe", "codex"), ("program", "chatgpt.exe", "chatgpt"), ("browser", "msedge.exe", "browsers"),
+                               ("leftover", "1-2", "leftovers"), ("program", "msedgewebview2.exe", "other"), ("monitor", "", "other"), ("program", "not-codex.exe", "other")):
+            self.assertEqual(O.app_of(kind, key), app, (kind, key))
+            self.assertIn(app, O.APPS)
+
+
 if __name__ == "__main__":
     unittest.main()

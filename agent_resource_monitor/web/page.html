@@ -6,6 +6,11 @@
 <title>Agent Resource Monitor</title>
 <link rel="stylesheet" href="/page.css">
 <script src="/api.js" defer></script>
+<script src="/ui.js" defer></script>
+<script src="/list.js" defer></script>
+<script src="/charts.js" defer></script>
+<script src="/history.js" defer></script>
+<script src="/settings.js" defer></script>
 <script src="/page.js" defer></script>
 </head>
 <body>
@@ -14,6 +19,7 @@
   <div class="top-right">
     <span id="fresh" role="status">Reading this PC…</span>
     <button class="btn small" type="button" id="refresh">Refresh</button>
+    <button class="btn small" type="button" id="openSettings">Settings</button>
   </div>
 </header>
 
@@ -22,16 +28,32 @@
 
   <div class="slow" id="slow" role="region" aria-label="Slowdown" hidden></div>
 
+  <div class="tabs" id="tabs" role="tablist" aria-label="Views" hidden>
+    <button type="button" role="tab" id="tab-now" data-tab="now" aria-controls="now">Now</button>
+    <button type="button" role="tab" id="tab-history" data-tab="history" aria-controls="history">History</button>
+    <button type="button" role="tab" id="tab-activity" data-tab="activity" aria-controls="activityTab">Activity</button>
+  </div>
+
+  <div id="now" role="tabpanel" aria-labelledby="tab-now">
   <section class="hero" aria-label="Committed memory">
     <h1 id="headline">Reading this PC…</h1>
     <p id="summary"></p>
   </section>
 
   <section class="panel" id="barPanel" hidden>
-    <div class="bar-head"><span>Committed memory by owner</span><span class="num" id="barLimit"></span></div>
+    <div class="bar-head"><span>Committed memory by app</span><span class="num" id="barLimit"></span></div>
     <div class="bar" id="bar" role="img"></div>
     <ul class="legend" id="legend"></ul>
     <p class="note">Windows refuses new memory at the limit, even while RAM is free.</p>
+    <div id="blocksPart" hidden>
+      <div class="bar-head"><span>Claude sessions, one block for each</span><span class="num" id="blocksTotal"></span></div>
+      <div class="blocks" id="blocks" role="img"></div>
+      <ul class="legend"><li><i class="long-idle"></i><span id="blocksIdle"></span></li></ul>
+    </div>
+    <details id="foldersPart" hidden>
+      <summary id="foldersName"></summary>
+      <ul class="folders" id="folders"></ul>
+    </details>
   </section>
 
   <section id="busiestPart" hidden>
@@ -40,29 +62,66 @@
     <ol class="busiest" id="busiest"></ol>
   </section>
 
-  <section id="sessionsPart" hidden>
-    <h2>Claude sessions <span class="count num" id="sessionsCount"></span></h2>
-    <p class="note" id="sessionsNote"></p>
-    <div class="scroll" id="sessions"></div>
+  <section id="listPart" hidden>
+    <h2>What uses memory</h2>
+    <p class="note" id="listNote"></p>
+    <div class="tools">
+      <input type="search" id="search" aria-label="Search" placeholder="Find a session, folder, program or process number" autocomplete="off" spellcheck="false">
+      <label>State
+        <select id="state">
+          <option value="any">Any</option>
+          <option value="long">Idle</option>
+          <option value="busy">Working</option>
+          <option value="waiting">Waiting for you</option>
+        </select>
+      </label>
+      <label>Group by
+        <select id="group">
+          <option value="none">Nothing</option>
+          <option value="app">App</option>
+          <option value="folder">Folder</option>
+          <option value="parent">Parent folder</option>
+          <option value="state">State</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="compact"> Compact rows</label>
+    </div>
+    <div class="chips" id="chips" role="group" aria-label="Show one app"></div>
+    <div class="shown">
+      <span id="shown" role="status"></span>
+      <button class="btn small" type="button" id="clear" hidden>Clear search and filters</button>
+      <span class="gap"></span>
+      <button class="btn small" type="button" id="resort" title="The rows keep their places while you work in the list" hidden>Sort again</button>
+      <button class="btn small" type="button" id="expand" hidden>Expand all</button>
+      <button class="btn small" type="button" id="collapse" hidden>Collapse all</button>
+    </div>
+    <div class="scroll" id="list" role="region" aria-label="Everything that uses memory" tabindex="-1"></div>
+    <p class="note" id="rest"></p>
+  </section>
+  </div>
+
+  <section id="history" role="tabpanel" aria-labelledby="tab-history" hidden>
+    <h2>History</h2>
+    <div class="chips" id="periods" role="group" aria-label="Period"></div>
+    <div class="notice" id="pastError" role="alert" hidden></div>
+    <p class="note" id="pastWait">Reading the history…</p>
+    <div id="pastBody" hidden>
+      <p class="note" id="pastNote"></p>
+      <ul class="legend" id="pastLegend"></ul>
+      <h3>Committed memory by app</h3>
+      <div class="chart" id="commitChart" data-focus="commitChart" tabindex="0" role="group" aria-label="Committed memory by app. Left and right arrow keys read the figures."></div>
+      <details class="figures" id="commitTable"><summary>Show as a table</summary><div class="scroll tall"></div></details>
+      <h3>Processor use by app</h3>
+      <div class="chart" id="cpuChart" data-focus="cpuChart" tabindex="0" role="group" aria-label="Processor use by app. Left and right arrow keys read the figures."></div>
+      <details class="figures" id="cpuTable"><summary>Show as a table</summary><div class="scroll tall"></div></details>
+      <h3>Slowdowns in this period</h3>
+      <ul class="slowlist" id="pastSlow"></ul>
+      <h3>Sessions that held the most memory</h3>
+      <div class="scroll" id="largest"></div>
+    </div>
   </section>
 
-  <section id="leftoversPart" hidden>
-    <h2>Leftovers <span class="count num" id="leftoversCount"></span></h2>
-    <p class="note">Helpers and browsers that have run for over 30 minutes and whose starting program has exited.</p>
-    <div class="scroll" id="leftovers"></div>
-  </section>
-
-  <section id="codexPart" hidden>
-    <h2>Inside Codex</h2>
-    <p class="note">Codex starts its own copies of these helpers. They are shown here but cannot be stopped from this page.</p>
-    <div class="scroll" id="codex"></div>
-  </section>
-
-  <section id="programsPart" hidden>
-    <h2>Largest other programs</h2>
-    <div class="scroll" id="programs"></div>
-  </section>
-
+  <div id="activityTab" role="tabpanel" aria-labelledby="tab-activity" hidden>
   <section id="activityPart" hidden>
     <h2>Activity</h2>
     <h3>Slowdowns in the last 7 days</h3>
@@ -70,7 +129,25 @@
     <h3>Stops, warnings and settings</h3>
     <div class="scroll" id="activity"></div>
   </section>
+  </div>
 </main>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <div class="dlg">
+    <h2 id="settingsTitle">Settings</h2>
+    <div id="settingsSaid" role="status"></div>
+    <div id="numbers"></div>
+    <h3>Never stop</h3>
+    <p class="note" id="wordsText"></p>
+    <ul class="words" id="words"></ul>
+    <form class="entry" id="addWord">
+      <input type="text" id="word" maxlength="100" aria-label="A word to protect" placeholder="A word to protect" autocomplete="off" spellcheck="false">
+      <button class="btn small" type="submit">Add</button>
+    </form>
+    <p class="note" id="wordsNow"></p>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" id="closeSettings">Close</button></div>
+</dialog>
 
 <dialog id="ask" aria-labelledby="askTitle" aria-describedby="askWhat askWhere askCautions askAfter">
   <div class="dlg">

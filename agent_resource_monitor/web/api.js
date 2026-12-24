@@ -36,5 +36,11 @@ const api = (() => {
     alive: () => ask("/api/alive"),
     stop: (page, target) => ask("/api/stop", { page, kind: target.kind, key: target.key }),
     cancel: (page, target) => ask("/api/cancel", { page, kind: target.kind, key: target.key }),
+    view: (choices) => ask("/api/view", choices),
+    history: (days) => ask("/api/history/" + days),
+    lines: () => ask("/api/lines"),
+    settings: () => ask("/api/settings"),
+    setting: (key, value) => ask("/api/setting", { key, value }),
+    neverStop: (add, word, confirm) => ask("/api/never-stop", { add, word, confirm }),
   };
 })();

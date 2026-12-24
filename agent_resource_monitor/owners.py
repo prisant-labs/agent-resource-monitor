@@ -197,6 +197,19 @@ def script_from_cmdline(cmd):
     return "" if any(shape.search(name) for shape in (_KEY_SHAPED, _KEY_PREFIX, _UUID)) else name
 
 
+# ---------- apps ----------
+
+APPS = ("claude", "codex", "chatgpt", "browsers", "leftovers", "other")
+_KIND_APP = {"session": "claude", "claude-desktop": "claude", "codex": "codex", "browser": "browsers", "leftover": "leftovers"}
+
+
+def app_of(kind, key):
+    """The one app that an owner is listed under. A plain program is told by its name, which is its key."""
+    if kind == "program":
+        return next((app for app in ("claude", "codex", "chatgpt") if key.startswith(app)), "other")
+    return _KIND_APP.get(kind, "other")
+
+
 # ---------- the tree ----------
 
 def linked(procs, pid):

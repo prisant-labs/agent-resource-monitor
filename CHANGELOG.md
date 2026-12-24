@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+**Upgrading from 0.2.0:** close the screen, get the new code and start the screen again. The database does not change, and the scheduled task stays as it is.
+
+### Added
+
+- One list of everything that uses memory, in place of four separate tables. Each row opens to show its processes.
+- Search by title, folder, program, helper package or process number. A row that matches only through one of its processes opens and marks it.
+- Filters for Claude, Codex, ChatGPT, browsers, leftovers and other programs, and for sessions that are idle, working or waiting.
+- Grouping by app, folder, parent folder or state, and a compact row height.
+- Three tabs: Now, History and Activity. The tab, filters, grouping and row height are remembered between starts.
+- History charts: committed memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit, slowdowns and their causes, and the ten sessions that held the most memory. Both charts can be read with the keyboard and as a table.
+- The last 24 hours of each session as a small line in the list, and two charts at the top of an opened row.
+- One block for each session, sized by its memory, and memory added up by folder. Choosing a folder shows only its sessions.
+- Settings on the page, each with an explanation and its range. Words can be added to and removed from the never-stop list one at a time.
+
+### Changed
+
+- The page reads the PC every 30 seconds instead of every minute, counted from the end of the last reading. While History is open, it reads every 5 minutes.
+- The never-stop list is read once more right before a stop ends its first process.
+- A change to the never-stop list is logged as the word that was added or removed when it is made on the page.
+
+### Known issues
+
+- Lowering the time between samples can log one false "samples are missing" event, because the recorder compares the last gap with the new value.
+- Once samples are rolled up into hours, the commit limit shown for an hour is its highest, not its lowest. The two differ only when Windows changed the limit within that hour.
+
 ## [0.2.0] - 2026-12-23
 
 **Upgrading:** follow [the steps in the README](README.md#upgrading-from-010). The scheduled task has to be registered again, or the recorder still stops while the processor is full. The database moves to schema version 3 when this version first opens it, and version 0.1.0 cannot open it after that.
