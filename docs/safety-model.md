@@ -54,6 +54,7 @@ Windows reuses process numbers, so a number alone never identifies a process. Th
 - **It refuses other websites.** The `Host` and `Origin` of a request must be its own, and a stop must be a `POST` with JSON.
 - **The page loads nothing from the internet,** and treats titles as plain text.
 - **It closes by itself** 10 minutes after the page was closed.
+- **The tray program** starts the same command and opens the same address. It never ends a process, not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. The screen also closes if the tray program is gone.
 - **It stores no samples.** It writes only to the activity log.
 
 ## Rules for stopping

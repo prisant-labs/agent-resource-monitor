@@ -21,6 +21,7 @@ from . import collector, machine, owners, sessions, stop, store, usage
 
 FRESH_S = 3               # two requests within this time share one reading
 QUIET_MIN = 10            # close after this long without a request, not counting sleep
+CLOSING_S = 90            # how long closing may wait for a stop that is under way
 KEPT = 5                  # how many drawn pages can still be acted on
 MAX_BODY = 4096
 PROGRAMS = 8
@@ -203,6 +204,7 @@ class Server(http.server.ThreadingHTTPServer):
         self.host = "127.0.0.1:%d" % self.server_address[1]
         self.origin = "http://" + self.host
         self.asked = machine.awake_clock()
+        self.answering = threading.Lock()  # held from the start of a stop until its answer is sent
 
     def server_bind(self):
         # Windows only: refuse to share the port even with a program that asks for it.
@@ -300,15 +302,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise ValueError
         except (ValueError, KeyError, TypeError, RecursionError):
             return self._json(400, {"error": "bad request"})
-        return self._answer(lambda: work(*args))
+        with self.server.answering:
+            return self._answer(lambda: work(*args))
 
 
-def serve(say, log, browser=True, monitor=None):
+def _when_input_closes(work):
+    """Call work once whoever started this program closes its input, or is gone."""
+    def wait():
+        with contextlib.suppress(OSError):
+            while os.read(0, 1024):  # not sys.stdin, whose lock would get in the way at exit
+                pass
+        work()
+    threading.Thread(target=wait, daemon=True).start()
+
+
+def serve(say, log, browser=True, monitor=None, until_input_closes=False):
     """Run until it is closed, or until no page is open any more."""
     with Server(monitor or Monitor(log=log), log) as server:
         done = server.close_when_quiet()
         say("The screen is at %s" % server.url)
         say("It closes by itself %d minutes after the page is closed. Ctrl+C closes it now." % QUIET_MIN)
+        if until_input_closes:
+            _when_input_closes(server.shutdown)
         if browser:
             webbrowser.open(server.url)
         try:
@@ -317,3 +332,5 @@ def serve(say, log, browser=True, monitor=None):
             pass
         finally:
             done.set()
+            # Let a stop that is under way finish and reach the page, and let no other begin.
+            server.answering.acquire(timeout=CLOSING_S)

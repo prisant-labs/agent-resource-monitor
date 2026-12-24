@@ -33,8 +33,15 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/warning.py` | When to warn about memory, and the text. Pure functions |
 | `agent_resource_monitor/stop.py` | What may be stopped, the checks, and the stop itself |
 | `agent_resource_monitor/screen.py` | The screen's local web server. The page is in `web/` |
+| `tray/Tray.cs` | The tray program. It only starts and stops the screen. `scripts/build-tray.ps1` builds it |
 | `agent_resource_monitor/store.py` | SQLite schema, settings and the hourly roll-up |
 | `agent_resource_monitor/collector.py` | One run, from reading to storing |
+
+## Versions
+
+The version lives in `agent_resource_monitor/__init__.py` and follows Semantic Versioning. Between versions it ends in `.dev0`.
+
+To make a version: set the number, move the `Unreleased` notes in `CHANGELOG.md` under it, merge, and tag that commit `vX.Y.Z`. Then `scripts/build-version.ps1 -Tag vX.Y.Z` puts its tray program into `_local/_exe/`. Tags and releases need the owner's yes.
 
 ## Things that are easy to get wrong
 
