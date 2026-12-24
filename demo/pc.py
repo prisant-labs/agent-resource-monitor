@@ -407,6 +407,7 @@ def _older(con, pc):
         past.append((_owner(con, "session", sid, title, first, last), peak, first, last))
         con.execute("INSERT INTO session VALUES (?,?,?,?,?,?,?,?,?,?)", (
             sid, 2000 + i, 1, title, WORK + "\\" + folder, "claude-desktop", "idle", last, first, last))
+    drawn = list(steady)[:2]  # the browsers also use the graphics card
     samples, parts = [], []
     for run, ts in enumerate(range(start + store.HOUR_MS, end, store.HOUR_MS), 1):
         days = (pc.at_ms - ts) / store.DAY_MS
@@ -426,7 +427,8 @@ def _older(con, pc):
         used = sum(mb for _, mb, _ in rows) + NO_PROCESS_MB
         samples.append((ts, run, store.HOUR_MS, store.HOUR_MS, RAM_MB, min(0.97 * RAM_MB, used * 0.8), limit, min(limit, used), NO_PROCESS_MB, cpu,
                         1.4 + busy * 0.2, 2.5 * work, 900.0, 260 + len(rows), 1_900))
-        parts += [(ts, o, 4, mb * 0.8, mb, mb * 0.6 if o not in steady else None, 0 if o not in steady else None, c + (busy * 0.8 if i == len(rows) - 1 else 0), 0.0, 0.0) for i, (o, mb, c) in enumerate(rows)]
+        parts += [(ts, o, 4, mb * 0.8, mb, mb * 0.6 if o not in steady else None, 0 if o not in steady else None, c + (busy * 0.8 if i == len(rows) - 1 else 0),
+                   2.4 * work if o in drawn else 0.0, 380.0 if o in drawn else 0.0) for i, (o, mb, c) in enumerate(rows)]
     with store.transaction(con):
         con.executemany("INSERT INTO sample VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", samples)
         con.executemany("INSERT INTO owner_sample VALUES (?,?,?,?,?,?,?,?,?,?)", parts)

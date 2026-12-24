@@ -28,11 +28,11 @@ import pc as sample  # noqa: E402
 from agent_resource_monitor import __version__, history, machine, owners, screen, stop, store  # noqa: E402
 
 PAGE = HERE / "index.html"
-SITE = "https://prisant-labs.github.io/agent-resource-monitor/"
+SITE = "https://projects.prisantlabs.com/agent-resource-monitor/"
 REPOSITORY = "https://github.com/prisant-labs/agent-resource-monitor"
 COMMAND = "python demo/build.py"
-# What api.js works out itself for one process, because it changes when a part of the row ends.
-WORKED_OUT = {"page", "tree", "commit", "ram", "cpu", "free", "free_estimated"}
+# What api.js works out itself, because it changes when something ends.
+WORKED_OUT = {"page", "tree", "commit", "ram", "cpu", "free", "free_estimated", "others"}
 
 # The one thing the demo adds to the page.
 LINE = """<div class="demo" role="note">
@@ -82,18 +82,15 @@ def answers(m, con):
         there = m.latest[0]
         asked = {p["pid"]: m.ask(page["id"], p["pid"]) for r in page["rows"] for p in r["tree"]}
     m.last = None
-    texts, guard = {}, {}
-
-    def note(key, target, problems):
-        if problems in ([stop.LIMITS["monitor"]], [stop.LIMITS["session-itself"]]):
-            guard[key] = [[], []]  # for these the tool gives no second reason
-            return
-        own = stop.texts(target, there, alone=True)
-        guard[key] = [[texts.setdefault(t, len(texts)) for t in sorted(some)] for some in (own, stop.texts(target, there) - own)]
     for row, shown in zip(there.owned, page["rows"]):
-        note("%s|%s" % stop.ident(row), row, shown["problems"])
+        apart(shown, row, there)
+        shown.pop("others", None)
     for pid, answer in asked.items():
-        note(str(pid), there.part(pid), answer["problems"])
+        apart(answer, there.part(pid), there)
+    texts, says = {}, {}  # what the never-stop list is compared with, for each process
+    for pid in asked:
+        one = {**there.of[pid], "pids": [pid]}
+        says[pid] = [texts.setdefault(t, len(texts)) for t in sorted(stop.texts(one, there, alone=True))]
     procs, helpers = [], {}
     for pid, r in sorted(there.procs.items()):
         parent, (free, estimated) = owners.linked(there.procs, pid), m.uss_of(r)
@@ -106,8 +103,27 @@ def answers(m, con):
         "version": __version__, "page": {**page, "id": "demo"}, "settings": settings,
         "ask": {pid: {k: v for k, v in a.items() if k not in WORKED_OUT} for pid, a in asked.items()},
         "history": {days: m.history(days) for days in history.PERIODS}, "lines": m.lines(),
-        "limits": {"own": stop.LIMITS["never-stop"], "below": stop.LIMITS["never-stop-below"], "word": store.MAX_WORD},
-        "texts": list(texts), "guard": guard, "procs": procs, "helpers": helpers})
+        "limits": {"own": stop.LIMITS["never-stop"], "below": stop.LIMITS["never-stop-below"], "word": store.MAX_WORD,
+                   "alone": [stop.LIMITS["monitor"], stop.LIMITS["session-itself"]]},
+        "used": stop.USED.replace("%.0f%%", "{}%"), "apps": stop.APPS, "consoles": sorted(stop.CONSOLES),
+        "texts": list(texts), "says": says, "procs": procs, "helpers": helpers})
+
+
+def apart(answer, target, there):
+    """Tie the risks and cautions of an answer to the processes they come from, so that api.js can
+    leave out what has ended since. What it does not know stays as it is."""
+    if "risks" not in answer:
+        return
+    inside = {stop.CLAUDE_INSIDE: lambda r: stop._other_claude(r) and (target["kind"] != "session" or r["pid"] != target["pids"][0]),
+              stop.WINDOW_INSIDE: owners.is_own_app, stop.WINDOW_OF_APP: lambda r: owners.is_own_app(r) and r["name"] != "claude.exe"}
+    answer["risks"] = [{"code": "below"} if r["code"] == "below"
+                       else {**r, "of": [p for p in target["pids"] if inside[r["text"]](there.procs[p])]} if r["text"] in inside else r
+                       for r in answer["risks"]]
+    names = stop.named(target, there)
+    said = names and names[0] % ", ".join(sorted(names[1]))
+    used = stop.USED.split("%")[0]
+    answer["cautions"] = [{"text": names[0].replace("%s", "{}"), "of": names[1]} if c == said else c
+                          for c in answer["cautions"] if not c.startswith(used)]
 
 
 @contextlib.contextmanager

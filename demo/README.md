@@ -39,6 +39,8 @@ The last two need `python -m pip install playwright` and `python -m playwright i
 
 The tests cannot tell whether a new feature is shown well, or notice a new condition inside existing code. Look at the demo before you merge.
 
+One thing the demo leaves out: when something ends, what it started can become a leftover or a row of its own on a real PC. In the demo it stays in the row where it was.
+
 ## How the data is made
 
 `pc.py` describes processes, not answers. The tool's own recorder samples the invented PC for the last 26 hours, and the tool's own code then answers the page. Older history is written directly, one sample for each hour, and the tool rolls it up. A new field therefore appears in the demo by itself.

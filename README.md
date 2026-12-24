@@ -8,7 +8,7 @@
 ![Network](https://img.shields.io/badge/network-local%20only-brightgreen?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-**[Try the demo in your browser](https://prisant-labs.github.io/agent-resource-monitor/demo/)**. It is the tool's real page on an invented PC, so you can press every button. The [website](https://prisant-labs.github.io/agent-resource-monitor/) gives a short tour.
+**[Try the demo in your browser](https://projects.prisantlabs.com/agent-resource-monitor/demo/)**. It is the tool's real page on an invented PC, so you can press every button. The [website](https://projects.prisantlabs.com/agent-resource-monitor/) gives a short tour.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
@@ -45,7 +45,7 @@ Each Claude session, Codex, every browser and every other program is one row, wi
 
 - **A second yes** is needed where work can be lost: for a session that is working or waiting for you, for Codex, and for browsers and other programs. They end at once, without being asked to save.
 - **What was started from it goes on** if it has a row of its own. The question names it, because it may still close by itself.
-- **Never stopped** are the monitor itself, Windows' own programs, programs of other users, and whatever is on your never-stop list.
+- **Never stopped** are the monitor itself, Windows' own programs, programs of other users, and whatever is on your never-stop list. Shells such as PowerShell can be stopped, and so can a Windows tool that a session started.
 - **Everything is checked again** right before a stop, so a process number that Windows has given to another program can never be hit.
 
 A stopped session keeps its conversation. One from the Claude app stays there, and a new message starts it again.
@@ -141,11 +141,11 @@ Everything stays on your PC. The tool makes no network calls. Its page is served
 
 ## Upgrading
 
-### From 0.2.0 or later
+### Upgrading from 0.2.0 or later
 
 Close the screen, get the new code with `git pull`, and start the screen again. The database does not change, and the scheduled task can stay as it is.
 
-### From 0.1.0
+### Upgrading from 0.1.0
 
 Version 0.2.0 and later change the database when they first open it, and version 0.1.0 cannot open it afterwards. The scheduled task runs every minute, so stop it before you change anything.
 

@@ -64,7 +64,8 @@ def ask(pid):
 
 
 def empty(value):
-    return value is None or value in ("", [], {})
+    """Nothing to see. False and 0 count too, or a new yes-or-no field could be No everywhere and look complete."""
+    return not value
 
 
 def fields(value, path, found):
@@ -127,7 +128,7 @@ class Complete(unittest.TestCase):
         missing = []
         for table, in con.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY 1").fetchall():
             for column, in con.execute("SELECT name FROM pragma_table_info(?)", (table,)).fetchall():
-                filled = con.execute("SELECT 1 FROM %s WHERE %s IS NOT NULL LIMIT 1" % (table, column)).fetchone()
+                filled = con.execute("SELECT 1 FROM %s WHERE %s IS NOT NULL AND %s != 0 LIMIT 1" % (table, column, column)).fetchone()
                 if (table + "." + column in EMPTY_COLUMNS) == bool(filled):
                     missing.append(table + "." + column)
         self.assertEqual(missing, [], "These columns have no value in the sample, or have one although EMPTY_COLUMNS says no. " + ADD)
@@ -274,7 +275,8 @@ class LikeTheRealTool(unittest.TestCase):
         script = next(p for p in checkout["tree"] if p["name"] == "node.exe" and p["cpu"] > 3)
         parts = [script["pid"], next(p for p in codex["tree"] if p["name"] == "python.exe")["pid"], next(p for p in codex["tree"] if p["depth"] == 1 and p["name"] == "cmd.exe")["pid"],
                  row("Google Chrome")["tree"][-1]["pid"]]
-        targets = [row(label) for label in ("Add dark mode to the reader", "chatgpt.exe", "Google Chrome (headless)", "Firefox")] + [checkout, codex]
+        targets = [row(label) for label in ("Add dark mode to the reader", "chatgpt.exe", "Google Chrome (headless)", "Firefox", "Check the links", "Review the open pull requests",
+                                            "Preview the landing page")] + [checkout, codex]
         targets += [{"kind": "process", "pid": p} for p in parts]
         runs = self.play(*([["stop", "demo", {k: t[k] for k in ("kind", "key", "pid") if k in t}], ["page"]] for t in targets))["runs"]
         for t, (stopped, page) in zip(targets, runs):
@@ -283,17 +285,43 @@ class LikeTheRealTool(unittest.TestCase):
             with self.subTest(t.get("label") or t["pid"]):
                 self.assertEqual((answer["outcome"], answer["ended"], answer["problems"]), ("stopped", len(tree), []))
                 self.assertAlmostEqual(answer["commit_mb"], sum(p["commit"] for p in tree), delta=3)
-                about = ("kind", "key", "label", "commit", "ram", "cpu", "tree", "free", "free_estimated", "helpers")
+                about = ("kind", "key", "label", "commit", "ram", "cpu", "tree", "free", "free_estimated", "problems", "risks", "cautions", "others")
                 for part, slack in (("memory", 25), ("groups", 8), ("busiest", 1)):
                     self.alike(demo[part], tool[part], part, slack)
-                left = {stop.ident(r): r for r in tool["rows"]}
+                left = {stop.ident(r): self.without_never(r) for r in tool["rows"]}
                 # A helper whose session is gone becomes a row of its own on a real PC, and only there.
                 self.assertLessEqual({stop.ident(r) for r in demo["rows"]}, set(left))
-                for r in demo["rows"]:
+                for r in map(self.without_never, demo["rows"]):
                     was = left[stop.ident(r)]
                     ages = [[{k: v for k, v in h.items() if k not in ("newest", "oldest")} for h in x.get("helpers", ())] for x in (r, was)]
                     self.alike({**{k: r[k] for k in about if k in r}, "helpers": ages[0]}, {**{k: was[k] for k in about if k in was}, "helpers": ages[1]},
                                r["label"], 2)
+
+    def test_a_question_after_a_stop_names_only_what_is_left(self):
+        rows = {r["label"]: r for r in real["rows"]}
+        checkout, links, pulls = rows["Fix the checkout flow"], rows["Check the links"], rows["Review the open pull requests"]
+        script = next(p for p in checkout["tree"] if p["name"] == "node.exe" and p["cpu"] > 3)
+        gone = [t["pid"] for t in links["tree"]] + [p["pid"] for p in ask(script["pid"])["tree"]]
+        questions = [pulls["tree"][0]["pid"], next(p for p in pulls["tree"] if p["name"] == "bash.exe")["pid"], checkout["tree"][-1]["pid"], script["pid"]]
+        *_, page, again, a, b, c, over = self.play([
+            ["stop", "demo", {"kind": "session", "key": links["key"]}], ["stop", "demo", {"kind": "process", "pid": script["pid"]}],
+            ["neverStop", True, "headless"], ["neverStop", True, "check the links"], ["page"], ["stop", "demo", {"kind": "session", "key": links["key"]}],
+            *(["ask", "demo", p] for p in questions)])["runs"][0]
+        now = {r["label"]: r for r in page["answer"]["rows"]}
+        self.assertEqual([now[label]["problems"] for label in ("Fix the checkout flow", "Review the open pull requests")], [[], []])
+        self.assertEqual(again["answer"]["outcome"], "refused")
+        self.assertEqual(over, {"error": "This process is not running any more."})
+        kept, words = pc.rows, monitor.settings()["never_stop"]
+        pc.rows = [r for r in kept if r["pid"] not in gone]
+        try:
+            monitor.page(fresh=True)
+            drawn = next(reversed(monitor.starts))
+            for pid, demo in zip(questions, (a, b, c)):
+                self.alike({**demo["answer"], "page": ""}, {**monitor.ask(drawn, pid), "page": ""}, "ask %d" % pid)
+        finally:
+            pc.rows = kept
+            monitor.page(fresh=True)
+        self.assertEqual(monitor.settings()["never_stop"], words)
 
     def test_an_answer_to_a_stop_has_the_fields_of_a_real_one(self):
         class Held:

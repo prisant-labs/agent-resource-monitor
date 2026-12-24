@@ -234,6 +234,13 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
 #askResult .more { margin-top: 4px; font-weight: 400; color: var(--ink); }
 .dlg-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 20px; }
 
+/* The list is wider than a small window. Its last column, with the Stop buttons, stays in view. */
+@media (max-width: 1000px) {
+  .owners > thead > tr > :last-child, .owners > tbody > tr:not(.group):not(.inside) > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
+  .owners > thead > tr > :last-child { background: var(--surface-2); }
+  .procs tr > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line-soft); }
+  .owners .why { max-width: 104px; }
+}
 @media (max-width: 640px) {
   .folders button { grid-template-columns: minmax(0, 1fr) 76px 84px; }
   .folders .track { display: none; }

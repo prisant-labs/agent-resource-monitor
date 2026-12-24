@@ -37,6 +37,13 @@ LIMITS = {
     "never-stop": "It is on your never-stop list.",
     "never-stop-below": "Something that was started from it is on your never-stop list.",
 }
+# Texts of the question that hang on single processes of a target. The demo takes them apart again.
+CLAUDE_INSIDE = "A Claude session without a readable session file may be running here. It would end too."
+WINDOW_OF_APP = "A browser window was opened from it, and would close too."
+WINDOW_INSIDE = "A browser window or the Claude app was opened from it, and would close too."
+ALSO_RUNNING = "It is also running %s. That can be background work, and it would end too."
+ALSO_HOLDS = "It also contains %s, which would close."
+USED = "It used %.0f%% of this PC's processor since the last sample."
 GROWS = {"working", "unknown", "codex", "unsaved"}  # with one of these, new processes are to be expected
 WAIT_S = 5  # how long to wait for ended processes to disappear
 # What helper servers are made of. Build tools are left out, because below a helper they are work.
@@ -206,8 +213,7 @@ def risks(target, now):
                 else "Its status is not one this tool knows.",
                 "Nothing says whether this session is working. If it is, that work is lost.")
     if any(_other_claude(procs[p]) for p in (pids[1:] if kind == "session" and not part else pids)):
-        add("unknown", "Another Claude session may be running inside it.",
-            "A Claude session without a readable session file may be running here. It would end too.")
+        add("unknown", "Another Claude session may be running inside it.", CLAUDE_INSIDE)
     if kind == "codex":
         add("codex", "Codex may be working.",
             "It is part of Codex. A task may be using it, and this tool cannot see that." if part
@@ -216,10 +222,9 @@ def risks(target, now):
         add("unsaved", "It may hold unsaved work.",
             "It ends at once, without being asked to close. Unsaved work is lost, and this tool cannot see whether there is any.")
     if kind == "claude-desktop" and any(owners.is_own_app(procs[p]) and procs[p]["name"] != "claude.exe" for p in pids):
-        add("unsaved", "A browser window was opened from it, and would close too.", "A browser window was opened from it, and would close too.")
+        add("unsaved", WINDOW_OF_APP, WINDOW_OF_APP)
     elif kind not in (*BY_NAME, "claude-desktop") and any(owners.is_own_app(procs[p]) for p in pids):
-        add("unsaved", "A browser window or the Claude app was opened from it, and would close too.",
-            "A browser window or the Claude app was opened from it, and would close too.")
+        add("unsaved", WINDOW_INSIDE, WINDOW_INSIDE)
     below = collections.Counter(k for k, _ in now.apps_below(target))
     if below:
         names = [("%d Claude session" + ("s" if below["session"] > 1 else "")) % below["session"]] if below["session"] else []
@@ -239,30 +244,51 @@ def left_out(target, now):
     return [name + (" (%d)" % n if n > 1 else "") for (_, name), n in sorted(count.items())]
 
 
+def _running(target, now):
+    """What a session started that is not a known helper server, and any app below one that is: {name: [pid]}."""
+    procs, out, of = now.procs, collections.defaultdict(list), {}
+    for p in target["pids"][1:]:
+        parent = owners.linked(procs, p)
+        top = of.get(parent["pid"], p) if parent else p
+        of[p] = top
+        name, package = procs[p]["name"], owners.package_from_cmdline(procs[top]["cmd"]).lower()
+        helper = _claude_helper(procs[top]) or "mcp" in package or "modelcontextprotocol" in package
+        if package and not helper:
+            out[package].append(p)
+        if not (helper or package) or not (name in _PLUMBING or "mcp" in name or re.match(r"python[\d.]*\.exe", name)):
+            out[name].append(p)
+    out.pop("conhost.exe", None)
+    return out
+
+
+def _holds(target, now):
+    """The programs in a leftover that a person may not expect there: {name: [pid]}."""
+    out = collections.defaultdict(list)
+    for p in target["pids"]:
+        name = now.procs[p]["name"]
+        if name not in owners.DEV_TOOLS and name not in owners.CHROMIUM and not (row_of(target)["detail"] == "codex-runtime" and name == "codex.exe"):
+            out[name].append(p)  # for a runtime, its question speaks of Codex already
+    return out
+
+
+def named(target, now):
+    """The caution that names single programs of a target, as (text, {name: [pid]}), or None."""
+    row = row_of(target)
+    if row["kind"] == "session" and row is target:
+        text, names = ALSO_RUNNING, _running(target, now)
+    elif row["kind"] == "leftover":
+        text, names = ALSO_HOLDS, _holds(target, now)
+    else:
+        return None
+    return (text, names) if names else None
+
+
 def cautions(target, now, cpu):
     """What a person should know before confirming. None of these prevents a stop."""
-    procs, row = now.procs, row_of(target)
-    out, pids = [], target["pids"]
-    names = set()
+    row, names, out = row_of(target), named(target, now), []
     if row is not target:
         if row["kind"] == "session" and row["session"] and row["session"]["status"] == "idle":
             out.append("An idle session started it. The session may miss it, or start it again.")
-    elif row["kind"] == "session":
-        # Whatever the session started that is not a known helper server, and any app below one that is.
-        of = {}
-        for p in pids[1:]:
-            parent = owners.linked(procs, p)
-            top = of.get(parent["pid"], p) if parent else p
-            of[p] = top
-            name, package = procs[p]["name"], owners.package_from_cmdline(procs[top]["cmd"]).lower()
-            helper = _claude_helper(procs[top]) or "mcp" in package or "modelcontextprotocol" in package
-            if package and not helper:
-                names.add(package)
-            if not (helper or package) or not (name in _PLUMBING or "mcp" in name or re.match(r"python[\d.]*\.exe", name)):
-                names.add(name)
-        names -= {"conhost.exe"}
-        if names:
-            out.append("It is also running %s. That can be background work, and it would end too." % _listed(names))
     if row["kind"] == "leftover":
         out.append({
             "shell": "A shell can look like a leftover while it is still in use. Check what it runs.",
@@ -271,15 +297,12 @@ def cautions(target, now, cpu):
             "mcp-server": "A running session may still be using it.",
             "headless-browser": "A running script or session may still be using it.",
         }.get(row["detail"], ""))
-        names = {procs[p]["name"] for p in pids} - owners.DEV_TOOLS - owners.CHROMIUM
-        if row["detail"] == "codex-runtime":
-            names -= {"codex.exe"}  # said above
-        if names:
-            out.append("It also contains %s, which would close." % _listed(names))
+    if names:
+        out.append(names[0] % _listed(names[1]))
     if row["kind"] == "browser":
         out.append("This page may be open in it.")
     if (cpu or 0) >= 1:
-        out.append("It used %.0f%% of this PC's processor since the last sample." % cpu)
+        out.append(USED % cpu)
     return [c for c in out if c]
 
 

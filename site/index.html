@@ -9,8 +9,8 @@
 <meta property="og:title" content="Agent Resource Monitor">
 <meta property="og:description" content="See which AI coding agent session, helper or leftover is filling your Windows PC, and stop what you choose.">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://prisant-labs.github.io/agent-resource-monitor/">
-<meta property="og:image" content="https://prisant-labs.github.io/agent-resource-monitor/images/overview-light.png">
+<meta property="og:url" content="https://projects.prisantlabs.com/agent-resource-monitor/">
+<meta property="og:image" content="https://projects.prisantlabs.com/agent-resource-monitor/images/overview-light.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23257de0' d='M1 9h3v6H1z'/%3E%3Cpath fill='%23f47230' d='M5 5h3v10H5z'/%3E%3Cpath fill='%23f2a600' d='M9 1h3v14H9z'/%3E%3Cpath fill='%23ee7fac' d='M13 7h2v8h-2z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="site.css">
 </head>
@@ -125,38 +125,51 @@
 <rect class="leftovers" x="172" y="375" width="8" height="45"/>
 <text class="is" x="192" y="394.5">Leftovers</text><text class="about" x="192" y="411.5">1.9 GB, still running</text>
 </svg>
-      <figcaption>Left: a few of the 303 processes on the sample PC of the demo, the way Windows names them. Right: whose they are.</figcaption>
+      <ul class="unseen">
+        <li>Fix the checkout flow. Claude session, working. 4.3 GB, 78% of the processor</li>
+        <li>Add dark mode to the reader. Claude session, idle for 2 days. 872 MB</li>
+        <li>Codex. 23 helpers that it started. 2.1 GB</li>
+        <li>Google Chrome. Your own windows. 3.5 GB</li>
+        <li>Leftovers. What started them has ended, and they still run. 1.9 GB</li>
+      </ul>
+      <figcaption>In the drawing on the left: a few of the 303 processes on the sample PC of the demo, the way Windows names them. On the right: whose they are.</figcaption>
     </figure>
   </section>
 
   <section class="part">
     <h2>See who holds the memory, and what makes the PC slow</h2>
     <p>Each Claude session, Codex, every browser and every other program is one row, together with everything it started. When the processor stays at its limit, the cause stands at the top, down to the name of the script.</p>
+    <a class="picture" href="images/overview-light.png" aria-label="Open the picture in full size">
     <picture>
       <source srcset="images/overview-dark.png" media="(prefers-color-scheme: dark)">
       <img src="images/overview-light.png" width="1770" height="1035" loading="lazy" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 42.3 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
     </picture>
+    </a>
   </section>
 
   <section class="part beside">
     <div>
       <h2>Stop the browsers, keep the session</h2>
       <p>You can stop a whole row or one process inside it. The question first says what would end, how much memory that holds, and which work could be lost. If any could, you tick a box before the button works.</p>
-      <p>Nothing ever stops by itself. Windows' own programs, programs of other users and whatever you put on the never-stop list cannot be stopped at all.</p>
+      <p>Nothing ever stops by itself. Programs of other users and whatever you put on the never-stop list cannot be stopped at all. The same goes for Windows' own programs, apart from shells such as PowerShell and tools that a session started.</p>
     </div>
+    <a class="picture" href="images/question-light.png" aria-label="Open the picture in full size">
     <picture>
       <source srcset="images/question-dark.png" media="(prefers-color-scheme: dark)">
       <img src="images/question-light.png" width="840" height="765" loading="lazy" alt="The question before a stop. It names the process, the session it belongs to, the 19 processes that would end and the memory they hold. A box has to be ticked because the session is at work.">
     </picture>
+    </a>
   </section>
 
   <section class="part">
     <h2>Look back at yesterday's slowdown</h2>
     <p>A small recorder takes a sample every five minutes. You can see 90 days of memory and processor use by app, when the PC was slow, and which sessions held the most.</p>
+    <a class="picture" href="images/history-light.png" aria-label="Open the picture in full size">
     <picture>
       <source srcset="images/history-dark.png" media="(prefers-color-scheme: dark)">
       <img src="images/history-light.png" width="1770" height="1293" loading="lazy" alt="Two charts over 90 days: committed memory by app below the commit limit, and processor use by app. Four slowdowns are marked in red.">
     </picture>
+    </a>
   </section>
 
   <section class="part">

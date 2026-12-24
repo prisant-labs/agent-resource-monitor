@@ -62,7 +62,7 @@ To make a version:
 4. Create the GitHub release. This starts `.github/workflows/pages.yml`, which publishes the website and the demo of that tag. It stops when the tag, the code and the demo differ in their version.
 5. `scripts/build-version.ps1 -Tag vX.Y.Z` puts the tray program into `_local/_exe/`.
 
-Tags and releases need the owner's yes. The website and the demo on the web always show the last release, and `demo/index.html` on `main` shows `main`. To publish a release again, run the Pages workflow by hand with its tag.
+Tags and releases need the owner's yes. The website and the demo on the web always show the last release, and `demo/index.html` on `main` shows `main`. To publish a release again, run the Pages workflow by hand with its tag. This needs two settings of the repository, made once: GitHub Actions as the source of Pages, and an environment `github-pages` that allows the branch `main` and tags named `v*`.
 
 ## Things that are easy to get wrong
 
