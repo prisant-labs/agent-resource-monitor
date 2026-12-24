@@ -7,7 +7,7 @@
 ![Network](https://img.shields.io/badge/network-local%20only-brightgreen?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen shows what uses memory now, and can stop idle sessions and leftovers. The recorder also notes when the PC was slow, and why. There are no history charts yet. Versions are tagged, but there is no installer.
+> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen lists everything that uses memory now, with search and filters, and can stop idle sessions and leftovers. The recorder also notes when the PC was slow, and why. There are no history charts yet. Versions are tagged, but there is no installer.
 
 ## The problem
 
@@ -68,7 +68,15 @@ To go back, unregister the task, put the copied folder back, run `git checkout v
 
 ## The screen
 
-`screen` opens a page that lists agent sessions, leftovers, Codex helpers and the largest other programs, by memory. Sessions can also be sorted by idle time.
+`screen` opens a page with three tabs: **Now**, **History** and **Activity**. History has no charts yet.
+
+**Now** lists everything that uses memory: agent sessions, Codex, ChatGPT, browsers, leftovers and every other program. The arrow beside a name opens its processes.
+
+- **Search** finds a session title, folder, program, helper package or process number. When only a process inside a row matches, the row opens and marks it.
+- **Filters** narrow the list to one app, or to sessions that are idle, working or waiting for you.
+- **Groups** gather the rows by app, folder, parent folder or state.
+
+The page reads the PC again every 30 seconds and keeps your place. The tab, filters, grouping and row height are there again the next time you start it.
 
 It also shows the three owners that use the most processor time now. A slowdown that is under way appears at the top with its main cause, and those of the last 7 days are listed under **Activity**. The limits are the `slow_cpu_pct` and `slow_ram_pct` settings, 90 and 95 percent by default. Slowdowns never show a notification.
 

@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- One list of everything that uses memory, in place of four separate tables. Each row opens to show its processes.
+- Search by title, folder, program, helper package or process number. A row that matches only through one of its processes opens and marks it.
+- Filters for Claude, Codex, ChatGPT, browsers, leftovers and other programs, and for sessions that are idle, working or waiting.
+- Grouping by app, folder, parent folder or state, and a compact row height.
+- Three tabs: Now, History and Activity. The tab, filters, grouping and row height are remembered between starts.
+
+### Changed
+
+- The page reads the PC every 30 seconds instead of every minute, counted from the end of the last reading.
+
 ## [0.2.0] - 2026-12-23
 
 **Upgrading:** follow [the steps in the README](README.md#upgrading-from-010). The scheduled task has to be registered again, or the recorder still stops while the processor is full. The database moves to schema version 3 when this version first opens it, and version 0.1.0 cannot open it after that.

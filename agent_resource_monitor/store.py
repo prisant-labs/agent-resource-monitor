@@ -7,6 +7,7 @@ import sqlite3
 import time
 
 from . import paths
+from .owners import APPS
 from .usage import Previous
 
 SCHEMA_VERSION = 3
@@ -247,6 +248,30 @@ def set_note(con, key, value):
 
 def add_event(con, ts_ms, kind, detail):
     con.execute("INSERT INTO event (ts_ms, kind, detail) VALUES (?, ?, ?)", (ts_ms, kind, detail))
+
+
+# ---------- how the page looks ----------
+
+# What the page may keep between two starts. Only fixed words are ever stored: never a search or
+# a folder, which `forget-titles` could not delete here. The first word of each is the default.
+VIEW = {
+    "tab": ("now", "history", "activity"),
+    "app": ("all", *APPS),
+    "state": ("any", "long", "busy", "waiting"),
+    "group": ("none", "app", "folder", "parent", "state"),
+    "rows": ("comfortable", "compact"),
+}
+
+
+def valid_view(choices):
+    return isinstance(choices, dict) and choices.keys() == VIEW.keys() and all(choices[k] in VIEW[k] for k in VIEW)
+
+
+def view(con):
+    """The choices to start the page with."""
+    kept = note(con, "view")
+    kept = kept if isinstance(kept, dict) else {}
+    return {k: kept[k] if kept.get(k) in words else words[0] for k, words in VIEW.items()}
 
 
 # ---------- forgetting titles ----------

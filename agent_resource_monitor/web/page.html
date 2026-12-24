@@ -6,6 +6,7 @@
 <title>Agent Resource Monitor</title>
 <link rel="stylesheet" href="/page.css">
 <script src="/api.js" defer></script>
+<script src="/list.js" defer></script>
 <script src="/page.js" defer></script>
 </head>
 <body>
@@ -22,13 +23,20 @@
 
   <div class="slow" id="slow" role="region" aria-label="Slowdown" hidden></div>
 
+  <div class="tabs" id="tabs" role="tablist" aria-label="Views" hidden>
+    <button type="button" role="tab" id="tab-now" data-tab="now" aria-controls="now">Now</button>
+    <button type="button" role="tab" id="tab-history" data-tab="history" aria-controls="history">History</button>
+    <button type="button" role="tab" id="tab-activity" data-tab="activity" aria-controls="activityTab">Activity</button>
+  </div>
+
+  <div id="now" role="tabpanel" aria-labelledby="tab-now">
   <section class="hero" aria-label="Committed memory">
     <h1 id="headline">Reading this PC…</h1>
     <p id="summary"></p>
   </section>
 
   <section class="panel" id="barPanel" hidden>
-    <div class="bar-head"><span>Committed memory by owner</span><span class="num" id="barLimit"></span></div>
+    <div class="bar-head"><span>Committed memory by app</span><span class="num" id="barLimit"></span></div>
     <div class="bar" id="bar" role="img"></div>
     <ul class="legend" id="legend"></ul>
     <p class="note">Windows refuses new memory at the limit, even while RAM is free.</p>
@@ -40,29 +48,50 @@
     <ol class="busiest" id="busiest"></ol>
   </section>
 
-  <section id="sessionsPart" hidden>
-    <h2>Claude sessions <span class="count num" id="sessionsCount"></span></h2>
-    <p class="note" id="sessionsNote"></p>
-    <div class="scroll" id="sessions"></div>
+  <section id="listPart" hidden>
+    <h2>What uses memory</h2>
+    <p class="note" id="listNote"></p>
+    <div class="tools">
+      <input type="search" id="search" aria-label="Search" placeholder="Find a session, folder, program or process number" autocomplete="off" spellcheck="false">
+      <label>State
+        <select id="state">
+          <option value="any">Any</option>
+          <option value="long">Idle</option>
+          <option value="busy">Working</option>
+          <option value="waiting">Waiting for you</option>
+        </select>
+      </label>
+      <label>Group by
+        <select id="group">
+          <option value="none">Nothing</option>
+          <option value="app">App</option>
+          <option value="folder">Folder</option>
+          <option value="parent">Parent folder</option>
+          <option value="state">State</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="compact"> Compact rows</label>
+    </div>
+    <div class="chips" id="chips" role="group" aria-label="Show one app"></div>
+    <div class="shown">
+      <span id="shown" role="status"></span>
+      <button class="btn small" type="button" id="clear" hidden>Clear search and filters</button>
+      <span class="gap"></span>
+      <button class="btn small" type="button" id="resort" title="The rows keep their places while you work in the list" hidden>Sort again</button>
+      <button class="btn small" type="button" id="expand" hidden>Expand all</button>
+      <button class="btn small" type="button" id="collapse" hidden>Collapse all</button>
+    </div>
+    <div class="scroll" id="list" role="region" aria-label="Everything that uses memory" tabindex="-1"></div>
+    <p class="note" id="rest"></p>
+  </section>
+  </div>
+
+  <section id="history" role="tabpanel" aria-labelledby="tab-history" hidden>
+    <h2>History</h2>
+    <p class="note">There are no charts yet. The recorder already stores the figures they will show.</p>
   </section>
 
-  <section id="leftoversPart" hidden>
-    <h2>Leftovers <span class="count num" id="leftoversCount"></span></h2>
-    <p class="note">Helpers and browsers that have run for over 30 minutes and whose starting program has exited.</p>
-    <div class="scroll" id="leftovers"></div>
-  </section>
-
-  <section id="codexPart" hidden>
-    <h2>Inside Codex</h2>
-    <p class="note">Codex starts its own copies of these helpers. They are shown here but cannot be stopped from this page.</p>
-    <div class="scroll" id="codex"></div>
-  </section>
-
-  <section id="programsPart" hidden>
-    <h2>Largest other programs</h2>
-    <div class="scroll" id="programs"></div>
-  </section>
-
+  <div id="activityTab" role="tabpanel" aria-labelledby="tab-activity" hidden>
   <section id="activityPart" hidden>
     <h2>Activity</h2>
     <h3>Slowdowns in the last 7 days</h3>
@@ -70,6 +99,7 @@
     <h3>Stops, warnings and settings</h3>
     <div class="scroll" id="activity"></div>
   </section>
+  </div>
 </main>
 
 <dialog id="ask" aria-labelledby="askTitle" aria-describedby="askWhat askWhere askCautions askAfter">

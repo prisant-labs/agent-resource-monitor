@@ -25,6 +25,10 @@ from .test_stop import KID, ORPHAN, ROOT, Fake
 TITLE = "<img src=x onerror=alert(1)> \u201cq\u201d"
 
 
+def of_kind(page, kind):
+    return [r for r in page["rows"] if r["kind"] == kind]
+
+
 class Case(unittest.TestCase):
 
     def setUp(self):
@@ -145,39 +149,63 @@ class Page(Case):
 
     def test_what_it_holds(self):
         page = self.get()
-        s, = page["sessions"]
+        s, = of_kind(page, "session")
         self.assertEqual((s["key"], s["label"], s["folder"], s["status"], s["commit"], s["problems"]),
                          ("s1", TITLE, "E:\\demo", "idle", 305, []))
         self.assertEqual([(p["name"], p["what"], p["depth"]) for p in s["tree"]], [("claude.exe", "", 0), ("cmd.exe", "@playwright/mcp", 1)])
-        self.assertEqual([x["detail"] for x in page["leftovers"]], ["mcp-server"])
-        self.assertEqual({h["name"]: h["copies"] for h in page["codex"]}["@playwright/mcp"], 2)
+        self.assertEqual([x["detail"] for x in of_kind(page, "leftover")], ["mcp-server"])
+        self.assertEqual({h["name"]: h["copies"] for r in of_kind(page, "codex") for h in r["helpers"]}["@playwright/mcp"], 2)
         self.assertAlmostEqual(sum(page["groups"].values()), sum(r["priv"] for r in table(*self.rows).values()))
+        for app, mb in page["groups"].items():  # one colour and one filter for each
+            self.assertAlmostEqual(mb, sum(r["commit"] for r in page["rows"] if r["app"] == app))
         self.assertIsNone(page["recorder"]["last_ms"])
         self.assertIsNone(s["cpu"])
 
+    def test_the_list_holds_every_owner_and_adds_up_to_the_headline(self):
+        self.rows += [proc(700, 100, "chatgpt.exe", priv=0.4), proc(701, 700, "chatgpt.exe", priv=7), proc(702, 100, "firefox.exe", priv=3),
+                      proc(703, 100, "tiny.exe", priv=0.01)]
+        self.monitor.me = 703
+        page = self.get()
+        everyone = table(*self.rows)
+        self.assertEqual(sorted(p["pid"] for r in page["rows"] for p in r["tree"]), sorted(set(everyone) - {0}))
+        held = sum(r["commit"] for r in page["rows"])
+        self.assertAlmostEqual(held, sum(p["commit"] for r in page["rows"] for p in r["tree"]))
+        self.assertGreater(page["no_process"], 0)
+        self.assertAlmostEqual(held + page["no_process"], page["memory"]["commit_used"])
+        self.assertEqual({(r["label"], r["app"]) for r in page["rows"] if r["kind"] not in ("session", "leftover", "codex")},
+                         {("chatgpt.exe", "chatgpt"), ("Firefox", "browsers"), ("This monitor", "other"), ("explorer.exe", "other"), ("system", "other")})
+        chat, = (r for r in page["rows"] if r["label"] == "chatgpt.exe")
+        self.assertEqual([(p["pid"], p["depth"]) for p in chat["tree"]], [(600, 0), (701, 0), (700, 0)], "processes of one name are no tree")
+
+    def test_only_sessions_and_leftovers_can_offer_a_stop(self):
+        page = self.get()
+        self.assertEqual({r["kind"] for r in page["rows"] if "problems" in r}, {"session", "leftover"})
+        self.assertEqual({kind for kind, _ in self.monitor.drawn[page["id"]]}, {"session", "leftover"})
+
     def test_no_command_line_reaches_the_page(self):
-        self.rows.append(proc(700, 301, "python.exe", cmd="python.exe C:\\ZZMARKERZZ\\ZZMARKERZZ.py --key ZZMARKERZZ", exe="C:\\ZZMARKERZZ\\python.exe"))
+        for pid, parent in ((700, 301), (701, 100)):  # in a session, and on its own
+            self.rows.append(proc(pid, parent, "python.exe", cmd="python.exe C:\\ZZMARKERZZ\\ZZMARKERZZ.py --key ZZMARKERZZ", exe="C:\\ZZMARKERZZ\\python.exe"))
         self.assertNotIn("ZZMARKERZZ", json.dumps(self.get()))
 
     def test_the_figures_a_person_decides_by(self):
         page = self.get()
-        s, now = page["sessions"][0], page["at_ms"]
-        self.assertEqual((s["free"], s["free_estimated"], s["app"]), (ROOT["ws"] / 2 + KID["ws"] / 2, False, session(ROOT)["entrypoint"]))
+        s, now = of_kind(page, "session")[0], page["at_ms"]
+        self.assertEqual((s["free"], s["free_estimated"], s["started_by"]), (ROOT["ws"] / 2 + KID["ws"] / 2, False, session(ROOT)["entrypoint"]))
         self.assertEqual(s["idle_ms"], now - 1 if session(ROOT)["status_at_ms"] == 1 else now - session(ROOT)["status_at_ms"])
         self.assertEqual([p["commit"] for p in s["tree"]], [ROOT["priv"], KID["priv"]])
         self.assertEqual(s["age_ms"], now - machine.ft_to_ms(ROOT["start"]))
         self.assertEqual(page["idle_hours"], 24)
         self.files = [session(ROOT, status="busy", title="  ")]
-        s, = self.get()["sessions"]
+        s, = of_kind(self.get(), "session")
         self.assertEqual((s["idle_ms"], s["problems"], s["label"]), (None, ["It is working."], "Untitled session"))
 
     def test_what_the_page_offers_no_button_for(self):
         with contextlib.closing(store.connect(self.path)) as con:
             store.change_setting(con, "never_stop", ["demo"])
-        self.assertEqual(self.get()["sessions"][0]["problems"], ["It is on your never-stop list."])
+        self.assertEqual(of_kind(self.get(), "session")[0]["problems"], ["It is on your never-stop list."])
         self.rows.append(proc(900, 302, "python.exe", 1))
         self.monitor.me = 900
-        s, = self.get()["sessions"]
+        s, = of_kind(self.get(), "session")
         self.assertIn("This monitor runs inside it.", s["problems"])
         self.assertNotIn(900, [p["pid"] for p in s["tree"]])
 
@@ -202,12 +230,48 @@ class Page(Case):
             take(con, reading(table(*self.rows)), self.files)
             before = con.execute("SELECT (SELECT COUNT(*) FROM sample), (SELECT cpu FROM proc_counter WHERE pid = 301)").fetchone()
             self.rows[0] = dict(ROOT, cpu=5 * SECOND)
-            self.assertEqual(self.get()["sessions"][0]["cpu"], 50)
+            s, = of_kind(self.get(), "session")
+            self.assertEqual((s["cpu"], [p["cpu"] for p in s["tree"]]), (50, [50, 0]))
+            con.execute("DELETE FROM proc_counter WHERE pid = 302")
+            s, = of_kind(self.get(), "session")
+            self.assertEqual([p["cpu"] for p in s["tree"]], [25, None], "not known is not zero")
             self.assertEqual(con.execute("SELECT (SELECT COUNT(*) FROM sample), (SELECT cpu FROM proc_counter WHERE pid = 301)").fetchone(), before)
 
     def test_a_read_that_fails_says_so(self):
         with mock.patch.object(self.monitor, "read", side_effect=machine.ReadError("the process query took too long")):
             self.assertEqual(self.ask("GET", "/api/page")[:2], (500, {"error": "the process query took too long"}))
+
+
+class View(Case):
+
+    CHOSEN = {"tab": "activity", "app": "chatgpt", "state": "long", "group": "parent", "rows": "compact"}
+
+    def view(self):
+        return self.ask("GET", "/api/page")[1]["view"]
+
+    def test_the_choices_are_there_after_a_restart_and_in_a_page_that_was_already_drawn(self):
+        self.assertEqual(self.view(), {"tab": "now", "app": "all", "state": "any", "group": "none", "rows": "comfortable"})
+        self.assertEqual(self.ask("POST", "/api/view", self.CHOSEN)[:2], (200, {}))
+        self.assertEqual((self.view(), self.reads), (self.CHOSEN, 1))
+        self.monitor.last = None
+        again = screen.Monitor(connect=self.monitor.connect, read=self.read, read_sessions=self.monitor.read_sessions, me=-1, only=set())
+        self.assertEqual(again.page()["view"], self.CHOSEN)
+        self.assertEqual(self.activity(), [], "an arrangement is not an action")
+
+    def test_only_known_words_are_kept(self):
+        for bad in (b"", b"[]", {}, {**self.CHOSEN, "search": "secret"}, {**self.CHOSEN, "tab": "secret"}, {**self.CHOSEN, "app": ["all"]},
+                    {**self.CHOSEN, "rows": None}, {k: v for k, v in self.CHOSEN.items() if k != "tab"}):
+            self.assertEqual(self.ask("POST", "/api/view", bad)[0], 400, bad)
+        with contextlib.closing(store.connect(self.path)) as con:
+            self.assertIsNone(store.note(con, "view"))
+            for kept in ("text", {"tab": "gone", "app": ["x"], "group": "app"}):
+                store.set_note(con, "view", kept)
+                self.assertEqual(self.view()["tab"], "now")
+        self.assertEqual(self.view()["group"], "app")
+
+    def test_it_needs_what_a_stop_needs(self):
+        for bad in ({"X_Monitor_Token": None}, {"Host": "evil.example"}, {"Origin": None}, {"Origin": "https://evil.example"}, {"Content_Type": "text/plain"}):
+            self.assertEqual(self.ask("POST", "/api/view", self.CHOSEN, **bad)[0], 403, bad)
 
 
 class Stopping(Case):
@@ -236,7 +300,7 @@ class Stopping(Case):
         self.assertNotIn("pids", result)
         reads = self.reads
         after = self.ask("GET", "/api/page")[1]
-        self.assertEqual((after["sessions"], self.reads), ([], reads), "the page after a stop is already there")
+        self.assertEqual((of_kind(after, "session"), self.reads), ([], reads), "the page after a stop is already there")
         self.assertEqual((after["activity"][0]["kind"], after["activity"][0]["outcome"]), ("stop", "stopped"))
 
     def test_a_pc_that_cannot_be_read_after_a_stop(self):

@@ -1,0 +1,109 @@
+// Tests for web/list.js. tests/test_list.py runs this file with Node.
+"use strict";
+
+const assert = require("node:assert/strict");
+const list = require("../agent_resource_monitor/web/list.js");
+
+const HOUR = 3_600_000;
+const p = (pid, name, depth = 0, what = "") => ({ pid, name, what, depth, commit: 1, cpu: null });
+const row = (kind, key, label, app, commit, more) => ({ kind, key, label, detail: null, app, commit, ram: 1, cpu: null, tree: [p(1, "a.exe")], ...more });
+const session = (key, label, commit, more) => row("session", key, label, "claude", commit,
+  { folder: "C:\\work\\alpha", status: "idle", idle_ms: HOUR, free: 5, tree: [p(10, "claude.exe"), p(11, "node.exe", 1, "@playwright/mcp"), p(12, "firefox.exe", 2), p(13, "cmd.exe", 1)], ...more });
+
+const ROWS = [
+  session("s1", "Fix the parser", 300),
+  session("s2", "Old work", 200, { idle_ms: 30 * HOUR, folder: "c:/WORK/alpha/", cpu: 4, tree: [p(20, "claude.exe")] }),
+  session("s3", "Busy one", 100, { status: "busy", idle_ms: null, folder: "C:\\work\\beta", cpu: 9, tree: [p(30, "claude.exe")] }),
+  session("s4", "Asks", 90, { status: "waiting", idle_ms: null, folder: null, tree: [p(40, "claude.exe")] }),
+  session("s5", "No status", 80, { status: null, idle_ms: null, folder: "D:\\", tree: [p(50, "claude.exe")] }),
+  row("codex", "600-1", "Codex", "codex", 500, { tree: [p(600, "codex.exe"), p(601, "node.exe", 1, "@playwright/mcp")] }),
+  row("program", "chatgpt.exe", "chatgpt.exe", "chatgpt", 400, { tree: [p(700, "chatgpt.exe")] }),
+  row("browser", "firefox.exe", "Firefox", "browsers", 350, { cpu: 0, tree: [p(800, "firefox.exe"), p(801, "firefox.exe")] }),
+  row("leftover", "900-1", "node.exe  mcp-server-x", "leftovers", 50, { detail: "mcp-server", free: 2, tree: [p(900, "node.exe", 0, "mcp-server-x")] }),
+  row("monitor", "", "This monitor", "other", 40),
+];
+const ALL = { app: "all", state: "any", group: "none" };
+const look = (view, search = "", sort = { by: "commit", down: true }) => list.arrange(ROWS, { ...ALL, ...view }, search, sort, 24);
+const keys = (r) => r.groups.flatMap((g) => g.items.map((i) => i.row.key));
+
+const tests = {
+  "everything is shown, the largest first"() {
+    const r = look({});
+    assert.deepEqual([r.shown, r.total, r.groups.length], [10, 10, 1]);
+    assert.deepEqual(keys(r), ["600-1", "chatgpt.exe", "firefox.exe", "s1", "s2", "s3", "s4", "s5", "900-1", ""]);
+  },
+  "each row counts for one app, and the counts follow the search and the state but not the chosen app"() {
+    const sum = (c) => list.APPS.reduce((n, [app]) => n + c[app], 0);
+    assert.deepEqual(look({}).counts, { all: 10, claude: 5, codex: 1, chatgpt: 1, browsers: 1, leftovers: 1, other: 1 });
+    const r = look({ app: "codex" }, "playwright");
+    assert.deepEqual([r.shown, r.counts.all, r.counts.claude, r.counts.codex, sum(r.counts)], [1, 2, 1, 1, 2]);
+    assert.deepEqual(look({ state: "busy" }).counts, { all: 1, claude: 1, codex: 0, chatgpt: 0, browsers: 0, leftovers: 0, other: 0 });
+  },
+  "a state holds sessions only"() {
+    assert.deepEqual(keys(look({ state: "long" })), ["s2"]);
+    assert.deepEqual(keys(look({ state: "busy" })), ["s3"]);
+    assert.deepEqual(keys(look({ state: "waiting" })), ["s4"]);
+    assert.equal(look({ state: "long", app: "browsers" }).shown, 0);
+    const edge = session("e", "Edge", 1, { idle_ms: 24 * HOUR });
+    assert.deepEqual([list.state(edge, 24), list.state({ ...edge, idle_ms: 24 * HOUR - 1 }, 24), list.state({ ...edge, idle_ms: null }, 24)], ["long", "idle", "idle"]);
+  },
+  "search finds titles, folders, programs, packages, kinds and process numbers"() {
+    for (const [text, expected] of [["PARSER", ["s1"]], ["beta", ["s3"]], ["chatgpt", ["chatgpt.exe"]], ["playwright", ["600-1", "s1"]],
+      ["mcp server", ["900-1"]], ["801", ["firefox.exe"]], ["80", []], ["session s2", ["s2"]], ["  ", keys(look({}))], ["zzz", []], ["[", []]]) {
+      assert.deepEqual(keys(look({}, text)), expected, text);
+    }
+  },
+  "a row that matches only through a process says which one"() {
+    const r = look({}, "firefox");
+    assert.deepEqual(r.groups[0].items.map((i) => [i.row.key, i.hits]), [["firefox.exe", []], ["s1", [12]]]);
+    assert.deepEqual(look({}, "parser firefox").groups[0].items.map((i) => [i.row.key, i.hits]), [["s1", [12]]]);
+    assert.equal(look({}, "firefox cmd").shown, 0, "two words of one search must be in the same process");
+  },
+  "a row opened by a search shows what was found and the processes above it"() {
+    const pids = (hits) => list.branch(ROWS[0].tree, hits).map((x) => x.pid);
+    assert.deepEqual([pids([12]), pids([13]), pids([10]), pids([11, 13])], [[10, 11, 12], [10, 13], [10], [10, 11, 13]]);
+    assert.deepEqual(list.branch(ROWS[7].tree, [801]).map((x) => x.pid), [801]);
+    const two = [p(1, "a"), p(2, "b", 1), p(3, "c"), p(4, "d", 1), p(5, "e", 2), p(6, "f", 1)];
+    assert.deepEqual(list.branch(two, [2, 5]).map((x) => x.pid), [1, 2, 3, 4, 5]);
+  },
+  "folders are one group however they are written, and other rows have a group of their own"() {
+    const names = (r) => r.groups.map((g) => [g.name, g.path, g.items.length]);
+    assert.deepEqual(names(look({ group: "folder" })), [["Not a session", "", 5], ["alpha", "C:\\work\\alpha", 2], ["beta", "C:\\work\\beta", 1],
+      ["Folder not known", "", 1], ["D:", "D:\\", 1]]);
+    assert.deepEqual(names(look({ group: "parent", app: "claude" })), [["work", "C:\\work", 3], ["Folder not known", "", 1], ["D:", "D:\\", 1]]);
+    assert.deepEqual(names(look({ group: "state", app: "claude" })).map((g) => g[0]), ["Idle", "Idle over 24 h", "Working", "Waiting for you", "Status not known"]);
+    assert.deepEqual(look({ group: "app" }).groups.map((g) => [g.name, g.commit]), [["Claude", 770], ["Codex", 500], ["ChatGPT", 400], ["Browsers", 350], ["Leftovers", 50], ["Other", 40]]);
+    const parent = (folder) => list.arrange([session("x", "x", 1, { folder })], { ...ALL, group: "parent" }, "", { by: "commit", down: true }, 24).groups[0].path;
+    assert.deepEqual(["C:\\a", "C:\\", "/home/x/", "\\\\nas\\share\\x"].map(parent), ["C:\\", "C:\\", "/home", "\\\\nas\\share"]);
+  },
+  "a figure that is not known comes last in both directions"() {
+    for (const down of [true, false]) {
+      const cpu = look({}, "", { by: "cpu", down }).groups[0].items.map((i) => i.row.cpu);
+      assert.deepEqual(cpu.slice(0, 3), down ? [9, 4, 0] : [0, 4, 9]);
+      assert.ok(cpu.slice(3).every((v) => v === null));
+    }
+    assert.deepEqual(keys(look({}, "", { by: "idle", down: true })).slice(0, 2), ["s2", "s1"]);
+    assert.deepEqual(keys(look({}, "", { by: "free", down: false }))[0], "900-1");
+  },
+  "a held order stays, and new rows come last"() {
+    const held = ["session|s3", "gone|x", "browser|firefox.exe", "session|s1"];
+    const order = (view) => list.arrange(ROWS, { ...ALL, ...view }, "", { by: "commit", down: true }, 24, held);
+    assert.deepEqual(keys(order({})).slice(0, 5), ["s3", "firefox.exe", "s1", "600-1", "chatgpt.exe"]);
+    assert.deepEqual(order({ group: "app" }).groups.map((g) => g.name), ["Claude", "Browsers", "Codex", "ChatGPT", "Leftovers", "Other"]);
+  },
+  "nothing it was given is changed"() {
+    const before = JSON.stringify(ROWS);
+    look({ group: "folder" }, "firefox", { by: "cpu", down: false });
+    assert.equal(JSON.stringify(ROWS), before);
+  },
+};
+
+for (const [name, run] of Object.entries(tests)) {
+  try {
+    run();
+  } catch (e) {
+    console.error("FAILED: " + name + "\n" + e.message);
+    process.exitCode = 1;
+  }
+}
+console.log(Object.keys(tests).length + " tests ran");

@@ -36,5 +36,6 @@ const api = (() => {
     alive: () => ask("/api/alive"),
     stop: (page, target) => ask("/api/stop", { page, kind: target.kind, key: target.key }),
     cancel: (page, target) => ask("/api/cancel", { page, kind: target.kind, key: target.key }),
+    view: (choices) => ask("/api/view", choices),
   };
 })();

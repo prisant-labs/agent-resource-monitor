@@ -90,6 +90,10 @@ class Usage:
             return None
         return _percent(sum(self._cpu.get(p, 0) for p in pids), self._cpu_whole)
 
+    def cpu_of(self, pid):
+        """The same for one process, and None when only this process has no baseline."""
+        return self.cpu([pid]) if self._cpu and pid in self._cpu else None
+
     def gpu(self, pids):
         """Percent of the busiest engine, as Task Manager shows it. Owners do not add up."""
         if self._gpu is None:

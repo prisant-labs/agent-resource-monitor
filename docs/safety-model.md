@@ -19,6 +19,7 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **Sessions:** ID, title, working folder, status, when the status changed, and which app started it.
 - **Processes:** numbers, start times, and CPU and GPU totals from the last run only.
 - **Your settings** and each change to them, including the names on the never-stop list.
+- **How you arranged the page:** the tab, the app and state filters, the grouping and the row height, as fixed words. What you type into the search box and the folders you look at are never stored.
 - **Codex helpers:** the name of each kind of helper, with its number of copies, their figures, and when the oldest and newest started. The name is a package, an MCP server or a program, never a script that Codex ran.
 - **Slowdowns:** when one began and ended, its peak, and up to three main causes, each with its owner's number, its program, its share, and the file name of the script it ran. A slowdown holds no session title. Slowdowns are kept, like the hourly averages, and are not deleted after the retention time.
 - **Script file names,** such as `simulate.cjs`, for the main causes of a slowdown. The only other place that can hold one is the short label of a leftover, described below. The name never comes with its folder or arguments. It is left out when it is shaped like a key, or when the command does not make clear which word is the script. While a slowdown lasts, other candidates are kept without a script name, under a short hash that tells them apart. They and all hashes are deleted when it ends.
@@ -59,7 +60,8 @@ Windows reuses process numbers, so a number alone never identifies a process. Th
 - **The page loads nothing from the internet,** and treats titles as plain text.
 - **It closes by itself** 10 minutes after the page was closed.
 - **The tray program** starts the same command and opens the same address. It never ends a process, not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. The screen also closes if the tray program is gone.
-- **It stores no samples.** It writes only to the activity log.
+- **It stores no samples.** It writes only to the activity log and to how you arranged the page.
+- **It shows every process** with its name, its number and the package it runs, such as `@playwright/mcp`. Command lines never reach the page.
 
 ## Rules for stopping
 
