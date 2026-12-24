@@ -16,7 +16,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Changed
 
 - The never-stop list protects every kind of row. It also protects whatever a listed session or program was started from.
-- Processes that Windows marks as critical are never stopped. Neither are programs in the Windows folder, apart from shells.
+- Processes that Windows marks as critical are never stopped. Neither are programs in the Windows folder, apart from shells and from tools that a session, a leftover or Codex started.
 
 ## [0.3.1] - 2026-12-24
 

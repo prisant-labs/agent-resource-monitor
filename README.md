@@ -93,7 +93,7 @@ It also shows the three owners that use the most processor time now. A slowdown 
 
 - **A second yes** is needed where work can be lost: for a session that is working or waiting for you, for Codex, and for browsers and other programs. They end at once, without being asked to save.
 - **What was started from it goes on,** if it has a row of its own. The question names it, because it may still close by itself.
-- **Never stopped** are the monitor itself, programs in the Windows folder other than shells, programs of other users, and whatever is on your never-stop list.
+- **Never stopped** are the monitor itself, Windows' own programs, programs of other users, and whatever is on your never-stop list. A Windows tool that a session started, such as `robocopy.exe`, can be stopped as part of that session.
 
 A stopped session keeps its conversation. One from the Claude app stays there, and a new message starts it again.
 
