@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+**Upgrading from 0.2.0 or later:** close the screen, get the new code and start the screen again. The database does not change, and the scheduled task stays as it is.
+
+### Added
+
+- Any row of the list can be stopped after a confirmation, not only idle sessions and leftovers. This includes sessions at work, Codex, browsers, the Claude app and other programs.
+- One process of a row can be stopped with everything below it, such as the browsers that a session started.
+- A second confirmation where work can be lost. The question names each risk, and the monitor itself refuses a stop whose risks were not accepted.
+- The question names what was started from the target and goes on.
+
+### Changed
+
+- The never-stop list protects every kind of row. It also protects whatever a listed session or program was started from.
+- Processes that Windows marks as critical are never stopped. Neither are programs in the Windows folder, apart from shells and from tools that a session, a leftover or Codex started.
+
 ## [0.3.1] - 2026-12-24
 
 **Upgrading from 0.2.0 or 0.3.0:** close the screen, get the new code and start the screen again. The database does not change, and the scheduled task stays as it is.

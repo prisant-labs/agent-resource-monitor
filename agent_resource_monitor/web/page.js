@@ -88,11 +88,31 @@ const STATUS = { idle: "Idle", busy: "Working", waiting: "Waiting for you" };
 const COLUMNS = 9;
 
 function stopCell(t) {
-  if (!t.problems) return cell("", true);  // a kind that is only shown
   if (t.problems.length) return cell(el("span", { class: "why" }, t.problems[0]), true);
   return cell(el("button", { class: "btn small", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + list.id(t),
-    "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t) }, "Stop…"), true);
+    "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, page.id) }, "Stop…"), true);
 }
+
+// One process of an open row. Where it is all there is to the row, the row's own button does the same.
+// A search can open rows with a thousand processes, so the buttons are copies, and one listener serves them all.
+const PART = cell(el("button", { class: "btn small", type: "button", "data-stop": true }, "Stop…"), true);
+
+function stopPart(r, p) {
+  const byName = r.kind === "program" || r.kind === "browser";
+  const whole = r.tree.length === 1 || (!byName && !p.depth && r.tree.filter((q) => !q.depth).length === 1);
+  if (whole || r.kind === "monitor") return cell("", true);
+  const out = PART.cloneNode(true), button = out.firstChild;
+  button.disabled = closed;
+  button.dataset.pid = p.pid;
+  button.dataset.focus = "stop" + list.id(r) + "|" + p.pid;
+  button.ariaLabel = "Stop " + p.name + ", number " + p.pid + ", of " + r.label;
+  return out;
+}
+
+$("list").addEventListener("click", (e) => {
+  const button = e.target.closest("[data-pid]");
+  if (button) askPart(Number(button.dataset.pid));
+});
 
 function flip(set, key) {
   if (!set.delete(key)) set.add(key);
@@ -143,11 +163,11 @@ function drawInside(r, only, hits, key) {
   if (r.helpers) out.push(drawHelpers(r.helpers));
   const some = only ? list.branch(r.tree, only) : r.tree, marked = new Set(hits);
   out.push(el("table", { class: "procs", "aria-label": "Processes of " + r.label },
-    el("thead", {}, el("tr", {}, head("Process"), head("Runs"), head("Number", true), head("Committed", true), head("CPU", true))),
+    el("thead", {}, el("tr", {}, head("Process"), head("Runs"), head("Number", true), head("Committed", true), head("CPU", true), el("td", {}))),
     el("tbody", {}, ...some.map((p) => {
       const name = el("td", {}, marked.has(p.pid) ? el("mark", {}, p.name) : p.name);
       if (p.depth) name.style.paddingLeft = 12 + Math.min(p.depth, 8) * 14 + "px";
-      return el("tr", {}, name, el("td", { class: "sub" }, p.what), cell(String(p.pid), true), cell(gb(p.commit), true), cell(pct(p.cpu), true));
+      return el("tr", {}, name, el("td", { class: "sub" }, p.what), cell(String(p.pid), true), cell(gb(p.commit), true), cell(pct(p.cpu), true), stopPart(r, p));
     }))));
   if (some.length < r.tree.length) {
     out.push(el("button", { class: "btn small", type: "button", "data-focus": "all" + key, onclick: () => {
@@ -476,37 +496,79 @@ function fact(name, value) {
   return [el("dt", {}, name), el("dd", { class: "num" }, value)];
 }
 
-function ask(t) {
-  asking = { target: t, page: page.id, at: performance.now() };
-  const session = t.kind === "session";
-  $("askTitle").textContent = session ? "Stop this session?" : "Stop this leftover?";
-  $("askWhat").textContent = t.label;
-  $("askWhere").textContent = where(t);
-  $("askWhere").hidden = !where(t);
+// What the question calls a target, and what it says about afterwards.
+const TARGET = {
+  session: ["this session", "Stop session"],
+  leftover: ["this leftover", "Stop leftover", "This cannot be undone. The program that started it has exited, but another one may still be using it."],
+  codex: ["Codex", "Stop Codex", "This cannot be undone. Whatever still needs Codex may start it again."],
+  browser: ["this browser", "Stop browser", "This cannot be undone. You can start it again as usual."],
+  "claude-desktop": ["the Claude app", "Stop the app", "This cannot be undone. You can start it again as usual."],
+  program: ["this program", "Stop program", "This cannot be undone. You can start it again as usual, and some programs start again by themselves."],
+  process: ["this process", "Stop process", "This cannot be undone. Whatever started it may fail, or start it again."],
+};
+let wanted = 0;  // the newest question about one process, because its answer takes a moment
+
+async function askPart(pid) {
+  const mine = ++wanted;
+  let target;
+  try {
+    target = await api.ask(page.id, pid);
+  } catch (e) {
+    if (mine !== wanted || asking) return;
+    if (e.closed) return gone();
+    target = { kind: "process", label: "", problems: [e.message], tree: [], commit: null };
+  }
+  if (mine === wanted && !asking) ask(target, target.page);
+}
+
+function ask(t, drawn) {
+  wanted++;
+  asking = { target: t, page: drawn, at: performance.now() };
+  const session = t.kind === "session", never = t.problems.length > 0;
+  $("askTitle").textContent = never ? "This cannot be stopped" : "Stop " + TARGET[t.kind][0] + "?";
+  $("askWhat").textContent = t.label + (t.pid ? ", number " + t.pid : "");
+  $("askWhere").textContent = t.part_of ? "Part of " + [t.part_of, t.folder].filter(Boolean).join(", ") : where(t);
+  $("askWhere").hidden = !$("askWhere").textContent;
+  $("askFacts").hidden = !t.tree.length;
   $("askFacts").replaceChildren(
-    ...fact("Would free", (t.free_estimated ? "about " : "") + gb(t.free) + " of RAM"),
+    ...(typeof t.free === "number" ? fact("Would free", (t.free_estimated ? "about " : "") + gb(t.free) + " of RAM") : []),
     ...fact("Committed", gb(t.commit)),
     ...fact("Processes", String(t.tree.length)),
-    ...(session ? fact("Idle for", span(t.idle_ms)) : fact("Running for", span(t.age_ms))));
-  $("askCautions").replaceChildren(...t.cautions.map((c) => el("li", {}, c)));
-  $("askCautions").hidden = !t.cautions.length;
-  $("askAfter").textContent = !session ? "This cannot be undone. The program that started it has exited, but another one may still be using it."
-    : t.started_by === "claude-desktop" ? "The conversation is kept. It stays in the Claude app, and a new message starts it again."
+    ...(session && t.idle_ms !== null ? fact("Idle for", span(t.idle_ms)) : fact("Running for", span(t.age_ms))));
+  const cautions = never ? t.problems : t.cautions;
+  $("askCautions").replaceChildren(...cautions.map((c) => el("li", {}, c)));
+  $("askCautions").hidden = !cautions.length;
+  const risky = !never && t.risks.length > 0;
+  $("askRisks").hidden = !risky;
+  $("askRisks").firstElementChild.replaceChildren(...(risky ? t.risks.map((r) => el("li", {}, r.text)) : []));
+  $("askSure").checked = false;
+  $("askSure").disabled = false;
+  $("askAfter").hidden = never;
+  $("askAfter").textContent = !session ? TARGET[t.kind][2] : t.started_by === "claude-desktop" ? "The conversation is kept. It stays in the Claude app, and a new message starts it again."
+      : !t.started_by ? "Nothing says what started this session, or whether its conversation can be continued."
       : "The conversation is kept, but this session was not started by the Claude app. Whatever started it will see it end.";
   const [summary, tree] = $("askTree").children;
-  summary.textContent = "Show the " + many(t.tree.length, "process", "processes") + " that will end";
+  summary.textContent = "Show the " + many(t.tree.length, "process", "processes") + " that will end" +
+    (risky && t.risks.some((r) => r.code !== "below") ? ", with whatever they start " +
+      (t.kind === "program" || t.kind === "browser" ? "under the same name" : "in this row") + " until then" : "");
   tree.replaceChildren(...t.tree.map((p) => {
-    const row = el("div", {}, el("span", {}, p.name + (p.what ? "  " + p.what : "")), el("span", { class: "num" }, gb(p.commit)));
+    const row = el("div", {}, el("span", {}, p.name + (p.what ? "  " + p.what : "") + ", number " + p.pid), el("span", { class: "num" }, gb(p.commit)));
     row.firstChild.style.paddingLeft = Math.min(p.depth, 8) * 14 + "px";
     return row;
   }));
   $("askTree").open = false;
-  $("askTree").hidden = false;
+  $("askTree").hidden = never;
+  const others = never ? [] : t.others;
+  $("askOthers").firstElementChild.textContent = "Show what goes on (" + plain(others.length) + ")";
+  $("askOthers").lastElementChild.replaceChildren(...others.map((name) => el("div", {}, name)));
+  $("askOthers").open = false;
+  $("askOthers").hidden = $("askGoesOn").hidden = !others.length;
   $("askResult").replaceChildren();
-  $("askGo").textContent = session ? "Stop session" : "Stop leftover";
-  $("askGo").hidden = false;
-  $("askGo").disabled = false;
-  $("askCancel").textContent = "Cancel";
+  $("askGo").textContent = TARGET[t.kind][1];
+  $("askGo").hidden = never;
+  $("askGo").disabled = risky;
+  $("askCancel").textContent = never ? "Close" : "Cancel";
+  if (never) asking.answered = true;  // there is nothing to say no to
   $("askCancel").disabled = false;
   $("ask").showModal();
   $("askCancel").focus();
@@ -516,11 +578,11 @@ async function go() {
   if (performance.now() - asking.at < 700) return;  // the second half of a double click on the row's button
   const mine = asking, { target, page: id } = asking;
   asking.answered = true;
-  $("askGo").disabled = $("askCancel").disabled = true;
+  $("askGo").disabled = $("askCancel").disabled = $("askSure").disabled = true;
   $("askResult").replaceChildren(el("p", {}, "Checking again, then stopping…"));
   let lines, bad = true;
   try {
-    const r = await api.stop(id, target);
+    const r = await api.stop(id, target, target.risks.map((r) => r.code));
     if (r.outcome === "stopped") {
       bad = false;
       lines = ["Stopped. " + many(r.ended, "process", "processes") + " ended, which held " + gb(r.commit_mb) + " of committed memory.", ...r.problems];
@@ -537,7 +599,7 @@ async function go() {
   if (asking !== mine) return load(false);  // the question was closed meanwhile, and another may be open
   $("askResult").replaceChildren(...lines.map((text, i) => el("p", { class: (bad ? "bad" : "good") + (i ? " more" : "") }, text)));
   $("askGo").hidden = true;
-  $("askTree").hidden = true;
+  $("askTree").hidden = $("askOthers").hidden = $("askGoesOn").hidden = $("askRisks").hidden = true;
   $("askCancel").textContent = "Close";
   $("askCancel").disabled = false;
   $("askCancel").focus();
@@ -555,6 +617,7 @@ function closed_question() {
 }
 
 $("askGo").addEventListener("click", go);
+$("askSure").addEventListener("change", (e) => { $("askGo").disabled = !e.target.checked; });
 $("askCancel").addEventListener("click", () => $("ask").close());
 $("ask").addEventListener("cancel", (e) => { if ($("askCancel").disabled) e.preventDefault(); });
 $("ask").addEventListener("close", closed_question);

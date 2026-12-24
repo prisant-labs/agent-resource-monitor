@@ -215,7 +215,7 @@ SETTING_TEXT = {
     "idle_hours": ("A session is idle for long after", "hours", "Marks sessions on this page. Nothing is stopped by itself."),
     "retention_days": ("Keep every sample for", "days", "After that, only an average for each hour is kept."),
     "title_days": ("Forget session titles after", "days", "Deletes titles, folders and script names. 0 keeps them."),
-    "never_stop": ("Never stop", "", "Sessions and leftovers with one of these words in their title, folder or program names cannot be stopped."),
+    "never_stop": ("Never stop", "", "Nothing with one of these words in its title, folder or program names can be stopped. Whatever it was started from is protected too."),
 }
 # These can delete what cannot be brought back, so they are changed with the command only.
 COMMAND_ONLY = ("retention_days", "title_days")

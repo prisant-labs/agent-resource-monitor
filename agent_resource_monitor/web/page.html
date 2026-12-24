@@ -149,15 +149,21 @@
   <div class="dlg-foot"><button class="btn" type="button" id="closeSettings">Close</button></div>
 </dialog>
 
-<dialog id="ask" aria-labelledby="askTitle" aria-describedby="askWhat askWhere askCautions askAfter">
+<dialog id="ask" aria-labelledby="askTitle" aria-describedby="askWhat askWhere askRisks askCautions askAfter">
   <div class="dlg">
     <h2 id="askTitle"></h2>
     <p class="lead" id="askWhat"></p>
     <p class="where" id="askWhere"></p>
     <dl class="facts" id="askFacts"></dl>
+    <div class="risks" id="askRisks">
+      <ul></ul>
+      <label><input type="checkbox" id="askSure"> I understand. Stop it anyway.</label>
+    </div>
     <ul class="cautions" id="askCautions"></ul>
     <p id="askAfter"></p>
     <details id="askTree"><summary></summary><div class="tree"></div></details>
+    <p id="askGoesOn">What was started from it and has its own row is not ended here. It may close by itself, or be left running.</p>
+    <details id="askOthers"><summary></summary><div class="tree"></div></details>
     <div id="askResult" role="status"></div>
   </div>
   <div class="dlg-foot">

@@ -160,7 +160,7 @@ def main(argv=None):
     c.add_argument("--if-due", action="store_true", help="do nothing until the sampling interval has passed")
     s = sub.add_parser("status", help="show the last sample")
     s.add_argument("--top", type=int, default=15, help="how many owners to list")
-    w = sub.add_parser("screen", help="open the screen, where sessions and leftovers can be stopped")
+    w = sub.add_parser("screen", help="open the screen, where sessions and programs can be stopped")
     w.add_argument("--no-browser", action="store_true", help="only print the address")
     w.add_argument("--until-input-closes", action="store_true", help="also close when the program that started it does")
     t = sub.add_parser("settings", help="show the settings, or change one")

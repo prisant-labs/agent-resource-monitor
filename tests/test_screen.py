@@ -91,7 +91,7 @@ class Defences(Case):
     def test_a_stop_needs_all_of_it_and_json(self):
         page = self.ask("GET", "/api/page")[1]["id"]
         body = {"page": page, "kind": "session", "key": "s1"}
-        for path in ("/api/stop", "/api/cancel"):
+        for path in ("/api/stop", "/api/cancel", "/api/ask"):
             for bad in ({"X_Monitor_Token": None}, {"Host": "evil.example"}, {"Origin": None}, {"Origin": "https://evil.example"},
                         {"Content_Type": "text/plain"}, {"Content_Type": None}):
                 self.assertEqual(self.ask("POST", path, body, **bad)[0], 403, bad)
@@ -184,10 +184,15 @@ class Page(Case):
         self.assertEqual(page["no_process"], 0)
         self.assertGreater(sum(r["commit"] for r in page["rows"]), page["memory"]["commit_used"])
 
-    def test_only_sessions_and_leftovers_can_offer_a_stop(self):
-        page = self.get()
-        self.assertEqual({r["kind"] for r in page["rows"] if "problems" in r}, {"session", "leftover"})
-        self.assertEqual({kind for kind, _ in self.monitor.drawn[page["id"]]}, {"session", "leftover"})
+    def test_every_row_can_be_stopped_or_says_why_not(self):
+        self.rows.append(proc(800, 100, "editor.exe", exe="C:\\Program Files\\E\\editor.exe"))
+        rows = self.get()["rows"]
+        self.assertTrue(all(r["problems"] or "risks" in r for r in rows))
+        risks = {r["key"] if r["kind"] == "program" else r["kind"]: [q["code"] for q in r["risks"]] for r in rows if not r["problems"]}
+        self.assertEqual({k: risks[k] for k in ("session", "leftover", "codex", "editor.exe")},
+                         {"session": [], "leftover": [], "codex": ["codex"], "editor.exe": ["unsaved"]})
+        self.assertNotIn("explorer.exe", risks)
+        self.assertNotIn("free", next(r for r in rows if r["key"] == "editor.exe"), "not known, and never shown as 0")
 
     def test_no_command_line_reaches_the_page(self):
         for pid, parent in ((700, 301), (701, 100)):  # in a session, and on its own
@@ -204,7 +209,7 @@ class Page(Case):
         self.assertEqual(page["idle_hours"], 24)
         self.files = [session(ROOT, status="busy", title="  ")]
         s, = of_kind(self.get(), "session")
-        self.assertEqual((s["idle_ms"], s["problems"], s["label"]), (None, ["It is working."], "Untitled session"))
+        self.assertEqual((s["idle_ms"], [r["code"] for r in s["risks"]], s["label"]), (None, ["working"], "Untitled session"))
 
     def test_what_the_page_offers_no_button_for(self):
         with contextlib.closing(store.connect(self.path)) as con:
@@ -486,9 +491,65 @@ class Stopping(Case):
     def test_the_guard_and_an_unknown_target(self):
         page = self.draw()
         self.assertIn("test processes", self.stop(page)["problems"][0])
-        for kw in ({"key": "nope"}, {"kind": "codex", "key": "601"}, {"kind": "program", "key": "explorer.exe"}):
+        for kw in ({"key": "nope"}, {"kind": "codex", "key": "601"}, {"kind": "monitor", "key": ""}, {"kind": "process", "key": "302-1"}):
             self.assertIn("too old", self.stop(page, **kw)["problems"][0])
         self.assertEqual(self.activity(), [("refused", "session", "s1")])
+        self.assertIn("Windows protects it", self.stop(page, kind="program", key="explorer.exe")["problems"][0])
+
+    def part(self, page, pid):
+        return self.ask("POST", "/api/ask", {"page": page["id"], "pid": pid})[:2]
+
+    def test_one_process_the_whole_way(self):
+        fake, self.monitor.only = Fake(), {301}
+        self.files = [session(ROOT, title=TITLE, status="busy")]
+        page = self.draw()
+        code, asked = self.part(page, 302)
+        self.assertEqual((code, asked["kind"], [p["pid"] for p in asked["tree"]], [r["code"] for r in asked["risks"]], asked["problems"], asked["others"]),
+                         (200, "process", [302], ["working"], [], []))
+        self.assertEqual((asked["commit"], asked["free"]), (KID["priv"], KID["ws"] / 2))
+        self.assertNotIn("cmd.exe /c", json.dumps(asked), "no command line reaches the page")
+        with mock.patch.object(screen.stop.run, "__defaults__", ((), None, fake.hold, lambda row: (1.0, False))):
+            target = {"page": asked["page"], "kind": "process", "key": asked["key"]}
+            self.assertEqual(self.ask("POST", "/api/stop", target)[1]["problems"], ["It is working."])
+            self.assertEqual(self.ask("POST", "/api/stop", {**target, "accept": ["working"]})[1]["outcome"], "stopped")
+        self.assertEqual(fake.ended, [302])
+        self.assertEqual([(a["outcome"], a["name"]) for a in self.draw()["activity"]], [("stopped", "cmd.exe"), ("refused", "cmd.exe")])
+
+    def test_a_question_about_a_process_of_an_older_page(self):
+        old = self.draw()
+        self.rows[1] = dict(KID, start=KID["start"] + 10**8)  # the number now belongs to another process
+        self.rows.append(proc(303, 301, "node.exe", 1))
+        page = self.draw()
+        self.assertEqual([self.part(p, 302)[0] for p in (old, {"id": "made-up"}, page)], [400, 400, 200])
+        self.assertEqual([self.part(p, 303)[0] for p in (old, page)], [400, 200], "it was not on the older page")
+        code, asked = self.part(old, 500)
+        self.assertEqual((code, asked["key"]), (200, "500-%d" % ORPHAN["start"]))
+        self.assertIn("test processes", self.stop({"id": asked["page"]}, kind="process", key=asked["key"])["problems"][-1], "the older page may still be acted on")
+        self.assertEqual(self.part(page, 99999)[0], 400)
+        code, asked = self.part(page, 301)
+        self.assertEqual((code, asked["problems"]), (200, ["This is the session itself. Use the button of its row."]))
+        self.assertEqual(self.activity(), [("refused", "process", "node.exe")], "a question is not logged until it is answered")
+
+    def test_two_windows_ask_about_the_same_process(self):
+        fake, self.monitor.only = Fake(), {301}
+        page = self.draw()
+        mine = self.part(page, 302)[1]
+        self.rows.append(proc(304, 302, "node.exe", 0.01))
+        self.draw()
+        other = self.part(page, 302)[1]
+        self.assertNotEqual(mine["page"], other["page"])
+        with mock.patch.object(screen.stop.run, "__defaults__", ((), None, fake.hold, lambda row: (1.0, False))):
+            self.assertIn("started something", self.stop({"id": mine["page"]}, kind="process", key=mine["key"])["problems"][0])
+            self.assertEqual(fake.ended, [])
+            self.assertEqual(self.stop({"id": other["page"]}, kind="process", key=other["key"])["outcome"], "stopped")
+        self.assertIn("too old", self.stop(page, kind="process", key=mine["key"])["problems"][0], "only a question can be answered")
+
+    def test_a_question_or_an_answer_of_another_shape(self):
+        page = self.draw()["id"]
+        for body in ({"page": page}, {"page": page, "pid": "302"}, {"page": page, "pid": True}, {"page": 1, "pid": 302}, [], None):
+            self.assertEqual(self.ask("POST", "/api/ask", body)[0], 400, body)
+        for accept in ("working", ["working", 1], {"working": 1}, None):
+            self.assertEqual(self.ask("POST", "/api/stop", {"page": page, "kind": "session", "key": "s1", "accept": accept})[0], 400, accept)
 
     def test_an_old_page_cannot_stop_anything(self):
         page = self.draw()

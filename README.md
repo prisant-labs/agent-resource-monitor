@@ -7,7 +7,7 @@
 ![Network](https://img.shields.io/badge/network-local%20only-brightgreen?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen lists everything that uses memory now, with search and filters, and can stop idle sessions and leftovers. The recorder also notes when the PC was slow, and why. Charts show the last 24 hours, 7 days or 90 days. Versions are tagged, but there is no installer.
+> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen lists everything that uses memory now, with search and filters, and can stop any of it after asking. The recorder also notes when the PC was slow, and why. Charts show the last 24 hours, 7 days or 90 days. Versions are tagged, but there is no installer.
 
 ## The problem
 
@@ -89,9 +89,15 @@ It also shows the three owners that use the most processor time now. A slowdown 
 
 **History** shows committed memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit and every slowdown. Point at a chart to read its figures, or select it and use the arrow keys. Below the charts are the causes of each slowdown and the ten sessions that held the most memory. A time without samples, such as sleep, stays empty and is labelled. The 7-day and 90-day charts show averages, with a thin line for the highest value.
 
-**Stop** appears beside idle sessions and leftovers. It first asks, and shows what would end, how much memory that frees, and any work that seems to be running underneath. Everything is then checked again before anything ends. A session that is working or waiting for you cannot be stopped. A stopped session from the Claude app keeps its conversation, and a new message starts it again.
+**Stop** appears beside nearly every row, and beside each process of an opened row. A process ends together with what is below it in that row, so you can end the browsers that a session started and keep the session. The question shows what would end and how much memory that holds. Everything is checked again before anything ends.
 
-To protect something for good, put a word from its title, folder or program name on the never-stop list under **Settings**. The panel says at once how many sessions and leftovers the list protects. On the command line, `python -m agent_resource_monitor settings never_stop "my-project"` replaces the whole list.
+- **A second yes** is needed where work can be lost: for a session that is working or waiting for you, for Codex, and for browsers and other programs. They end at once, without being asked to save.
+- **What was started from it goes on,** if it has a row of its own. The question names it, because it may still close by itself.
+- **Never stopped** are the monitor itself, Windows' own programs, programs of other users, and whatever is on your never-stop list. A Windows tool that a session started, such as `robocopy.exe`, can be stopped as part of that session.
+
+A stopped session keeps its conversation. One from the Claude app stays there, and a new message starts it again.
+
+To protect something for good, put a word from its title, folder or program name on the never-stop list under **Settings**. The panel says at once how many rows the list protects. On the command line, `python -m agent_resource_monitor settings never_stop "my-project"` replaces the whole list.
 
 **Settings** also changes the time between samples, the limits for warnings and slowdowns, and when a session counts as idle for long. How long history is kept can only be changed on the command line, because a lower value deletes history for good.
 
