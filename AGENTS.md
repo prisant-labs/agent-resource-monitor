@@ -31,6 +31,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/owners.py` | Gives each process one owner. Pure functions |
 | `agent_resource_monitor/usage.py` | CPU and GPU averages between two readings. Pure functions |
 | `agent_resource_monitor/warning.py` | When to warn about memory, and the text. Pure functions |
+| `agent_resource_monitor/slowdown.py` | When the PC counts as slow, from its totals alone. Pure functions |
 | `agent_resource_monitor/stop.py` | What may be stopped, the checks, and the stop itself |
 | `agent_resource_monitor/screen.py` | The screen's local web server. The page is in `web/` |
 | `tray/Tray.cs` | The tray program. It only starts and stops the screen. `scripts/build-tray.ps1` builds it |
@@ -49,6 +50,11 @@ To make a version: set the number, move the `Unreleased` notes in `CHANGELOG.md`
 - Samples are not evenly spaced. An average over samples must weight each one by `sample.weight_ms`.
 - An owner's hourly average divides by the hour's weight in `sample_hour`, not by the owner's own sample count.
 - Owners' GPU figures do not add up to the machine's, because each shows its busiest engine.
+- A moment without owners goes into `totals`, never into `sample`. There it would lower every owner's hourly average.
+- The totals are stored before the full reading, because Windows may end the run during it.
+- The collector cannot raise its own priority on a full processor, because it never reaches its first line. The task has to start at normal priority.
+- `owners.script_from_cmdline` must return nothing when it is unsure. A wrong word could be an argument.
+- Tests of `collect` must pass `read_totals`, as `take` does. Otherwise they depend on how busy this PC is.
 - A schema change needs a new `SCHEMA_VERSION` and a step in `MIGRATIONS`. People's history cannot be recreated.
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
 - To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Nothing else can then be stopped.

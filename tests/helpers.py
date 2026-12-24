@@ -43,6 +43,13 @@ def reading(procs, at_s=0, boot=BOOT, awake_s=None, idle=0, total=0, gpu=None, c
         memory={"ram_total": 8000.0, "ram_used": 4000.0, "commit_limit": limit, "commit_used": commit_used})
 
 
+def totals(r, **memory):
+    """The PC's totals at the moment of a reading, so that no test depends on how busy this PC is."""
+    at_ms = machine.ft_to_ms(r.wall_ft)
+    return machine.Totals(at_ms=at_ms, wall_ft=r.wall_ft, awake=r.awake, boot_ms=machine.ft_to_ms(r.boot),
+                          idle=r.idle, total=r.total, memory={**r.memory, **memory})
+
+
 @contextlib.contextmanager
 def database():
     with tempfile.TemporaryDirectory() as d:

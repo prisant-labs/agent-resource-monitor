@@ -7,6 +7,10 @@
   once unless a sample is due, which lets the interval in the tool's settings take effect without
   registering the task again. It only reads this PC and writes the tool's own database.
 
+  It runs at normal priority. Windows gives tasks a priority below normal unless told otherwise, and
+  such a task gets no processor time at all while other programs use every thread. That is when its
+  samples matter most. Tasks registered before version 0.2.0 need to be registered again.
+
   It runs as you, without administrator rights, and only while you are signed in.
 
 .PARAMETER Python
@@ -41,7 +45,7 @@ if ($LASTEXITCODE -ne 0) { throw "$Python needs to be version 3.12 or later, wit
 $root = Split-Path $PSScriptRoot
 $action = New-ScheduledTaskAction -Execute $pythonw -Argument '-m agent_resource_monitor collect --if-due' -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -Priority 4 `
   -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 
 if ($PSCmdlet.ShouldProcess($name, "Register scheduled task: $pythonw in $root, every minute")) {

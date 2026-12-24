@@ -7,7 +7,7 @@
 ![Network](https://img.shields.io/badge/network-local%20only-brightgreen?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen shows what uses memory now, and can stop idle sessions and leftovers. There are no history charts yet. Versions are tagged, but there is no installer.
+> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen shows what uses memory now, and can stop idle sessions and leftovers. The recorder also notes when the PC was slow, and why. There are no history charts yet. Versions are tagged, but there is no installer.
 
 ## The problem
 
@@ -22,15 +22,18 @@ General process tools show these as dozens of identical `node.exe` or `claude.ex
 - **Track committed memory, not just RAM.** Windows refuses new memory at the commit limit, even when RAM looks free, so the tool shows both.
 - **Look inside Codex.** Codex starts its own set of helper servers. The tool counts the copies of each, with their memory, CPU and age.
 - **Warn before memory runs out.** A Windows notification at 85 percent committed names the largest owners.
+- **Explain a slow PC.** When the processor or RAM stays at its limit for about two minutes, the tool records when that began and ended, its peak and its main causes, down to the name of the script.
 - **Keep a history.** Memory, CPU and GPU are sampled on a schedule and kept in a local database, 90 days by default. Charts show how each owner changed over days.
 - **Stop what you choose, safely.** Every stop asks for confirmation. The tool checks each process's start time before ending it, so a reused process ID cannot point it at the wrong program.
 - **Log every action.** Each stop, refusal and settings change made in the tool is recorded.
 
 ## Try it
 
-It needs Windows, Python 3.12 or later, and two packages.
+It needs Windows, Python 3.12 or later, and two packages. It is not for macOS, Linux or a PC you only reach over the network. Run every command from the folder that holds this README.
 
 ```powershell
+git clone https://github.com/prisant-labs/agent-resource-monitor
+cd agent-resource-monitor
 python -m pip install psutil pywin32
 python -m agent_resource_monitor collect    # take one sample
 python -m agent_resource_monitor status     # show it
@@ -40,13 +43,34 @@ python -m agent_resource_monitor test-warning      # check that notifications ap
 python -m agent_resource_monitor forget-titles 30  # count sessions not seen for 30 days; --yes deletes their titles
 ```
 
+`collect` answers "Stored one sample with 130 owners in 5.2 seconds." `status` then shows the PC's totals and a table of owners, the largest first.
+
 CPU and GPU appear from the second sample on, because they are averages between two samples. To record in the background, run `scripts/register-task.ps1`, which adds a scheduled task. `-Unregister` removes it.
 
+A slowdown is only noticed while that task is registered.
+
+To change a setting, give its name and the new value, such as `python -m agent_resource_monitor settings slow_cpu_pct 80`.
+
+If something fails, the command prints the reason, and `collector.log` in the folder below keeps it. `status` shows how long ago the last sample was stored.
+
 The history is stored in `~/.agent-resource-monitor/`. It holds session titles and folder names, so treat it as private. [The safety model](docs/safety-model.md) lists everything the tool reads and stores.
+
+### Upgrading from 0.1.0
+
+Version 0.2.0 changes the database when it first opens it, and version 0.1.0 cannot open it afterwards. The scheduled task runs every minute, so stop it before you change anything.
+
+1. Close the screen, and run `scripts/register-task.ps1 -Unregister`. The history stays.
+2. Copy the folder `~/.agent-resource-monitor/`, in case you want to go back.
+3. Get the new code with `git pull`.
+4. Run `scripts/register-task.ps1`. This step is needed even if you skip the others, because the older task does not run while other programs use the whole processor.
+
+To go back, unregister the task, put the copied folder back, run `git checkout v0.1.0`, and register the task again. Samples stored since the copy are lost.
 
 ## The screen
 
 `screen` opens a page that lists agent sessions, leftovers, Codex helpers and the largest other programs, by memory. Sessions can also be sorted by idle time.
+
+It also shows the three owners that use the most processor time now. A slowdown that is under way appears at the top with its main cause, and those of the last 7 days are listed under **Activity**. The limits are the `slow_cpu_pct` and `slow_ram_pct` settings, 90 and 95 percent by default. Slowdowns never show a notification.
 
 **Stop** appears beside idle sessions and leftovers. It first asks, and shows what would end, how much memory that frees, and any work that seems to be running underneath. Everything is then checked again before anything ends. A session that is working or waiting for you cannot be stopped. A stopped session from the Claude app keeps its conversation, and a new message starts it again.
 

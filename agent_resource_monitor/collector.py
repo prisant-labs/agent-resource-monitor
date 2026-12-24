@@ -3,10 +3,12 @@
 It reads the machine and can show a warning. It ends no process and makes no network call.
 """
 
+import contextlib
 import os
+import sqlite3
 import time
 
-from . import machine, owners, sessions, store, usage, warning
+from . import machine, owners, sessions, slowdown, store, usage, warning
 
 # A program gets its own row at any of these, and keeps it for a day after it drops below.
 BIG_COMMIT_MB = 50
@@ -19,9 +21,9 @@ USS_KINDS = {"session", "leftover", "codex"}
 SUMMED = ("procs", "ram", "commit", "cpu", "gpu_mb")
 
 
-def interval_min(settings, memory):
-    """Minutes between samples. Shorter while committed memory is near its limit."""
-    if warning.share(memory) > settings["pressure_commit_pct"]:
+def interval_min(settings, memory, slow=False):
+    """Minutes between samples. Shorter while the PC is slow or committed memory is near its limit."""
+    if slow or warning.share(memory) > settings["pressure_commit_pct"]:
         return min(settings["interval_min"], settings["pressure_interval_min"])
     return settings["interval_min"]
 
@@ -125,6 +127,7 @@ def _write(con, ts, run, reading, rows, use, uss, minutes, prev, took_ms):
             "detail = excluded.detail, last_seen_ms = excluded.last_seen_ms, "
             "last_big_ms = COALESCE(excluded.last_big_ms, last_big_ms) RETURNING id",
             (r["kind"], r["key"], r["label"], r["detail"], ts, ts, ts if r["big"] else None)).fetchone()[0]
+        r["id"] = owner_id
         con.execute("INSERT INTO owner_sample VALUES (?,?,?,?,?,?,?,?,?,?)", (
             ts, owner_id, r["procs"], r["ram"], r["commit"], r["uss"], r["uss_estimated"],
             r["cpu"], r["gpu"], r["gpu_mb"]))
@@ -141,6 +144,63 @@ def _write(con, ts, run, reading, rows, use, uss, minutes, prev, took_ms):
                 "last_seen_ms = excluded.last_seen_ms",
                 (s["session_id"], s["pid"], s["start"], s["title"], s["cwd"], s["entrypoint"], s["status"],
                  s["status_at_ms"], ts, ts))
+
+
+def _watch(con, totals, settings):
+    """Compare the PC's totals with those of the last run, and open, update or close a slowdown.
+
+    Returns (slow, cpu): whether the PC is at a limit now or in a slowdown, and its processor use
+    since the last run. This has to stay cheap, because it runs every minute.
+    """
+    with store.transaction(con):
+        now, before, state = slowdown.totals(totals), store.note(con, "totals"), store.note(con, "slow")
+        span = slowdown.between(before, now)
+        if span is None:  # another run was here meanwhile
+            return state is not None, None
+        after, ended = slowdown.step(state, span, settings["slow_cpu_pct"], settings["slow_ram_pct"])
+        opens = after and after["open"] and not (state and state["open"])
+        if span.ms < slowdown.SHORT_MS and not span.broken and not opens:
+            # Not stored, so the next span starts where this one did and nothing is lost.
+            return state is not None, span.cpu
+        store.set_note(con, "totals", now)
+        if ended:
+            store.end_slowdown(con, ended)
+        if after and after["open"]:
+            store.save_slowdown(con, after)
+        if after != state:
+            store.set_note(con, "slow", after)
+    return after is not None, span.cpu
+
+
+def _watch_after_reading(con, totals, settings):
+    """A full reading can take a minute on a slow PC, and until it ends no other run starts.
+
+    The sample or the warning that comes next matters more, so a busy database does not stop it.
+    """
+    with contextlib.suppress(sqlite3.OperationalError):
+        _watch(con, totals, settings)
+
+
+def _add_causes(con, ts, reading, rows, use, gap):
+    """Add this sample's largest users to the slowdown that is under way, if there is one."""
+    state = store.note(con, "slow")
+    if not state or not state["open"] or use.machine_cpu is None or state["end_ms"] <= ts - gap // 10_000:
+        return  # the last one also when no limit was reached since the sample before
+    # The figures are averages since the last sample, which may have been before it began.
+    weight = min(gap // 10_000, ts - state["start_ms"])
+    if weight <= 0:
+        return
+    groups = []
+    for r in rows:
+        together = {}
+        for p in r["pids"] if r["kind"] != "small" else ():
+            row = reading.procs[p]
+            together.setdefault((row["name"] or "unknown", owners.script_from_cmdline(row["cmd"])), []).append(p)
+        for (program, script), pids in together.items():
+            cpu, ram = use.cpu(pids), 100 * sum(reading.procs[p]["ws"] for p in pids) / reading.memory["ram_total"]
+            if cpu >= store.LEAST_PCT or ram >= store.LEAST_PCT:
+                groups.append((r["id"], program, script, cpu, ram))
+    store.add_causes(con, state["id"], weight, use.unowned_cpu, groups)
 
 
 def _note_format(con, ts, unreadable, fields):
@@ -211,9 +271,9 @@ def _rearm(con, now, limit):
     return warned
 
 
-def _warn_without_a_sample(con, settings, notify):
+def _warn_without_a_sample(con, totals, settings, notify):
     """The process table could not be read, which is likeliest when memory is nearly full."""
-    memory, now = machine.memory_totals(), machine.ft_to_ms(machine.wall_ft())
+    memory, now = totals.memory, totals.at_ms
     ts = store.last_sample(con)
     held = con.execute(
         "SELECT kind, label, commit_mb FROM owner_sample JOIN owner ON owner_id = id WHERE ts_ms = ?", (ts,)).fetchall()
@@ -221,28 +281,36 @@ def _warn_without_a_sample(con, settings, notify):
 
 
 def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, uss_of=machine.uss_mb,
-            monitor_pid=None, notify=None):
+            monitor_pid=None, notify=None, read_totals=machine.totals):
     """Take and store one sample. Returns its timestamp, or None when nothing was stored.
 
+    The PC's totals are stored before the full reading begins, and taken out again once it is
+    stored. If it fails, or Windows ends this run because it takes too long, they are what is left.
     notify(title, text) shows a warning. Without it a warning is only stored as an event.
     """
     began = time.perf_counter()
     settings = store.settings(con)
     last = store.last_run(con)
+    totals = read_totals()
+    slow, cpu = _watch(con, totals, settings)
+    memory = totals.memory
     if if_due:
-        memory = machine.memory_totals()
         # A new warning does not wait for the interval: it needs a sample to name the largest owners.
         now, limit = warning.share(memory), settings["warn_commit_pct"]
         new_warning = warning.is_due(now, limit, _rearm(con, now, limit)) or store.note(con, "warning_tries", 0)
-        if not new_warning and not is_due(
-                last, machine.wall_ft(), machine.awake_clock(), interval_min(settings, memory)):
+        if not new_warning and not is_due(last, totals.wall_ft, totals.awake, interval_min(settings, memory, slow)):
             return None
 
+    con.execute("INSERT OR REPLACE INTO totals VALUES (?,?,?,?,?,?)", (
+        totals.at_ms, cpu, memory["ram_total"], memory["ram_used"], memory["commit_limit"], memory["commit_used"]))
     try:
         reading = read()
     except machine.ReadError:
-        _warn_without_a_sample(con, settings, notify)
+        totals = read_totals()
+        _watch_after_reading(con, totals, settings)
+        _warn_without_a_sample(con, totals, settings, notify)
         raise
+    _watch_after_reading(con, read_totals(), settings)
     # Not the shorter pressure interval: the time up to this sample was watched at the normal one.
     minutes = settings["interval_min"]
     found, unreadable, fields = read_sessions()
@@ -253,6 +321,7 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
 
     ts = machine.ft_to_ms(reading.wall_ft)
     with store.transaction(con):
+        con.execute("DELETE FROM totals WHERE ts_ms = ?", (totals.at_ms,))
         prev = store.previous(con)
         if (prev.run if prev else None) != (last[0] if last else None):
             return None  # another run stored a sample meanwhile, covering the same time
@@ -264,6 +333,7 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
         rows = fold_small(owner_rows(owned, reading, use, uss), recent, use)
         run = prev.run + 1 if prev else 1
         _write(con, ts, run, reading, rows, use, uss, minutes, prev, round((time.perf_counter() - began) * 1000))
+        _add_causes(con, ts, reading, rows, use, usage.elapsed(reading, prev, minutes))
         _note_format(con, ts, unreadable, fields)
         if prev and prev.boot == reading.boot:
             _note_missing(con, ts, reading.awake - prev.awake, minutes)

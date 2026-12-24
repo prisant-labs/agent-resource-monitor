@@ -16,13 +16,14 @@ from agent_resource_monitor import __main__ as cli
 from agent_resource_monitor import collector as C
 from agent_resource_monitor import machine, sessions, store
 
-from .helpers import NOW, SECOND, database, proc, reading, session, table
+from .helpers import NOW, SECOND, database, proc, reading, session, table, totals
 
 USED = frozenset(sessions.USED_FIELDS)
 
 
 def take(con, r, files=(), unreadable=0, fields=USED, uss=None, **kw):
     kw.setdefault("monitor_pid", -1)
+    kw.setdefault("read_totals", lambda: totals(r))
     return C.collect(con, read=lambda: r, read_sessions=lambda: (list(files), unreadable, set(fields)),
                      uss_of=uss or (lambda row: (row["ws"] / 2, False)), **kw)
 
@@ -193,14 +194,8 @@ class Pressure(unittest.TestCase):
 
     def test_if_due_samples_after_a_minute_under_pressure(self):
         with database() as con:
-            r = reading(table())
-            r.wall_ft, r.awake = machine.wall_ft() - 90 * SECOND, machine.awake_clock() - 90 * SECOND
-            take(con, r)
-            later = reading(table())
-            later.wall_ft, later.awake = machine.wall_ft(), machine.awake_clock()
-            with mock.patch.object(machine, "memory_totals",
-                                   return_value={"commit_used": 90, "commit_limit": 100}):
-                self.assertIsNotNone(take(con, later, if_due=True))
+            take(con, reading(table()))
+            self.assertIsNotNone(take(con, reading(table(), at_s=90, commit_used=9000), if_due=True))
 
     def test_the_sample_that_notices_pressure_stands_for_all_the_time_before_it(self):
         with database() as con:

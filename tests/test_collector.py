@@ -10,13 +10,14 @@ from agent_resource_monitor import __main__ as cli
 from agent_resource_monitor import collector as C
 from agent_resource_monitor import machine, sessions, store
 
-from .helpers import NOW, SECOND, database, proc, reading, session, table
+from .helpers import NOW, SECOND, database, proc, reading, session, table, totals
 
 HOUR = store.HOUR_MS
 TREE = [proc(301, 100, "claude.exe", priv=300), proc(302, 301, "node.exe", priv=100)]
 
 
 def take(con, r, files=(), unreadable=0, fields=frozenset(sessions.USED_FIELDS), **kw):
+    kw.setdefault("read_totals", lambda: totals(r))
     return C.collect(con, read=lambda: r, read_sessions=lambda: (list(files), unreadable, set(fields)),
                      uss_of=lambda row: (row["ws"], False), monitor_pid=-1, **kw)
 
@@ -70,7 +71,8 @@ class Samples(unittest.TestCase):
             def read():
                 take(con, reading(table(), at_s=200))  # another run finishes while this one reads
                 return reading(table(), at_s=203)
-            self.assertIsNone(C.collect(con, read=read, read_sessions=lambda: ([], 0, set()), monitor_pid=-1))
+            self.assertIsNone(C.collect(con, read=read, read_sessions=lambda: ([], 0, set()), monitor_pid=-1,
+                                        read_totals=lambda: totals(reading(table(), at_s=100))))
             self.assertEqual(one(con, "SELECT COUNT(*) FROM sample"), (2,))
 
     def test_a_clock_moved_back_is_recorded_and_sampling_goes_on(self):
@@ -151,13 +153,11 @@ class Due(unittest.TestCase):
         self.assertEqual((minutes(85), minutes(86)), (5, 1))
         self.assertEqual(minutes(90, interval_min=1, pressure_interval_min=10), 1)
 
-    @mock.patch.object(machine, "memory_totals", lambda: {"commit_used": 10, "commit_limit": 100})
     def test_nothing_is_read_when_no_sample_is_due(self):
         with database() as con:
-            now = reading(table())
-            now.wall_ft, now.awake = machine.wall_ft(), machine.awake_clock()
-            take(con, now)
-            self.assertIsNone(C.collect(con, if_due=True, read=lambda: self.fail("read the machine")))
+            take(con, reading(table()))
+            self.assertIsNone(C.collect(con, if_due=True, read=lambda: self.fail("read the machine"),
+                                        read_totals=lambda: totals(reading(table(), at_s=60))))
 
 
 class RollUp(unittest.TestCase):

@@ -20,6 +20,9 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **Processes:** numbers, start times, and CPU and GPU totals from the last run only.
 - **Your settings** and each change to them, including the names on the never-stop list.
 - **Codex helpers:** the name of each kind of helper, with its number of copies, their figures, and when the oldest and newest started. The name is a package, an MCP server or a program, never a script that Codex ran.
+- **Slowdowns:** when one began and ended, its peak, and up to three main causes, each with its owner's number, its program, its share, and the file name of the script it ran. A slowdown holds no session title. Slowdowns are kept, like the hourly averages, and are not deleted after the retention time.
+- **Script file names,** such as `simulate.cjs`, for the main causes of a slowdown. The only other place that can hold one is the short label of a leftover, described below. The name never comes with its folder or arguments. It is left out when it is shaped like a key, or when the command does not make clear which word is the script. While a slowdown lasts, other candidates are kept without a script name, under a short hash that tells them apart. They and all hashes are deleted when it ends.
+- **The PC's totals,** when the processes could not be read. The owners at that moment are not known, and the database keeps such moments apart from samples.
 - **Events:** what the collector noticed, such as new field names in the session files, and each memory warning.
 - **Treat the file as private.** It holds session titles, folder names and the short labels described below.
 - **The activity log:** each stop, refusal and cancellation, with the session's ID and the process numbers. It never holds a title, so `forget-titles` also takes the name out of what the screen shows for old stops.
@@ -33,9 +36,10 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **It never holds a session title.** Windows keeps notifications in its own store, which this tool cannot clean. Sessions are therefore counted together, as in "19 Claude sessions 9.1 GB". Programs appear by name.
 - **It appears under the name Windows PowerShell,** because Windows only accepts notifications from an installed app.
 
-## Forgetting titles
+## Forgetting titles and script names
 
 - **`forget-titles DAYS --yes`** deletes the titles and folders of sessions not seen for that many days. Without `--yes` it only counts them. The value 0 means every session, but a running session gets its title back with the next sample.
+- **It also deletes the script file names** of slowdowns that ended that long ago. The program, the owner and the figures stay. With 0, a slowdown that is still running can get its names back with the next sample.
 - **The `title_days` setting** does the same once a day. It is 0 by default, which keeps titles.
 - **The figures stay.** The session then appears as "Forgotten session". Its ID stays too.
 - **The file is rewritten afterwards,** because SQLite keeps deleted text in unused parts of its file. If the database is in use, the next daily clean-up tries again.
@@ -78,6 +82,7 @@ Today the screen can stop leftovers and idle sessions, one at a time. Codex, bro
 ## When something goes wrong
 
 - A session file that cannot be read is skipped and noted as an event.
+- The recorder works at normal priority. Below normal, Windows gives it no time at all while other programs use the whole processor.
 - Samples that are missing although the PC was awake are noted as an event.
 - Missing GPU counters leave the GPU figures empty. An empty figure means "not known" and is never shown as zero.
-- If the process table cannot be read completely, no sample is stored. The error goes to `collector.log` beside the database.
+- If the process table cannot be read completely, or the reading takes too long, no sample is stored. The PC's totals from just before are kept instead, and the page says so. An error goes to `collector.log` beside the database.

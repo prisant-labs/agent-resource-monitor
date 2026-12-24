@@ -142,6 +142,61 @@ def package_from_cmdline(cmd):
     return run[0][:MAX_HINT] if "mcp" in run[0] and re.fullmatch(r"[\w.-]+", run[0]) else ""
 
 
+# Programs that run a script: options without a value, options whose value is the next word, and
+# options that hold their value. After any other option the script cannot be told from an argument.
+_NODE = ({"--inspect", "--no-warnings", "--enable-source-maps", "--expose-gc", "--trace-warnings", "--no-deprecation", "--watch"},
+         {"-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions"},
+         r"--(?:max-old-space-size|max-semi-space-size|stack-size|stack-trace-limit|inspect|inspect-brk|env-file|import|"
+         r"require|loader|experimental-loader|conditions|unhandled-rejections)=.*")
+_PYTHON = ({"-u", "-b", "-bb", "-B", "-d", "-E", "-i", "-I", "-O", "-OO", "-P", "-q", "-s", "-S", "-v", "-3"}, {"-W", "-X"}, "")
+_POWERSHELL = ({"-noprofile", "-nop", "-noninteractive", "-nologo", "-sta"}, {"-executionpolicy", "-ep", "-ex"}, "")
+_BASH = ({"-l", "--login", "-e", "-u", "-x"}, set(), "")
+_RUNS_SCRIPTS = {"node": _NODE, "bun": _NODE, "deno": ({"-A", "--allow-all", "--watch"}, set(), r"--allow-[a-z]+=.*"),
+                 "python": _PYTHON, "pythonw": _PYTHON, "py": _PYTHON, "powershell": _POWERSHELL, "pwsh": _POWERSHELL,
+                 "bash": _BASH, "sh": _BASH}
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
+_KEY_PREFIX = re.compile(r"(?:^|[^a-z])(?:[spr]k|gh[opsu]|github_pat|xox[a-z])[-_]", re.I)
+MAX_SCRIPT = 64
+
+
+def _script_word(words):
+    """The word that names the script, or an empty string when that is not certain."""
+    program = _program(words[0]) if words else ""
+    if program not in _RUNS_SCRIPTS:
+        return ""
+    bare, valued, holds_value = _RUNS_SCRIPTS[program]
+    powershell = bare is _POWERSHELL[0]
+    rest = iter(words[1:])
+    for word in rest:
+        option = word.lower() if powershell else word
+        if powershell and option in ("-file", "-f"):
+            return next(rest, "")
+        if option in valued:
+            next(rest, None)
+        elif not word.startswith("-"):
+            if word == "run" and program in ("bun", "deno"):
+                continue
+            return "" if powershell else word  # without -File, PowerShell takes it as a command
+        elif option not in bare and not (holds_value and re.fullmatch(holds_value, word, re.S)):
+            return ""
+    return ""
+
+
+def script_from_cmdline(cmd):
+    """The file name of the script that a command runs, or an empty string.
+
+    Only the first word after the program and its options can be the script. When that word is not
+    certain the answer is empty, because it could be an argument, and those must never be stored.
+    """
+    script = _script_word([w.strip("\"'") for w in _ARGUMENT.findall(cmd)])
+    name = re.split(r"[/\\]", script)[-1]
+    if "://" in script or len(name) > MAX_SCRIPT or not _SCRIPT.fullmatch(name) or not re.fullmatch(r"[\w .()+-]+", name):
+        return ""
+    if re.search(r"\s-|\.\w+\s", name):  # several words in one pair of quotes
+        return ""
+    return "" if any(shape.search(name) for shape in (_KEY_SHAPED, _KEY_PREFIX, _UUID)) else name
+
+
 # ---------- the tree ----------
 
 def linked(procs, pid):

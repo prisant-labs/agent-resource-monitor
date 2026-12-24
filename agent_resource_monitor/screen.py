@@ -25,6 +25,8 @@ CLOSING_S = 90            # how long closing may wait for a stop that is under w
 KEPT = 5                  # how many drawn pages can still be acted on
 MAX_BODY = 4096
 PROGRAMS = 8
+BUSIEST = 3
+SLOW_DAYS = 7
 RECENT = 12
 FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
          "/api.js": ("api.js", "text/javascript"), "/page.js": ("page.js", "text/javascript")}
@@ -92,12 +94,18 @@ class Monitor:
                     helpers[h["name"]].append(h)
         programs = sorted((r for r in rows if r["kind"] in ("program", "browser", "claude-desktop")),
                           key=lambda r: -r["commit"])[:PROGRAMS]
+        busiest = sorted((r for r in rows if r["cpu"]), key=lambda r: -r["cpu"])[:BUSIEST]
         last = store.last_sample(con)
         page = {
             "id": page_id, "at_ms": now, "memory": m, "groups": groups,
             "no_process": max(0.0, m["commit_used"] - sum(groups.values())),
             "warn_pct": settings["warn_commit_pct"], "idle_hours": settings["idle_hours"],
-            "recorder": {"last_ms": last, "interval_min": settings["interval_min"]},
+            "recorder": {"last_ms": last, "interval_min": settings["interval_min"],
+                         "totals_ms": store.last_totals(con)},
+            "cpu": use.machine_cpu,
+            "busiest": [{"kind": r["kind"], "name": r["label"], "cpu": r["cpu"],
+                         "program": _busiest_program(r["pids"], procs, use)} for r in busiest],
+            "slowdowns": store.slowdowns(con, now - SLOW_DAYS * store.DAY_MS, now),
             "sessions": targets["session"], "leftovers": targets["leftover"],
             "codex": [_together(name, hs) for name, hs in helpers.items()],
             "programs": [{"name": r["label"], "commit": r["commit"], "ram": r["ram"], "cpu": r["cpu"],
@@ -167,6 +175,14 @@ class Monitor:
             if (kind, key) in self.drawn.get(page_id, {}):
                 stop.log(con, (kind, key), "cancelled")
         return {}
+
+
+def _busiest_program(pids, procs, use):
+    """The name of the program that uses the most processor time among some processes."""
+    names = collections.defaultdict(list)
+    for p in pids:
+        names[procs[p]["name"]].append(p)
+    return max(names, key=lambda name: use.cpu(names[name]))
 
 
 def _together(name, rows):

@@ -97,6 +97,18 @@ class Reading:
     gpu: Gpu
 
 
+@dataclass
+class Totals:
+    """What can be read in microseconds, however busy the PC is."""
+    at_ms: int
+    wall_ft: int
+    awake: int
+    boot_ms: int      # moves with the wall clock, so compare it loosely
+    idle: int
+    total: int
+    memory: dict
+
+
 # ---------- clocks and totals ----------
 
 def _kernel32():
@@ -148,6 +160,28 @@ def memory_totals():
         "ram_total": mb(info.PhysicalTotal), "ram_used": mb(info.PhysicalTotal - info.PhysicalAvailable),
         "commit_limit": mb(info.CommitLimit), "commit_used": mb(info.CommitTotal),
     }
+
+
+def totals():
+    kernel = _kernel32()
+    kernel.GetTickCount64.restype = ctypes.c_ulonglong
+    now, idle_total = wall_ft(), cpu_totals()
+    return Totals(ft_to_ms(now), now, awake_clock(), ft_to_ms(now) - kernel.GetTickCount64(), *idle_total, memory_totals())
+
+
+def leave_low_priority():
+    """Work at normal priority, and so does what this process starts.
+
+    Below normal, a program gets no processor time at all while others use every thread. This
+    cannot help a process that gets none before its first line, so the task starts at normal too.
+    """
+    kernel = _kernel32()
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel.GetPriorityClass.argtypes = [ctypes.c_void_p]
+    kernel.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    normal, idle, below_normal = 0x20, 0x40, 0x4000
+    if kernel.GetPriorityClass(kernel.GetCurrentProcess()) in (idle, below_normal):
+        kernel.SetPriorityClass(kernel.GetCurrentProcess(), normal)
 
 
 # ---------- processes ----------
