@@ -37,6 +37,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Known issues
 
+Both are fixed in 0.3.1.
+
 - Lowering the time between samples can log one false "samples are missing" event, because the recorder compares the last gap with the new value.
 - Once samples are rolled up into hours, the commit limit shown for an hour is its highest, not its lowest. The two differ only when Windows changed the limit within that hour.
 
