@@ -74,7 +74,7 @@ class Monitor:
     def _draw(self, con, reading, owned):
         changes = self.changes
         settings, procs = store.settings(con), reading.procs
-        use = usage.measure(reading, store.previous(con), settings["interval_min"])
+        use = usage.measure(reading, store.previous(con), collector.watched_min(con, settings))
         uss = {p: machine.uss_mb(procs[p]) for o in owned if o["kind"] in collector.USS_KINDS for p in o["pids"]}
         rows = collector.owner_rows(owned, reading, use, uss)
         now, m = machine.ft_to_ms(reading.wall_ft), reading.memory

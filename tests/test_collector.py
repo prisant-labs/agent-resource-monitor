@@ -183,6 +183,15 @@ class RollUp(unittest.TestCase):
             self.assertAlmostEqual(owner, 20)  # 40 for half of the hour
             self.assertEqual(peak, 40)
 
+    def test_an_hour_keeps_its_lowest_commit_limit(self):
+        with database() as con:
+            for minute, limit in ((0, 900), (10, 600), (20, 800), (30, 700)):
+                self.add(con, minute * 60_000, 1000, 1, 1)
+                con.execute("UPDATE sample SET commit_limit_mb = ? WHERE ts_ms = ?", (limit, minute * 60_000))
+                if minute != 10:  # three parts of one hour, the lowest in the first or second
+                    store.roll_up(con, 400 * store.DAY_MS, 90)
+            self.assertEqual(one(con, "SELECT commit_limit_mb, ram_total_mb FROM sample_hour"), (600, 100))
+
     def test_only_whole_old_hours_move_and_the_activity_log_stays(self):
         with database() as con:
             store.change_setting(con, "interval_min", 10)

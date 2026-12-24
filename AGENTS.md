@@ -51,6 +51,7 @@ To make a version: set the number, move the `Unreleased` notes in `CHANGELOG.md`
 ## Things that are easy to get wrong
 
 - An unknown CPU or GPU figure is `NULL`, never 0.
+- Judge the time since the last sample by `collector.watched_min`, not by the present setting, which may have changed since.
 - Samples are not evenly spaced. An average over samples must weight each one by `sample.weight_ms`.
 - An owner's hourly average divides by the hour's weight in `sample_hour`, not by the owner's own sample count. A processor average divides by the weight of the samples whose processor figure is known, `cpu_weight_ms` in an hour.
 - Owners' GPU figures do not add up to the machine's, because each shows its busiest engine.

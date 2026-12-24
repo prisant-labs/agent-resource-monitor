@@ -210,6 +210,29 @@ class Pressure(unittest.TestCase):
             ts = take(con, reading(table(), at_s=1500, commit_used=9000, idle=SECOND, total=2 * SECOND))
             self.assertEqual(one(con, "SELECT weight_ms, cpu_pct FROM sample WHERE ts_ms = ?", ts), (1_500_000, 50))
 
+    def interval(self, *steps):
+        """Samples and changed intervals, as (minute, new interval or None). Returns (weight, cpu, missed) of the last sample."""
+        with database() as con:
+            for at, minutes in steps:
+                if minutes:
+                    store.change_setting(con, "interval_min", minutes)
+                ts = take(con, reading(table(), at_s=60 * at, idle=60 * at * SECOND, total=120 * at * SECOND), if_due=True)
+            return (*one(con, "SELECT weight_ms / 60000, cpu_pct FROM sample WHERE ts_ms = ?", ts),
+                    one(con, "SELECT COUNT(*) FROM event WHERE kind = 'samples-missed'")[0])
+
+    def test_a_shorter_interval_does_not_shrink_the_time_before_it(self):
+        self.assertEqual(self.interval((0, 5), (4, 1)), (4, 50, 0))
+        self.assertEqual(self.interval((0, 60), (40, 1)), (40, 50, 0), "also when that time is long for the new interval")
+
+    def test_a_shorter_interval_counts_from_the_next_sample_on(self):
+        self.assertEqual(self.interval((0, 5), (4, 1), (8, None)), (1, 50, 1), "4 minutes are a gap now")
+
+    def test_an_interval_that_was_raised_and_lowered_between_two_samples(self):
+        self.assertEqual(self.interval((0, 5), (3, 60), (40, 5)), (40, 50, 0))
+
+    def test_a_real_gap_is_noted_although_the_interval_changed(self):
+        self.assertEqual(self.interval((0, 5), (19, 1)), (5, 50, 1))
+
 
 class Small(unittest.TestCase):
 

@@ -28,6 +28,14 @@ def interval_min(settings, memory, slow=False):
     return settings["interval_min"]
 
 
+def watched_min(con, settings):
+    """The longest interval that applied since the last sample.
+
+    The time since then has to be judged by it. By a new, shorter one it would look like a gap.
+    """
+    return max(settings["interval_min"], store.note(con, "watched_min", 0))
+
+
 def is_due(last, wall_ft, awake, minutes):
     """Whether a sample is due. Any clock that moved back means the answer is yes."""
     if last is None:
@@ -294,6 +302,10 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
     totals = read_totals()
     slow, cpu = _watch(con, totals, settings)
     memory = totals.memory
+    # Not the shorter pressure interval: the time up to this sample was watched at the normal one.
+    minutes = watched_min(con, settings)
+    if minutes != store.note(con, "watched_min"):
+        store.set_note(con, "watched_min", minutes)  # it may be lowered before the next sample is due
     if if_due:
         # A new warning does not wait for the interval: it needs a sample to name the largest owners.
         now, limit = warning.share(memory), settings["warn_commit_pct"]
@@ -311,8 +323,6 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
         _warn_without_a_sample(con, totals, settings, notify)
         raise
     _watch_after_reading(con, read_totals(), settings)
-    # Not the shorter pressure interval: the time up to this sample was watched at the normal one.
-    minutes = settings["interval_min"]
     found, unreadable, fields = read_sessions()
     found = found + remembered_sessions(con, reading.procs, found)
     owned, _ = owners.assign(reading.procs, found, reading.wall_ft,
@@ -340,6 +350,7 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
         if prev and reading.wall_ft < prev.wall_ft:
             store.add_event(con, ts, "clock-moved-back", "%d s" % ((prev.wall_ft - reading.wall_ft) // 10_000_000))
         store.save_state(con, run, reading)
+        store.set_note(con, "watched_min", settings["interval_min"])
 
     _warn(con, ts, reading.memory, [(r["kind"], r["label"], r["commit"]) for r in rows], settings, notify)
     _clean_up_daily(con, ts, prev, settings)
