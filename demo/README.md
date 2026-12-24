@@ -39,7 +39,11 @@ The last two need `python -m pip install playwright` and `python -m playwright i
 
 The tests cannot tell whether a new feature is shown well, or notice a new condition inside existing code. Look at the demo before you merge.
 
-One thing the demo leaves out: when something ends, what it started can become a leftover or a row of its own on a real PC. In the demo it stays in the row where it was.
+After a stop, the demo differs from the tool in three small ways:
+
+- What a stopped program had started can become a leftover or a row of its own on a real PC. In the demo it stays in the row where it was.
+- A leftover keeps its kind, and so its caution, even when the program that gave it this kind has ended.
+- The demo adds up processor figures that are rounded already. Right at 1 percent it can name a share where the tool names none.
 
 ## How the data is made
 
