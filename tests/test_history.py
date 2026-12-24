@@ -74,7 +74,7 @@ class Steps(unittest.TestCase):
             quarter, = self.period(con, 90)["steps"]
         for other in (after, last):
             for a, b in zip(before["steps"], other["steps"], strict=True):
-                for key in a.keys() - {"limit", "commit", "cpu"}:
+                for key in a.keys() - {"commit", "cpu"}:
                     self.assertAlmostEqual(a[key], b[key], msg=key)
                 self.assertAlmostEqual(a["commit"]["claude"], b["commit"]["claude"])
                 self.assertAlmostEqual(a["cpu"]["claude"], b["cpu"]["claude"])

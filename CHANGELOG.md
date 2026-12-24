@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
+**Upgrading from 0.2.0 or 0.3.0:** close the screen, get the new code and start the screen again. The database does not change, and the scheduled task stays as it is.
+
+### Fixed
+
+- Lowering the time between samples no longer logs a false "samples are missing" event. The next sample also stands for all the time since the one before, and keeps its processor figures.
+- An hour that is rolled up keeps its lowest commit limit, as the charts show for newer hours, and no longer its highest. It also keeps the peaks of readings that failed. Hours that were rolled up before keep the old values.
+
 ## [0.3.0] - 2026-12-24
 
 **Upgrading from 0.2.0:** close the screen, get the new code and start the screen again. The database does not change, and the scheduled task stays as it is.
@@ -27,6 +36,8 @@ All notable changes to this project are documented in this file. The format foll
 - A change to the never-stop list is logged as the word that was added or removed when it is made on the page.
 
 ### Known issues
+
+Both are fixed in 0.3.1.
 
 - Lowering the time between samples can log one false "samples are missing" event, because the recorder compares the last gap with the new value.
 - Once samples are rolled up into hours, the commit limit shown for an hour is its highest, not its lowest. The two differ only when Windows changed the limit within that hour.

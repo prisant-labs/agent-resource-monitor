@@ -183,6 +183,28 @@ class RollUp(unittest.TestCase):
             self.assertAlmostEqual(owner, 20)  # 40 for half of the hour
             self.assertEqual(peak, 40)
 
+    def test_an_hour_keeps_its_lowest_commit_limit(self):
+        with database() as con:
+            for minute, limit in ((0, 900), (10, 600), (20, 800), (30, 700)):
+                self.add(con, minute * 60_000, 1000, 1, 1)
+                con.execute("UPDATE sample SET commit_limit_mb = ? WHERE ts_ms = ?", (limit, minute * 60_000))
+                if minute != 10:  # three parts of one hour, the lowest in the first or second
+                    store.roll_up(con, 400 * store.DAY_MS, 90)
+            self.assertEqual(one(con, "SELECT commit_limit_mb, ram_total_mb FROM sample_hour"), (600, 100))
+
+    def test_an_hour_keeps_the_peaks_of_readings_that_failed(self):
+        with database() as con:
+            self.add(con, 0, 1000, 1, None)
+            self.add(con, store.HOUR_MS, 1000, 1, 90)
+            for ts, cpu, limit in ((60_000, 70, 150), (120_000, None, 160), (store.HOUR_MS + 1, 80, 300), (5 * store.HOUR_MS, 99, 1)):
+                con.execute("INSERT INTO totals VALUES (?,?,100,70,?,140)", (ts, cpu, limit))
+            weights = "SELECT SUM(weight_ms), SUM(cpu_weight_ms), SUM(commit_used_sum) FROM sample_hour"
+            store.roll_up(con, 400 * store.DAY_MS, 90)
+            self.assertEqual(con.execute("SELECT commit_limit_mb, commit_used_max, ram_used_max, cpu_max FROM sample_hour ORDER BY hour_ms").fetchall(),
+                             [(150, 140, 70, 70), (200, 140, 70, 90)])
+            self.assertEqual(one(con, weights), (2000, 1000, 2000), "no average changes")
+            self.assertEqual(one(con, "SELECT COUNT(*) FROM totals"), (0,))
+
     def test_only_whole_old_hours_move_and_the_activity_log_stays(self):
         with database() as con:
             store.change_setting(con, "interval_min", 10)

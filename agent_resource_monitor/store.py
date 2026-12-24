@@ -456,7 +456,7 @@ INSERT INTO sample_hour
 SELECT ts_ms / 3600000 * 3600000 AS hour, COUNT(*), SUM(weight_ms),
   TOTAL(weight_ms * (cpu_pct IS NOT NULL)), TOTAL(weight_ms * (gpu_pct IS NOT NULL)),
   TOTAL(weight_ms * (gpu_mb IS NOT NULL)),
-  MAX(ram_total_mb), MAX(commit_limit_mb),
+  MAX(ram_total_mb), MIN(commit_limit_mb),
   TOTAL(ram_used_mb * weight_ms), TOTAL(commit_used_mb * weight_ms), TOTAL(no_process_mb * weight_ms),
   TOTAL(cpu_pct * weight_ms), TOTAL(cpu_unowned_pct * weight_ms), TOTAL(gpu_pct * weight_ms),
   TOTAL(gpu_mb * weight_ms),
@@ -473,13 +473,26 @@ FROM owner_sample o JOIN sample s USING (ts_ms) WHERE o.ts_ms >= ? AND o.ts_ms <
 """
 
 
+# Moments with totals only add no weight and no owners, but an hour keeps their peaks and limit.
+_ROLL_TOTALS = """
+UPDATE sample_hour SET commit_limit_mb = MIN(commit_limit_mb, t.limit_mb),
+  commit_used_max = MAX(commit_used_max, t.used), ram_used_max = MAX(ram_used_max, t.ram),
+  cpu_max = MAX(COALESCE(cpu_max, t.cpu), COALESCE(t.cpu, cpu_max))
+FROM (SELECT ts_ms / 3600000 * 3600000 AS hour, MIN(commit_limit_mb) AS limit_mb, MAX(commit_used_mb) AS used,
+        MAX(ram_used_mb) AS ram, MAX(cpu_pct) AS cpu FROM totals WHERE ts_ms < ? GROUP BY hour) t
+WHERE hour_ms = t.hour
+"""
+
+
 def _merge(con, table, keys):
-    """The ON CONFLICT clause that adds counts and sums and keeps the larger maximum."""
+    """The ON CONFLICT clause that adds counts and sums, and keeps the larger maximum and the lower commit limit."""
     parts = []
     for (name,) in con.execute("SELECT name FROM pragma_table_info(?)", (table,)):
         if name in keys:
             continue
-        if name.endswith("_max") or name in ("ram_total_mb", "commit_limit_mb"):
+        if name == "commit_limit_mb":
+            parts.append("{0} = MIN({0}, excluded.{0})".format(name))
+        elif name.endswith("_max") or name == "ram_total_mb":
             parts.append("{0} = MAX(COALESCE({0}, excluded.{0}), COALESCE(excluded.{0}, {0}))".format(name))
         else:
             parts.append("{0} = {0} + excluded.{0}".format(name))
@@ -499,7 +512,9 @@ def roll_up(con, now, retention_days):
         first = con.execute("SELECT MIN(ts_ms) FROM sample WHERE ts_ms < ?", (cutoff,)).fetchone()[0]
         if first is None:
             # Not part of the hourly averages: the next full sample already covers this time.
-            con.execute("DELETE FROM totals WHERE ts_ms < ?", (cutoff,))
+            with transaction(con):
+                con.execute(_ROLL_TOTALS, (cutoff,))
+                con.execute("DELETE FROM totals WHERE ts_ms < ?", (cutoff,))
             return moved
         span = (first, min(first // DAY_MS * DAY_MS + DAY_MS, cutoff))
         with transaction(con):

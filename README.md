@@ -55,7 +55,7 @@ If something fails, the command prints the reason, and `collector.log` in the fo
 
 The history is stored in `~/.agent-resource-monitor/`. It holds session titles and folder names, so treat it as private. [The safety model](docs/safety-model.md) lists everything the tool reads and stores.
 
-### Upgrading from 0.2.0
+### Upgrading from 0.2.0 or 0.3.0
 
 Close the screen, get the new code with `git pull`, and start the screen again. The database does not change, and the scheduled task can stay as it is.
 
