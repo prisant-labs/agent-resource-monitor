@@ -80,7 +80,7 @@ class Now:
         row, found = row_of(target), set()
         for p in target["pids"]:
             r = self.procs[p]
-            session = _other_claude(r) and p != row["pids"][0]
+            session = _other_claude(r) and not (row["kind"] == "session" and p == row["pids"][0])  # not the session itself
             app = owners.is_own_app(r) and not (r["name"] == "claude.exe" and re.search(r"\s--type=", r["cmd"]))  # a part of it
             if row["kind"] in BY_NAME:  # its own processes are of that kind themselves
                 session, app = session and r["name"] != "claude.exe", False

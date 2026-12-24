@@ -449,6 +449,13 @@ class ByName(Case):
             self.refused(*self.attempt(con, [self.OLD], [], target="tool"), "unsaved work")
             self.assertEqual(one(con, "SELECT DISTINCT target_kind, target_key FROM activity"), ("program", "tool.exe"))
 
+    def test_a_new_process_that_windows_lists_first_changes_nothing(self):
+        cli = proc(607, 100, "node.exe", 5, exe=PAGE, cmd="node.exe C:\\n\\node_modules\\@anthropic-ai\\claude-code\\cli.js -p x")
+        first = proc(608, 100, "node.exe", 0.1, exe=PAGE)
+        with database() as con:
+            result, fake = self.attempt(con, [first, cli], [], [cli], part=607, accept=["unsaved", "unknown"])
+            self.assertEqual((result["outcome"], fake.ended), ("stopped", [607]))
+
     def test_what_a_launcher_started_goes_on(self):
         opened, console = proc(605, 601, "editor.exe", 1, exe=PAGE), proc(606, 601, "conhost.exe", 1)
         with database() as con:
