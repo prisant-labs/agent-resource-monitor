@@ -3,8 +3,11 @@
 import contextlib
 import http.client
 import json
+import os
 import socket
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -295,8 +298,9 @@ class Closing(Case):
     def test_it_closes_after_a_while_without_requests_but_not_before(self):
         with mock.patch.object(self.server, "shutdown") as shutdown:
             done = self.server.close_when_quiet(every_s=0.01)
-            self.server.asked = 0
+            before = self.server.asked = machine.awake_clock() - (screen.QUIET_MIN - 1) * 60 * SECOND
             self.ask("GET", "/api/alive")
+            self.assertGreater(self.server.asked, before)
             threading.Event().wait(0.1)
             shutdown.assert_not_called()
             self.server.asked = machine.awake_clock() - (screen.QUIET_MIN + 1) * 60 * SECOND
@@ -310,11 +314,51 @@ class Closing(Case):
                 mock.patch.object(screen.webbrowser, "open") as browser:
             screen.serve(said.append, print, browser=False, monitor=self.monitor)
             browser.assert_not_called()
-            screen.serve(said.append, print, monitor=self.monitor)
+            screen.serve(said.append, print, monitor=screen.Monitor(only=set()))
             with mock.patch.object(screen, "Monitor") as made:
                 screen.serve(said.append, print, browser=False)
         made.assert_called_once_with(log=print)
         self.assertRegex(browser.call_args.args[0], r"^http://127\.0\.0\.1:\d+/#.{40,}$")
+
+
+    def test_it_closes_when_its_starter_closes_the_input(self):
+        with tempfile.TemporaryDirectory() as home:
+            p = subprocess.Popen([sys.executable, "-u", "-m", "agent_resource_monitor", "screen", "--no-browser", "--until-input-closes"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                 env={**os.environ, "AGENT_RESOURCE_MONITOR_HOME": home}, creationflags=machine.NO_WINDOW)
+            try:
+                self.assertRegex(p.stdout.readline(), r"^The screen is at http://127\.0\.0\.1:\d+/#\S{40,}$")  # the tray reads this
+                self.assertIsNone(p.poll())
+                _, errors = p.communicate(timeout=20)  # closes the input
+                self.assertEqual((p.returncode, errors), (0, ""))
+            finally:
+                p.kill()
+                p.wait()
+
+    def test_closing_waits_for_a_stop_that_is_under_way(self):
+        begun, finish, answers = threading.Event(), threading.Event(), []
+
+        def slow(*target):
+            begun.set()
+            finish.wait(10)
+            return {"outcome": "stopped"}
+        self.monitor.stop = slow
+        asking = threading.Thread(target=lambda: answers.append(
+            self.ask("POST", "/api/stop", {"page": "p", "kind": "session", "key": "s1"})[:2]))
+        asking.start()
+        self.assertTrue(begun.wait(10))
+        with mock.patch.object(screen, "Server") as made, mock.patch.object(self.server, "serve_forever"):
+            made.return_value.__enter__.return_value = self.server
+            closing = threading.Thread(target=screen.serve, args=(str, print, False))
+            closing.start()
+            closing.join(0.2)
+            self.assertTrue(closing.is_alive())
+            finish.set()
+            closing.join(10)
+        self.assertFalse(closing.is_alive())
+        asking.join(10)
+        self.assertEqual(answers, [(200, {"outcome": "stopped"})])
+        self.assertTrue(self.server.answering.locked(), "no other stop can begin")
 
 
 class MissingSamples(unittest.TestCase):

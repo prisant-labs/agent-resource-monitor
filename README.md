@@ -7,7 +7,7 @@
 ![Network](https://img.shields.io/badge/network-local%20only-brightgreen?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen shows what uses memory now, and can stop idle sessions and leftovers. There are no history charts yet. Nothing has been released.
+> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen shows what uses memory now, and can stop idle sessions and leftovers. There are no history charts yet. Versions are tagged, but there is no installer.
 
 ## The problem
 
@@ -53,6 +53,18 @@ The history is stored in `~/.agent-resource-monitor/`. It holds session titles a
 To protect something for good, put a word from its title, folder or program name on the never-stop list: `python -m agent_resource_monitor settings never_stop "my-project"`. This replaces the whole list.
 
 The page is served on this PC only, and closes by itself 10 minutes after its tab is closed.
+
+### From the tray
+
+A small program puts the screen in the Windows tray. Build it once, which takes a second and installs nothing:
+
+```powershell
+.\scripts\build-tray.ps1
+```
+
+Then start `dist\AgentResourceMonitor.exe`. It opens the screen and adds an icon with four bars, grey while the screen is stopped. A click opens the screen. A right click offers **Open viewer**, **Start viewer** or **Stop viewer**, and **Exit**. The program holds the path to your Python and to this folder, so build it again if either moves.
+
+Recording does not depend on it. The scheduled task keeps running either way.
 
 ## Design principles
 

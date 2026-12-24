@@ -140,7 +140,8 @@ def cmd_forget_titles(con, args):
 
 def cmd_screen(con, args):
     con.close()  # the server opens the database for each request
-    screen.serve(say, lambda text: _logger().error("%s", text), browser=not args.no_browser)
+    screen.serve(say, lambda text: _logger().error("%s", text), browser=not args.no_browser,
+                 until_input_closes=args.until_input_closes)
 
 
 def cmd_test_warning(con, args):
@@ -158,6 +159,7 @@ def main(argv=None):
     s.add_argument("--top", type=int, default=15, help="how many owners to list")
     w = sub.add_parser("screen", help="open the screen, where sessions and leftovers can be stopped")
     w.add_argument("--no-browser", action="store_true", help="only print the address")
+    w.add_argument("--until-input-closes", action="store_true", help="also close when the program that started it does")
     t = sub.add_parser("settings", help="show the settings, or change one")
     t.add_argument("key", nargs="?", choices=sorted(store.DEFAULTS))
     t.add_argument("value", nargs="?", help='the new value, such as 10, or "my project" for never_stop')
