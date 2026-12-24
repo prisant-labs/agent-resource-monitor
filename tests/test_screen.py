@@ -391,6 +391,16 @@ class Settings(Case):
         with self.server.answering:
             self.assertEqual(self.ask("POST", "/api/setting", {"key": "idle_hours", "value": 3})[0], 200)
 
+    def test_a_change_in_the_middle_of_a_page_does_no_harm(self):
+        self.monitor.page()
+        real, monitor = screen.machine.awake_clock, self.monitor
+
+        def clock():
+            monitor._changed()
+            return real()
+        with mock.patch.object(screen.machine, "awake_clock", clock):
+            self.assertIn("rows", monitor.page())
+
     def test_a_reading_that_began_before_a_change_is_not_shown_again(self):
         real, monitor = self.monitor.read_sessions, self.monitor
 

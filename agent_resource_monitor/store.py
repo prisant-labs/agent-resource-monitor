@@ -217,7 +217,7 @@ SETTING_TEXT = {
     "title_days": ("Forget session titles after", "days", "Deletes titles, folders and script names. 0 keeps them."),
     "never_stop": ("Never stop", "", "Sessions and leftovers with one of these words in their title, folder or program names cannot be stopped."),
 }
-# A lower value deletes what cannot be brought back, so these are changed with the command only.
+# These can delete what cannot be brought back, so they are changed with the command only.
 COMMAND_ONLY = ("retention_days", "title_days")
 MAX_WORD = 100
 

@@ -89,11 +89,11 @@ const charts = (() => {
     return out;
   }
 
-  // The step at a time, or else the nearest one.
+  // The step at a time, or else the nearest one. The end of a step belongs to the next step.
   function nearest(steps, t) {
     let best = -1, far = Infinity;
     steps.forEach((s, i) => {
-      const away = t < s.from ? s.from - t : t > s.to ? t - s.to : 0;
+      const away = t < s.from ? s.from - t : t < s.to ? 0 : t - s.to + 1;
       if (away < far) [best, far] = [i, away];
     });
     return best;

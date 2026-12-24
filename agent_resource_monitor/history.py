@@ -98,15 +98,29 @@ def steps(con, start, end, size):
 
 
 def _joined(found, start, end):
-    """The steps in order, cut to the period, without overlaps and without gaps too short to matter."""
+    """The steps in order, cut to the period, without overlaps and without gaps too short to matter.
+
+    A moment with totals only can lie inside the time that the next sample stands for. The sample
+    is then drawn around it, in pieces.
+    """
     out = []
-    for _, step in sorted(found.items()):
-        step = {**step, "to": min(step["to"], end)}
+
+    def add(step, begin, finish):
         before = out[-1]["to"] if out else start
-        if step["from"] - before < MINUTE_MS:
-            step["from"] = before
-        if step["to"] > step["from"]:
-            out.append(step)
+        if begin - before < MINUTE_MS:
+            begin = before
+        if finish > begin:
+            out.append({**step, "from": begin, "to": finish})
+
+    for _, step in sorted(found.items()):
+        begin, inside = step["from"], []
+        while step["covered"] and out and not out[-1]["covered"] and out[-1]["to"] > begin:
+            inside.append(out.pop())
+        for moment in reversed(inside):
+            add(step, begin, moment["from"])
+            add(moment, moment["from"], moment["to"])
+            begin = moment["to"]
+        add(step, begin, min(step["to"], end))
     return out
 
 
@@ -144,7 +158,7 @@ class History:
 def largest(con, peaks, size):
     """The sessions that held the most memory at one moment, with when that was."""
     best = {}
-    for t, of in peaks.items():
+    for t, of in sorted(peaks.items()):  # of equal peaks the first one counts
         for owner_id, mb in of.items():
             if mb > best.get(owner_id, (0.0, 0))[0]:
                 best[owner_id] = (mb, t)
@@ -159,19 +173,22 @@ def largest(con, peaks, size):
 def lines(con, now):
     """The last 24 hours of every owner that is still there, as averages over half an hour.
 
+    A sample counts in every half hour that its time reaches into, by how much of it lies there.
+
     None means that nothing was recorded about it: the owner did not run, the PC was not watched,
     or a program was so small that it was counted under "Small programs".
     """
     start = (now // LINE_STEP_MS - LINE_STEPS + 1) * LINE_STEP_MS
     out = {}
-    for t, kind, key, commit, cpu in con.execute(
-            "SELECT s.ts_ms / ?1, w.kind, w.key, SUM(o.commit_mb * s.weight_ms) / SUM(s.weight_ms), "
-            "SUM(o.cpu_pct * s.weight_ms) / SUM(CASE WHEN o.cpu_pct IS NOT NULL THEN s.weight_ms END) "
-            "FROM sample s JOIN owner_sample o ON o.ts_ms = s.ts_ms JOIN owner w ON w.id = o.owner_id "
-            "WHERE s.ts_ms >= ?2 AND s.ts_ms <= ?3 AND w.last_seen_ms >= ?3 - ?4 GROUP BY 1, o.owner_id",
-            (LINE_STEP_MS, start, now, 2 * store.HOUR_MS)):
+    for at, kind, key, commit, cpu in con.execute(
+            "WITH RECURSIVE half(i, a, b) AS (SELECT 0, ?2, ?2 + ?1 UNION ALL SELECT i + 1, b, b + ?1 FROM half WHERE i + 1 < ?5), "
+            "part AS (SELECT i, s.ts_ms AS ts_ms, MIN(s.ts_ms, b) - MAX(s.ts_ms - s.weight_ms, a) AS ms FROM half "
+            "JOIN sample s ON s.ts_ms > a AND s.ts_ms < b + ?6 AND s.ts_ms - s.weight_ms < b AND s.ts_ms <= ?3) "
+            "SELECT p.i, w.kind, w.key, SUM(o.commit_mb * p.ms) / SUM(p.ms), SUM(o.cpu_pct * p.ms) / SUM(CASE WHEN o.cpu_pct IS NOT NULL THEN p.ms END) "
+            "FROM part p CROSS JOIN owner_sample o ON o.ts_ms = p.ts_ms JOIN owner w ON w.id = o.owner_id "
+            "WHERE w.last_seen_ms >= ?3 - ?4 GROUP BY 1, o.owner_id",
+            (LINE_STEP_MS, start, now, 2 * store.HOUR_MS, LINE_STEPS, store.HOUR_MS)):
         line = out.setdefault(kind + "|" + key, {"commit": [None] * LINE_STEPS, "cpu": [None] * LINE_STEPS})
-        at = t - start // LINE_STEP_MS
         line["commit"][at] = round(commit, 1)
         line["cpu"][at] = None if cpu is None else round(cpu, 2)
     return {"from": start, "step": LINE_STEP_MS, "lines": out}

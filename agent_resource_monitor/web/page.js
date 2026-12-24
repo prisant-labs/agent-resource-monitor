@@ -377,6 +377,7 @@ function activityDetail(a) {
 }
 
 function redraw() {
+  const pointed = $("list").querySelector("tr:hover [data-focus]"), was = pointed && pointed.getBoundingClientRect().top;
   drawSlow();
   drawTop();
   drawBlocks();
@@ -384,12 +385,17 @@ function redraw() {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   drawFolders();
   again(focused);
-  drawProtected();
+  if (!rush) drawProtected();  // otherwise the list changed since, and another reading follows
   drawBusiest();
   drawListNote();
-  const busyHere = ["list", "resort"].some((id) => $(id).matches(":hover") || $(id).contains(document.activeElement));
+  // The list itself has the focus after "Sort again", which must not hold the order at once.
+  const busyHere = ["list", "resort"].some((id) => $(id).matches(":hover") || $(id).contains(document.activeElement)) &&
+    !(document.activeElement === $("list") && !$("list").matches(":hover"));
   drawList(busyHere);
   $("resort").hidden = !busyHere;
+  // Something above may have grown or gone, so bring the row back under the pointer.
+  const now = pointed && [...$("list").querySelectorAll("[data-focus]")].find((n) => n.dataset.focus === pointed.dataset.focus);
+  if (now) scrollBy(0, now.getBoundingClientRect().top - was);
   drawSlowdowns();
   drawActivity();
   for (const id of ["busiestPart", "listPart", "activityPart"]) $(id).hidden = false;
@@ -433,6 +439,7 @@ async function load(fresh) {
   } catch (e) {
     if (e.closed) gone();
     else notice("This page could not be updated: " + e.message);
+    $("wordsNow").textContent = "What it protects right now is not known, because this PC could not be read.";
   }
   busy = false;
   looked = Date.now();

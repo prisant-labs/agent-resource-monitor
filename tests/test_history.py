@@ -114,6 +114,23 @@ class Steps(unittest.TestCase):
         self.assertEqual([(s["commit_used"], s["commit"], s["cpu_used"]) for s in day], [(110, {"claude": 100}, None), (880, None, 97), (110, {"claude": 100}, None)])
         self.assertEqual([(s["commit_used"], s["commit_peak"], s["cpu_peak"], s["limit"]) for s in week], [(110, 880, 97, 900)])
 
+    def test_a_sample_reaches_around_a_moment_with_totals_only(self):
+        for minutes in (5, 60):
+            with self.subTest(minutes=minutes), database() as con:
+                s, t0 = owner(con, "session", "s"), NOW - 3 * HOUR
+                sample(con, t0, a=(s, 100, None))
+                con.execute("INSERT INTO totals VALUES (?, 97, 2000, 1900, 900, 880)", (t0 + minutes * MIN,))
+                sample(con, t0 + (minutes + 1) * MIN, minutes * MIN, a=(s, 200, None))
+                got = [((a["from"] - t0) // MIN, (a["to"] - t0) // MIN, a["commit_used"]) for a in self.period(con, 1)["steps"]]
+                self.assertEqual(got, [(-5, 0, 110), (1, minutes - 1, 210), (minutes - 1, minutes, 880), (minutes, minutes + 1, 210)])
+
+    def test_the_first_of_equal_peaks_is_the_one_shown(self):
+        with database() as con:
+            s = owner(con, "session", "s")
+            for h in (30, 20, 10):
+                sample(con, NOW - h * HOUR, a=(s, 100, None))
+            self.assertEqual(self.period(con, 7)["largest"][0]["at"], (NOW - 30 * HOUR) // HOUR * HOUR)
+
     def test_the_lowest_limit_counts(self):
         with database() as con:
             s, at = owner(con, "session", "s"), 499_990 * HOUR
@@ -195,6 +212,24 @@ class Lines(unittest.TestCase):
         self.assertEqual((len(line["commit"]), at), (48, {42: 300, 46: 70}))
         self.assertEqual((line["cpu"][42], line["cpu"][46]), (2, None))
         self.assertEqual(got["from"] + 48 * got["step"], NOW + 30 * MIN)
+
+    def test_a_sample_counts_in_every_half_hour_that_it_reaches_into(self):
+        with database() as con:
+            s = owner(con, "session", "s")
+            sample(con, NOW - 70 * MIN, 45 * MIN, cpu=10, a=(s, 100, 10.0))  # 25 minutes in one half hour, 20 in the next
+            sample(con, NOW - 60 * MIN, 10 * MIN, cpu=40, a=(s, 400, 40.0))
+            line = history.History().lines(con, NOW)["lines"]["session|s"]
+        self.assertEqual({i: v for i, v in enumerate(line["commit"]) if v is not None}, {43: 100, 44: (100 * 20 + 400 * 10) / 30})
+        self.assertEqual((line["cpu"][43], line["cpu"][44]), (10, (10 * 20 + 40 * 10) / 30))
+
+    def test_long_intervals_leave_no_holes(self):
+        for minutes in (1, 31, 45, 60):
+            with self.subTest(minutes=minutes), database() as con:
+                s = owner(con, "session", "s")
+                for i in range(26 * 60 // minutes):
+                    sample(con, NOW - i * minutes * MIN, minutes * MIN, a=(s, 100, None))
+                commit = history.History().lines(con, NOW)["lines"]["session|s"]["commit"]
+                self.assertEqual(commit[:47], [100] * 47)
 
 
 if __name__ == "__main__":

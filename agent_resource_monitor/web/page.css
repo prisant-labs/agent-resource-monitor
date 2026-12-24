@@ -1,7 +1,7 @@
 :root {
   color-scheme: light dark;
   --page: #edf0f3; --surface: #ffffff; --surface-2: #f6f8fa;
-  --ink: #17212b; --ink-2: #56636f; --line: #d8dde3; --line-soft: #e7eaee;
+  --ink: #17212b; --ink-2: #56636f; --line: #d8dde3; --gap: #e6ebef; --line-soft: #e7eaee;
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --other: #b9c0c8; --free: #f6f8fa;
   --critical: #c62f30; --critical-ink: #b3261e; --good-ink: #006c10; --warn-ink: #7a5200; --focus: #1757ac;
   --banner: #fff4d6; --banner-ink: #5c4300; --mark: #ffe08a; --mark-ink: #17212b;
@@ -11,7 +11,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --page: #0f1419; --surface: #191e24; --surface-2: #20262d;
-    --ink: #e8ecf0; --ink-2: #a3adb8; --line: #2f3740; --line-soft: #262d35;
+    --ink: #e8ecf0; --ink-2: #a3adb8; --line: #2f3740; --gap: #272e36; --line-soft: #262d35;
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --other: #4a535d; --free: #20262d;
     --critical-ink: #ff8f88; --good-ink: #53c556; --warn-ink: #f0c060; --focus: #84b9f3;
     --banner: #3a2f10; --banner-ink: #f5d98a; --mark: #f0c060; --mark-ink: #17212b;
@@ -97,7 +97,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .layer { stroke: var(--surface); stroke-width: 1; }
 .f-claude { fill: var(--s1); } .f-codex { fill: var(--s2); } .f-chatgpt { fill: var(--s3); }
 .f-browsers { fill: var(--s4); } .f-leftovers { fill: var(--s5); } .f-other { fill: var(--other); } .f-paper { fill: var(--surface); }
-.gapped { fill: var(--surface-2); }
+.gapped { fill: var(--gap); }
 .limit { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .peak, .total { fill: none; stroke: var(--ink); stroke-width: 1; }
 .total { stroke-width: 2; }
@@ -113,8 +113,10 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .readout dd { margin: 0; text-align: right; font-weight: 600; }
 .readout i { display: inline-block; width: 12px; height: 3px; margin-right: 7px; vertical-align: 4px; }
 .k-claude { background: var(--s1); } .k-codex { background: var(--s2); } .k-chatgpt { background: var(--s3); }
-.k-browsers { background: var(--s4); } .k-leftovers { background: var(--s5); } .k-other, .k-none { background: var(--other); }
+.k-browsers { background: var(--s4); } .k-leftovers { background: var(--s5); } .k-other { background: var(--other); }
+.k-none { background: repeating-linear-gradient(90deg, var(--other) 0 3px, transparent 3px 5px); }
 .k-total, .k-peak { background: var(--ink); } .k-limit { background: repeating-linear-gradient(90deg, var(--ink-2) 0 4px, transparent 4px 6px); }
+.legend .k-gap { background: var(--gap); box-shadow: inset 0 0 0 1px var(--ink-2); }
 .legend .k-slow { background: var(--critical); height: 6px; vertical-align: 2px; }
 .figures { margin-top: 8px; }
 .figures .scroll { margin-top: 8px; }
@@ -138,7 +140,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .entry input[type="text"] { flex: 1; min-width: 0; }
 .caution { color: var(--warn-ink); }
 #settings { width: min(720px, calc(100vw - 32px)); }
-#settingsSaid { min-height: 22px; font-weight: 600; font-size: 14px; }
+#settingsSaid { position: sticky; top: 0; z-index: 1; padding: 6px 0; background: var(--surface); min-height: 22px; font-weight: 600; font-size: 14px; }
 #settingsSaid.good { color: var(--good-ink); } #settingsSaid.bad { color: var(--critical-ink); }
 .words { list-style: none; margin: 0 0 10px; padding: 0; }
 .words li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line-soft); }
@@ -229,6 +231,8 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
 .dlg-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 20px; }
 
 @media (max-width: 640px) {
+  .folders button { grid-template-columns: minmax(0, 1fr) 76px 84px; }
+  .folders .track { display: none; }
   .top, main { padding-left: 16px; padding-right: 16px; }
   .busiest { grid-template-columns: 1fr; }
   #slowdowns thead { display: none; }

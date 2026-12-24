@@ -1,8 +1,12 @@
-// The settings panel. It is filled when it opens and after a save, and never by a refresh, so that
-// nothing a person is typing gets lost. page.js starts it.
+// The settings panel. It is filled when it opens. After a save only the part that was saved is
+// drawn again, so that nothing a person typed elsewhere gets lost. page.js starts it.
 "use strict";
 
 const EAGER = ["pressure_commit_pct", "slow_cpu_pct", "slow_ram_pct"];
+const DELETES = {
+  retention_days: "A lower value deletes older samples for good, so this is changed on the command line: ",
+  title_days: "Any value but 0 deletes titles, folders and script names for good, so this is changed on the command line: ",
+};
 
 function settingsSay(text, bad) {
   $("settingsSaid").textContent = text;
@@ -10,10 +14,9 @@ function settingsSay(text, bad) {
 }
 
 // Run a change, show what came of it, and draw the list again, because a Stop button may have to go.
-async function settingsChange(work, done) {
+async function settingsChange(work, redrawn, done) {
   try {
-    const now = await work();
-    drawSettings(now);
+    redrawn(await work());
     settingsSay(done, false);
     load(true);
     return true;
@@ -30,7 +33,7 @@ function numberRow(s) {
   const name = el("label", { for: id }, s.name);
   if (s.command_only) {
     return el("div", { class: "setting" }, el("div", {}, el("div", { class: "title" }, s.name), about,
-      el("div", { class: "sub" }, "A lower value deletes history for good, so this is changed on the command line: ", el("code", {}, "python -m agent_resource_monitor settings " + s.key + " " + s.value))),
+      el("div", { class: "sub" }, DELETES[s.key], el("code", {}, "python -m agent_resource_monitor settings " + s.key + " " + s.value))),
     el("div", { class: "num" }, plain(s.value) + " " + s.unit));
   }
   const input = el("input", { type: "number", id, min: s.low, max: s.high, step: 1, value: s.value, "aria-describedby": id + "-text" });
@@ -47,20 +50,29 @@ function numberRow(s) {
     if (save.disabled) return;
     // An empty or broken field is sent as it is, so that one place decides what is allowed.
     const value = input.value === "" ? null : Number(input.value);
-    if (await settingsChange(() => api.setting(s.key, value), s.name + ": saved. The recorder uses it from its next run.")) $(id).focus();
+    const done = s.name + (s.key === "idle_hours" ? ": saved. This page uses it now." : ": saved. The recorder uses it from its next run.");
+    const redrawn = (now) => $(id).closest(".setting").replaceWith(numberRow(now.numbers.find((n) => n.key === s.key)));
+    if (await settingsChange(() => api.setting(s.key, value), redrawn, done)) $(id).focus();
     else input.focus();
   } }, el("div", {}, el("div", { class: "title" }, name), about, eager), el("div", { class: "entry" }, input, el("span", { class: "sub" }, s.unit), save));
 }
 
 function drawSettings(now) {
   $("numbers").replaceChildren(...now.numbers.map(numberRow));
+  drawWords(now);
+  drawProtected();
+}
+
+function drawWords(now) {
   $("wordsText").textContent = now.never_stop_text + " A word stays readable under Activity after it is removed.";
   $("words").replaceChildren(...(now.never_stop.length ? now.never_stop.map((word) => {
     const row = el("li", {});
     const ask = () => {
+      const asked = performance.now();
       const no = el("button", { class: "btn small", type: "button", onclick: usual }, "Keep it");
       const yes = el("button", { class: "btn small danger", type: "button", onclick: async () => {
-        if (await settingsChange(() => api.neverStop(false, word, true), "Removed. Sessions with this word can be stopped again.")) $("word").focus();
+        if (performance.now() - asked < 700) return;  // the second half of a double click on "Remove…"
+        if (await settingsChange(() => api.neverStop(false, word, true), wordsChanged, "Removed. Sessions with this word can be stopped again.")) $("word").focus();
       } }, "Remove the protection");
       row.replaceChildren(el("span", {}, "Remove “" + word + "”?"), yes, no);
       no.focus();
@@ -73,7 +85,11 @@ function drawSettings(now) {
     usual();
     return row;
   }) : [el("li", { class: "sub" }, "The list is empty.")]));
-  drawProtected();
+}
+
+function wordsChanged(now) {
+  drawWords(now);
+  $("wordsNow").textContent = "Counting what it protects…";  // the reading that follows knows
 }
 
 // How many rows the list protects now, which shows at once when a word fits nothing or everything.
@@ -99,7 +115,7 @@ function startSettings() {
   $("addWord").addEventListener("submit", async (e) => {
     e.preventDefault();
     const word = $("word").value;
-    if (await settingsChange(() => api.neverStop(true, word), "Added.")) $("word").value = "";
+    if (await settingsChange(() => api.neverStop(true, word), wordsChanged, "Added.")) $("word").value = "";
     $("word").focus();
   });
 }

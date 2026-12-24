@@ -64,8 +64,9 @@ class Monitor:
     def page(self, fresh=False):
         """Everything the page shows."""
         with self.lock, contextlib.closing(self.connect()) as con:
-            if self.last and not fresh and 0 <= machine.awake_clock() - self.last[0] < FRESH_S * 10_000_000:
-                page = self.last[1]
+            last = self.last  # read once, because a changed setting clears it without the lock
+            if last and not fresh and 0 <= machine.awake_clock() - last[0] < FRESH_S * 10_000_000:
+                page = last[1]
             else:
                 page = self._draw(con, *self._look(con))
             return {**page, "view": store.view(con)}

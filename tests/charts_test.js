@@ -65,6 +65,7 @@ const tests = {
   "the nearest step is found inside, between and outside"() {
     const all = [step(0, 10), step(10, 20), step(40, 50)];
     assert.deepEqual([-5, 3, 15, 24, 38, 99].map((t) => charts.nearest(all, t)), [0, 0, 1, 1, 2, 2]);
+    assert.deepEqual(all.map((s) => charts.nearest(all, s.from)), [0, 1, 2], "the start of a step finds that step again");
     assert.equal(charts.nearest([], 5), -1);
   },
   "points with holes become steps"() {

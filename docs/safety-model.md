@@ -62,7 +62,7 @@ Windows reuses process numbers, so a number alone never identifies a process. Th
 - **The tray program** starts the same command and opens the same address. It never ends a process, not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. The screen also closes if the tray program is gone.
 - **It stores no samples.** It writes only to your settings, the activity log and how you arranged the page.
 - **It shows the stored history,** with the titles and folders of sessions that have ended, for up to 90 days back. `forget-titles` removes those names here too.
-- **It cannot delete history.** A lower `retention_days` or `title_days` deletes something for good, so the page shows these two and leaves changing them to the command line.
+- **It cannot delete history.** A lower `retention_days`, or any `title_days` but 0, deletes something for good, so the page shows these two and leaves changing them to the command line.
 - **It shows every process** with its name, its number and the package it runs, such as `@playwright/mcp`. Command lines never reach the page.
 
 ## Rules for stopping

@@ -58,19 +58,25 @@ function stepFacts(c, s) {
 // ---------- drawing a chart ----------
 
 // Makes a chart readable by pointer and by keyboard. `show(i)` puts step i into the readout, or
-// nothing for -1. The chart is one stop for the Tab key.
-function readable(box, count, find, show) {
+// nothing for -1. The chart is one stop for the Tab key. A chart that is drawn again goes on where
+// it was read, which `places` remembers as a time.
+const places = {};
+function readable(box, steps, find, show) {
+  const key = box.dataset.focus, count = steps.length;
   let at = -1;
   const go = (i) => {
     at = i;
+    if (steps[i]) places[key] = steps[i].from;
     show(i);
   };
+  const start = () => (places[key] === undefined ? count - 1 : charts.nearest(steps, places[key]));
   box.addEventListener("pointermove", (e) => go(find(e.clientX - box.getBoundingClientRect().left)));
-  box.addEventListener("pointerleave", () => { if (document.activeElement !== box) go(-1); });
-  box.addEventListener("focus", () => { if (at < 0) go(count - 1); });
+  box.addEventListener("pointerleave", () => { if (!box.matches(":focus-visible")) go(-1); });
+  box.addEventListener("focus", () => { if (at < 0 && box.matches(":focus-visible")) go(start()); });
   box.addEventListener("blur", () => go(-1));
   box.addEventListener("keydown", (e) => {
-    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: count - 1 }[e.key];
+    const here = at < 0 ? start() : at;
+    const to = { ArrowLeft: here - 1, ArrowRight: here + 1, Home: 0, End: count - 1 }[e.key];
     if (to === undefined || !count) return;
     e.preventDefault();
     go(Math.max(0, Math.min(count - 1, to)));
@@ -82,7 +88,7 @@ function drawChart(kind) {
   const left = 62, right = width - 12, top = 26, bottom = height - 26;
   const steps = past.steps, hatch = "hatch-" + kind;
   if (width < 100) return;
-  const highest = Math.max(1, ...steps.map((s) => Math.max(c.peak(s) || 0, c.limit ? c.limit(s) : 0)));
+  const highest = Math.max(c.limit ? 4 * c.unit : 1, ...steps.map((s) => Math.max(c.peak(s) || 0, c.limit ? c.limit(s) : 0)));
   const scale = kind === "cpu" ? { max: 100, at: [0, 25, 50, 75, 100] } : charts.ticks(highest, c.unit);
   const x = charts.scaleX(past.from, past.to, left, right), y = charts.scaleY(scale.max, top, bottom);
   const picture = svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" },
@@ -95,9 +101,11 @@ function drawChart(kind) {
     put(svg("line", { x1: left, x2: right, y1: y(v), y2: y(v), class: "grid" }),
       text([left - 8, y(v) + 4], kind === "cpu" ? v + "%" : Math.round(v / c.unit) + " GB", { class: "tick", "text-anchor": "end" }));
   }
-  for (const t of charts.times(past.from, past.to, pastDays)) {
-    if (x(t) < left + 14 || x(t) > right - 14) continue;
-    const words = pastDays === 1 ? new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  let labelled = -Infinity;
+  for (const t of charts.times(past.from, past.to, past.days)) {
+    if (x(t) < left + 14 || x(t) > right - 14 || x(t) - labelled < 64) continue;
+    labelled = x(t);
+    const words = past.days === 1 ? new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
       : new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
     put(svg("line", { x1: x(t), x2: x(t), y1: bottom, y2: bottom + 4, class: "grid" }), text([x(t), bottom + 18], words, { class: "tick", "text-anchor": "middle" }));
   }
@@ -142,7 +150,7 @@ function drawChart(kind) {
   const readout = el("div", { class: "readout", role: "status", hidden: true });
   fresh.append(picture, readout);
   box.replaceWith(fresh);
-  readable(fresh, steps.length, (px) => charts.nearest(steps, past.from + ((px - left) / (right - left)) * (past.to - past.from)), (i) => {
+  readable(fresh, steps, (px) => charts.nearest(steps, past.from + ((px - left) / (right - left)) * (past.to - past.from)), (i) => {
     readout.hidden = i < 0 || !steps[i];
     cross.setAttribute("visibility", readout.hidden ? "hidden" : "visible");
     if (readout.hidden) return;
@@ -151,7 +159,8 @@ function drawChart(kind) {
     cross.setAttribute("x2", middle);
     readout.replaceChildren(el("p", {}, stepTime(s)), ...(facts.length ? [el("dl", {}, ...facts.flatMap(([key, name, value]) =>
       [el("dt", {}, el("i", { class: "k-" + key }), name), el("dd", { class: "num" }, value)]))] : [el("p", {}, "No figures.")]));
-    readout.style.left = (middle > width / 2 ? middle - readout.offsetWidth - 12 : middle + 12) + "px";
+    const wanted = middle > width / 2 ? middle - readout.offsetWidth - 12 : middle + 12;
+    readout.style.left = Math.max(0, Math.min(width - readout.offsetWidth, wanted)) + "px";
   });
 }
 
@@ -181,7 +190,6 @@ function pick(some) {
 
 function drawPast() {
   const focused = document.activeElement && document.activeElement.dataset.focus;
-  for (const button of $("periods").children) button.setAttribute("aria-pressed", String(Number(button.dataset.days) === pastDays));
   $("pastNote").textContent = past.first === null ? "The recorder has not stored anything yet."
     : (past.step ? "Each step is an average over " + (past.step === 3_600_000 ? "one hour" : "6 hours") + ", and the thin line above it is the highest value in that time."
       : "Each step is one sample.") + " A helper whose session has ended counts under Other for its first 30 minutes, and then under Leftovers.";
@@ -199,26 +207,33 @@ function drawPast() {
     const now = live.get(s.key), nameless = list.UNNAMED.includes(s.label);
     return el("tr", {}, el("td", { class: "name" }, el("div", { class: "title" }, s.label),
       el("div", { class: "sub", title: s.folder }, list.folderName(s.folder) || (nameless ? "session " + s.key.slice(0, 8) : ""))),
-    cell(gb(s.peak), true), cell(clock(s.at, true), true), cell(now ? gb(now.commit) : "Ended", true));
+    cell(gb(s.peak), true), cell(s.step ? stepTime({ from: s.at, to: Math.min(s.at + s.step, past.to) }) : clock(s.at, true), true), cell(now ? gb(now.commit) : "Ended", true));
   }), "No session was recorded in this period.");
   again(focused);
 }
 
+function choosePeriod(days) {
+  pastDays = days;
+  for (const button of $("periods").children) button.setAttribute("aria-pressed", String(Number(button.dataset.days) === days));
+}
+
 async function loadPast() {
   const mine = ++pastAsked, days = pastDays;
+  pastAt = Date.now();  // counted from the question, so that slow answers are not asked for again and again
   $("pastBody").classList.add("waiting");
   try {
     const next = await api.history(days);
     if (mine !== pastAsked) return;
     if (!past || days !== past.days) picked = null;
     past = { ...next, days };
-    pastAt = Date.now();
+    $("pastWait").hidden = true;
     $("pastError").hidden = true;
     $("pastBody").hidden = false;
     if (view.tab === "history") drawPast();
   } catch (e) {
     if (mine !== pastAsked) return;
-    pastAt = Date.now();
+    if (past) choosePeriod(past.days);  // what is still drawn
+    $("pastWait").hidden = true;
     $("pastError").textContent = e.closed ? "The monitor does not answer." : "The history could not be read: " + e.message;
     $("pastError").hidden = false;
   }
@@ -260,7 +275,10 @@ function rowCharts(r, key) {
   if (r.kind === "monitor") return el("p", { class: "note" }, "The recorder's own figures are stored under this name, not those of this screen, so there is no history here.");
   if (!lines) return el("p", { class: "note" }, "Reading the last 24 hours…");
   const line = lineOf(r);
-  if (!line) return el("p", { class: "note" }, "No history yet. Programs this small are recorded together, as Small programs.");
+  if (!line) {
+    return el("p", { class: "note" }, r.kind === "program" && Object.keys(lines.lines).length
+      ? "No history of its own. Programs this small are recorded together, as Small programs." : "Nothing is recorded about this yet.");
+  }
   return el("div", { class: "duo" }, rowChart(line.commit, "Committed memory, last 24 hours", gb, null, "m" + key, r),
     rowChart(line.cpu, "Processor use, last 24 hours", pct, 1, "c" + key, r));
 }
@@ -279,7 +297,7 @@ function rowChart(values, title, show, least, key, r) {
     ...charts.runs(steps, (s) => s.value !== null).flatMap((run) => [
       svg("path", { d: charts.area(run, () => 0, (s) => s.value, x, y), class: "wash" }), svg("path", { d: charts.line(run, (s) => s.value, x, y), class: "line" })]),
     cross));
-  readable(box, steps.length, (px) => charts.nearest(steps, lines.from + (px / box.clientWidth) * lines.step * steps.length), (i) => {
+  readable(box, steps, (px) => charts.nearest(steps, lines.from + (px / box.clientWidth) * lines.step * steps.length), (i) => {
     cross.setAttribute("visibility", i < 0 ? "hidden" : "visible");
     if (i < 0) return void (said.textContent = usual);
     const middle = x((steps[i].from + steps[i].to) / 2);
@@ -311,6 +329,7 @@ function drawBlocks() {
 function showRow(r) {
   $("search").value = "";
   folder = "";
+  drawFolders();
   open.add(list.id(r));
   shut.clear();
   choose({ app: "all", state: "any" });
@@ -337,13 +356,14 @@ function drawFolders() {
 
 function startHistory() {
   $("periods").replaceChildren(...PERIODS.map(([days, name]) => el("button", { type: "button", class: "chip", "data-days": String(days),
-    "aria-pressed": String(days === pastDays), onclick: () => {
-      pastDays = days;
-      for (const b of $("periods").children) b.setAttribute("aria-pressed", String(Number(b.dataset.days) === days));
+    onclick: () => {
+      choosePeriod(days);
       loadPast();
     } }, name)));
+  choosePeriod(pastDays);
   $("pastLegend").replaceChildren(...list.APPS.map(([app, name]) => el("li", {}, el("i", { class: "g-" + app }), name)),
-    el("li", {}, el("i", { class: "g-none" }), "Not in any program, or too short-lived to name"), el("li", {}, el("i", { class: "k-slow" }), "Slowdown"));
+    el("li", {}, el("i", { class: "g-none" }), "Not in any program, or too short-lived to name"), el("li", {}, el("i", { class: "k-slow" }), "Slowdown"),
+    el("li", {}, el("i", { class: "k-gap" }), "No figures, as while the PC sleeps"));
   for (const kind of Object.keys(CHARTS)) $(kind + "Table").addEventListener("toggle", () => { if (past) drawTable(kind); });
   let width = 0;
   new ResizeObserver(([entry]) => {
