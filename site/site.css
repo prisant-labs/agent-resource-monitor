@@ -1,0 +1,82 @@
+/* The website. It uses the colours and typefaces of the tool's own page, agent_resource_monitor/web/page.css.
+   A colour always stands for an app, as it does there, so buttons and links are ink. */
+:root {
+  color-scheme: light dark;
+  --page: #edf0f3; --surface: #ffffff; --ink: #17212b; --ink-2: #4e5b67; --line: #d0d7de; --plain: #c3cad1; --focus: #1757ac;
+  --claude: #257de0; --codex: #f47230; --browsers: #f2a600; --leftovers: #ee7fac;
+  --display: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", system-ui, sans-serif;
+  --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0f1419; --surface: #191e24; --ink: #e8ecf0; --ink-2: #a8b2bc; --line: #2f3740; --plain: #46505a; --focus: #84b9f3;
+    --claude: #338ced; --codex: #e76624; --browsers: #d28e05; --leftovers: #e24d8b;
+  }
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.6 var(--text); }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
+h1, h2 { margin: 0; font-family: var(--display); font-weight: 400; line-height: 1.12; text-wrap: balance; }
+h1 { font-size: clamp(33px, 5vw, 58px); }
+h1 span { display: block; text-wrap: balance; }
+h2 { font-size: clamp(26px, 3.2vw, 38px); }
+p { margin: 14px 0 0; max-width: 62ch; }
+img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 24px; padding-top: 22px; }
+.top strong { font-family: var(--display); font-size: 18px; font-weight: 600; }
+
+.hero { padding: 60px 0 76px; }
+.hero .lead { font-size: 19px; margin-top: 20px; }
+.ways { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+.ways a { padding: 11px 22px; border: 1.5px solid var(--ink); border-radius: 6px; font-weight: 600; text-decoration: none; }
+.ways a:hover { text-decoration: underline; }
+.ways .first { background: var(--ink); color: var(--page); }
+
+/* The figure: processes with the same few names on the left, and whose they are on the right. */
+.sorted { margin: 52px 0 0; }
+.sorted svg { display: block; width: 100%; height: auto; overflow: visible; }
+.sorted .narrow { display: none; }
+.sorted text { font-family: var(--text); fill: var(--ink-2); }
+.sorted .was { text-anchor: end; font-size: 14px; }
+.sorted .is { font-family: var(--display); font-size: 21px; fill: var(--ink); }
+.sorted .about { font-size: 14.5px; }
+.sorted .narrow .was { font-size: 11.5px; }
+.sorted .narrow .is { font-size: 14px; }
+.sorted .narrow .about { font-size: 12px; }
+.claude { fill: var(--claude); } .codex { fill: var(--codex); } .browsers { fill: var(--browsers); } .leftovers { fill: var(--leftovers); }
+.flow { opacity: 0.42; }
+.sorted figcaption { margin-top: 22px; color: var(--ink-2); font-size: 14.5px; max-width: 80ch; }
+/* Once, when the page opens: the grey processes find their owners. */
+@media (prefers-reduced-motion: no-preference) {
+  .flow { animation: own 0.7s calc(0.5s + var(--i) * 45ms) ease-out backwards; }
+  @keyframes own { from { fill: var(--plain); } }
+}
+
+.part { padding: 72px 0; border-top: 1px solid var(--line); }
+.part picture { margin-top: 34px; display: block; }
+.beside { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px 64px; align-items: center; }
+.beside picture { margin-top: 0; }
+.keeps { margin: 30px 0 0; }
+.keeps div { display: grid; grid-template-columns: minmax(120px, 1fr) 3fr; gap: 4px 32px; padding: 16px 0; border-top: 1px solid var(--line); }
+.keeps dt { font-family: var(--display); font-size: 19px; }
+.keeps dd { margin: 0; max-width: 66ch; }
+pre { margin: 26px 0 0; padding: 18px 20px; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; font: 15px/1.7 Consolas, "Cascadia Mono", monospace; }
+code { font: inherit; }
+.last { padding-bottom: 84px; }
+footer { border-top: 1px solid var(--line); padding: 24px 0 40px; color: var(--ink-2); font-size: 14.5px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 6px 28px; }
+
+@media (max-width: 760px) {
+  .wrap { padding: 0 18px; }
+  .hero { padding: 44px 0 52px; }
+  .part { padding: 52px 0; }
+  .beside { grid-template-columns: minmax(0, 1fr); }
+  .keeps div { grid-template-columns: minmax(0, 1fr); }
+  .sorted .wide { display: none; }
+  .sorted .narrow { display: block; }
+}

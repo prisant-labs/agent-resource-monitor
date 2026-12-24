@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Agent Resource Monitor - see which AI agent session is filling your PC</title>
+<meta name="description" content="A free Windows tool that shows which AI coding agent session, helper or leftover uses your memory and processor, keeps a history, and stops what you choose.">
+<meta property="og:title" content="Agent Resource Monitor">
+<meta property="og:description" content="See which AI coding agent session, helper or leftover is filling your Windows PC, and stop what you choose.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://prisant-labs.github.io/agent-resource-monitor/">
+<meta property="og:image" content="https://prisant-labs.github.io/agent-resource-monitor/images/overview-light.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23257de0' d='M1 9h3v6H1z'/%3E%3Cpath fill='%23f47230' d='M5 5h3v10H5z'/%3E%3Cpath fill='%23f2a600' d='M9 1h3v14H9z'/%3E%3Cpath fill='%23ee7fac' d='M13 7h2v8h-2z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="wrap top">
+  <strong>Agent Resource Monitor</strong>
+  <span>Free and open source, for Windows</span>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1><span>Fifty processes are called node.exe.</span> <span>Which one do you stop?</span></h1>
+    <p class="lead">Run a few AI coding agents at once, and Windows fills up with helpers that all look the same. This tool shows which session each one belongs to and how much it uses, and lets you stop just that one.</p>
+    <div class="ways">
+      <a class="first" href="demo/">Try the demo</a>
+      <a href="https://github.com/prisant-labs/agent-resource-monitor">Get it on GitHub</a>
+    </div>
+    <figure class="sorted" role="group" aria-label="Processes sorted by owner">
+<svg class="wide" viewBox="0 0 1124 432" aria-hidden="true">
+<path class="flow codex" style="--i:0" d="M104 4C357 4 357 200 610 200v16C357 216 357 20 104 20z"/>
+<text class="was" x="94" y="16.6">node.exe</text>
+<path class="flow browsers" style="--i:1" d="M104 28C357 28 357 290 610 290v16C357 306 357 44 104 44z"/>
+<text class="was" x="94" y="40.6">chrome.exe</text>
+<path class="flow claude" style="--i:2" d="M104 52C357 52 357 126 610 126v16C357 142 357 68 104 68z"/>
+<text class="was" x="94" y="64.6">cmd.exe</text>
+<path class="flow claude" style="--i:3" d="M104 76C357 76 357 20 610 20v16C357 36 357 92 104 92z"/>
+<text class="was" x="94" y="88.6">node.exe</text>
+<path class="flow claude" style="--i:4" d="M104 100C357 100 357 36 610 36v16C357 52 357 116 104 116z"/>
+<text class="was" x="94" y="112.6">claude.exe</text>
+<path class="flow leftovers" style="--i:5" d="M104 124C357 124 357 364 610 364v16C357 380 357 140 104 140z"/>
+<text class="was" x="94" y="136.6">node.exe</text>
+<path class="flow claude" style="--i:6" d="M104 148C357 148 357 52 610 52v16C357 68 357 164 104 164z"/>
+<text class="was" x="94" y="160.6">chrome.exe</text>
+<path class="flow codex" style="--i:7" d="M104 172C357 172 357 216 610 216v16C357 232 357 188 104 188z"/>
+<text class="was" x="94" y="184.6">cmd.exe</text>
+<path class="flow claude" style="--i:8" d="M104 196C357 196 357 142 610 142v16C357 158 357 212 104 212z"/>
+<text class="was" x="94" y="208.6">node.exe</text>
+<path class="flow browsers" style="--i:9" d="M104 220C357 220 357 306 610 306v16C357 322 357 236 104 236z"/>
+<text class="was" x="94" y="232.6">chrome.exe</text>
+<path class="flow codex" style="--i:10" d="M104 244C357 244 357 232 610 232v16C357 248 357 260 104 260z"/>
+<text class="was" x="94" y="256.6">node.exe</text>
+<path class="flow claude" style="--i:11" d="M104 268C357 268 357 158 610 158v16C357 174 357 284 104 284z"/>
+<text class="was" x="94" y="280.6">claude.exe</text>
+<path class="flow leftovers" style="--i:12" d="M104 292C357 292 357 380 610 380v16C357 396 357 308 104 308z"/>
+<text class="was" x="94" y="304.6">chrome.exe</text>
+<path class="flow claude" style="--i:13" d="M104 316C357 316 357 68 610 68v16C357 84 357 332 104 332z"/>
+<text class="was" x="94" y="328.6">cmd.exe</text>
+<path class="flow claude" style="--i:14" d="M104 340C357 340 357 84 610 84v16C357 100 357 356 104 356z"/>
+<text class="was" x="94" y="352.6">node.exe</text>
+<path class="flow codex" style="--i:15" d="M104 364C357 364 357 248 610 248v16C357 264 357 380 104 380z"/>
+<text class="was" x="94" y="376.6">node.exe</text>
+<path class="flow browsers" style="--i:16" d="M104 388C357 388 357 322 610 322v16C357 338 357 404 104 404z"/>
+<text class="was" x="94" y="400.6">chrome.exe</text>
+<path class="flow leftovers" style="--i:17" d="M104 412C357 412 357 396 610 396v16C357 412 357 428 104 428z"/>
+<text class="was" x="94" y="424.6">node.exe</text>
+<rect class="claude" x="610" y="20" width="8" height="80"/>
+<text class="is" x="630" y="57">Fix the checkout flow</text><text class="about" x="630" y="76.5">Claude session, working. 4.3 GB, 78% of the processor</text>
+<rect class="claude" x="610" y="126" width="8" height="48"/>
+<text class="is" x="630" y="147">Add dark mode to the reader</text><text class="about" x="630" y="166.5">Claude session, idle for 2 days. 872 MB</text>
+<rect class="codex" x="610" y="200" width="8" height="64"/>
+<text class="is" x="630" y="229">Codex</text><text class="about" x="630" y="248.5">23 helpers that it started. 2.1 GB</text>
+<rect class="browsers" x="610" y="290" width="8" height="48"/>
+<text class="is" x="630" y="311">Google Chrome</text><text class="about" x="630" y="330.5">Your own windows. 3.5 GB</text>
+<rect class="leftovers" x="610" y="364" width="8" height="48"/>
+<text class="is" x="630" y="385">Leftovers</text><text class="about" x="630" y="404.5">What started them has ended, and they still run. 1.9 GB</text>
+</svg>
+<svg class="narrow" viewBox="0 0 360 450" aria-hidden="true">
+<path class="flow codex" style="--i:0" d="M78 5C125 5 125 210 172 210v15C125 225 125 20 78 20z"/>
+<text class="was" x="68" y="16.3">node.exe</text>
+<path class="flow browsers" style="--i:1" d="M78 30C125 30 125 300 172 300v15C125 315 125 45 78 45z"/>
+<text class="was" x="68" y="41.3">chrome.exe</text>
+<path class="flow claude" style="--i:2" d="M78 55C125 55 125 135 172 135v15C125 150 125 70 78 70z"/>
+<text class="was" x="68" y="66.3">cmd.exe</text>
+<path class="flow claude" style="--i:3" d="M78 80C125 80 125 30 172 30v15C125 45 125 95 78 95z"/>
+<text class="was" x="68" y="91.3">node.exe</text>
+<path class="flow claude" style="--i:4" d="M78 105C125 105 125 45 172 45v15C125 60 125 120 78 120z"/>
+<text class="was" x="68" y="116.3">claude.exe</text>
+<path class="flow leftovers" style="--i:5" d="M78 130C125 130 125 375 172 375v15C125 390 125 145 78 145z"/>
+<text class="was" x="68" y="141.3">node.exe</text>
+<path class="flow claude" style="--i:6" d="M78 155C125 155 125 60 172 60v15C125 75 125 170 78 170z"/>
+<text class="was" x="68" y="166.3">chrome.exe</text>
+<path class="flow codex" style="--i:7" d="M78 180C125 180 125 225 172 225v15C125 240 125 195 78 195z"/>
+<text class="was" x="68" y="191.3">cmd.exe</text>
+<path class="flow claude" style="--i:8" d="M78 205C125 205 125 150 172 150v15C125 165 125 220 78 220z"/>
+<text class="was" x="68" y="216.3">node.exe</text>
+<path class="flow browsers" style="--i:9" d="M78 230C125 230 125 315 172 315v15C125 330 125 245 78 245z"/>
+<text class="was" x="68" y="241.3">chrome.exe</text>
+<path class="flow codex" style="--i:10" d="M78 255C125 255 125 240 172 240v15C125 255 125 270 78 270z"/>
+<text class="was" x="68" y="266.3">node.exe</text>
+<path class="flow claude" style="--i:11" d="M78 280C125 280 125 165 172 165v15C125 180 125 295 78 295z"/>
+<text class="was" x="68" y="291.3">claude.exe</text>
+<path class="flow leftovers" style="--i:12" d="M78 305C125 305 125 390 172 390v15C125 405 125 320 78 320z"/>
+<text class="was" x="68" y="316.3">chrome.exe</text>
+<path class="flow claude" style="--i:13" d="M78 330C125 330 125 75 172 75v15C125 90 125 345 78 345z"/>
+<text class="was" x="68" y="341.3">cmd.exe</text>
+<path class="flow claude" style="--i:14" d="M78 355C125 355 125 90 172 90v15C125 105 125 370 78 370z"/>
+<text class="was" x="68" y="366.3">node.exe</text>
+<path class="flow codex" style="--i:15" d="M78 380C125 380 125 255 172 255v15C125 270 125 395 78 395z"/>
+<text class="was" x="68" y="391.3">node.exe</text>
+<path class="flow browsers" style="--i:16" d="M78 405C125 405 125 330 172 330v15C125 345 125 420 78 420z"/>
+<text class="was" x="68" y="416.3">chrome.exe</text>
+<path class="flow leftovers" style="--i:17" d="M78 430C125 430 125 405 172 405v15C125 420 125 445 78 445z"/>
+<text class="was" x="68" y="441.3">node.exe</text>
+<rect class="claude" x="172" y="30" width="8" height="75"/>
+<text class="is" x="192" y="64.5">Fix the checkout flow</text><text class="about" x="192" y="81.5">4.3 GB, 78% of CPU</text>
+<rect class="claude" x="172" y="135" width="8" height="45"/>
+<text class="is" x="192" y="154.5">Add dark mode to the reader</text><text class="about" x="192" y="171.5">872 MB, idle for 2 days</text>
+<rect class="codex" x="172" y="210" width="8" height="60"/>
+<text class="is" x="192" y="237">Codex</text><text class="about" x="192" y="254">2.1 GB, 23 helpers</text>
+<rect class="browsers" x="172" y="300" width="8" height="45"/>
+<text class="is" x="192" y="319.5">Google Chrome</text><text class="about" x="192" y="336.5">3.5 GB</text>
+<rect class="leftovers" x="172" y="375" width="8" height="45"/>
+<text class="is" x="192" y="394.5">Leftovers</text><text class="about" x="192" y="411.5">1.9 GB, still running</text>
+</svg>
+      <figcaption>Left: a few of the 303 processes on the sample PC of the demo, the way Windows names them. Right: whose they are.</figcaption>
+    </figure>
+  </section>
+
+  <section class="part">
+    <h2>See who holds the memory, and what makes the PC slow</h2>
+    <p>Each Claude session, Codex, every browser and every other program is one row, together with everything it started. When the processor stays at its limit, the cause stands at the top, down to the name of the script.</p>
+    <picture>
+      <source srcset="images/overview-dark.png" media="(prefers-color-scheme: dark)">
+      <img src="images/overview-light.png" width="1770" height="1035" loading="lazy" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 42.3 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
+    </picture>
+  </section>
+
+  <section class="part beside">
+    <div>
+      <h2>Stop the browsers, keep the session</h2>
+      <p>You can stop a whole row or one process inside it. The question first says what would end, how much memory that holds, and which work could be lost. If any could, you tick a box before the button works.</p>
+      <p>Nothing ever stops by itself. Windows' own programs, programs of other users and whatever you put on the never-stop list cannot be stopped at all.</p>
+    </div>
+    <picture>
+      <source srcset="images/question-dark.png" media="(prefers-color-scheme: dark)">
+      <img src="images/question-light.png" width="840" height="765" loading="lazy" alt="The question before a stop. It names the process, the session it belongs to, the 19 processes that would end and the memory they hold. A box has to be ticked because the session is at work.">
+    </picture>
+  </section>
+
+  <section class="part">
+    <h2>Look back at yesterday's slowdown</h2>
+    <p>A small recorder takes a sample every five minutes. You can see 90 days of memory and processor use by app, when the PC was slow, and which sessions held the most.</p>
+    <picture>
+      <source srcset="images/history-dark.png" media="(prefers-color-scheme: dark)">
+      <img src="images/history-light.png" width="1770" height="1293" loading="lazy" alt="Two charts over 90 days: committed memory by app below the commit limit, and processor use by app. Four slowdowns are marked in red.">
+    </picture>
+  </section>
+
+  <section class="part">
+    <h2>Everything stays on your PC</h2>
+    <dl class="keeps">
+      <div><dt>It reads</dt><dd>The list of running processes, the memory and processor totals, and the small files that Claude Code keeps about each running session.</dd></div>
+      <div><dt>It stores</dt><dd>Figures by app and session, with session titles and folder names, in one file in your user folder. You can delete the titles at any time.</dd></div>
+      <div><dt>It never stores</dt><dd>Command lines or the content of a session.</dd></div>
+      <div><dt>It never sends</dt><dd>Anything. The tool makes no network calls, and its page can only be opened on your own PC.</dd></div>
+    </dl>
+    <p>The <a href="https://github.com/prisant-labs/agent-resource-monitor/blob/main/docs/safety-model.md">safety model</a> lists every rule.</p>
+  </section>
+
+  <section class="part last">
+    <h2>Try it on an invented PC, or on yours</h2>
+    <p>The demo is the tool's real page with sample data, so you can press every button. For your own PC you need Windows, Git and Python 3.12 or later. There is no installer yet, so it starts from the command line:</p>
+<pre><code>git clone https://github.com/prisant-labs/agent-resource-monitor
+cd agent-resource-monitor
+python -m pip install psutil pywin32
+python -m agent_resource_monitor collect
+python -m agent_resource_monitor screen</code></pre>
+    <p>That takes one sample and opens the page. The <a href="https://github.com/prisant-labs/agent-resource-monitor#start">README</a> explains how to record in the background.</p>
+    <div class="ways">
+      <a class="first" href="demo/">Try the demo</a>
+      <a href="https://github.com/prisant-labs/agent-resource-monitor">Get it on GitHub</a>
+    </div>
+  </section>
+</main>
+
+<footer><div class="wrap">
+  <span>Version {version}</span>
+  <a href="https://github.com/prisant-labs/agent-resource-monitor/blob/main/CHANGELOG.md">What has changed</a>
+  <a href="https://github.com/prisant-labs/agent-resource-monitor/issues">Report a problem</a>
+  <a href="https://github.com/prisant-labs/agent-resource-monitor/blob/main/LICENSE">MIT License</a>
+  <span>An independent project, not made by Anthropic or OpenAI</span>
+</div></footer>
+</body>
+</html>

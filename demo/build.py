@@ -3,7 +3,8 @@
     python demo/build.py               build demo/index.html
     python demo/build.py --check       say whether the tracked file is up to date
     python demo/build.py --serve       open the real screen on the sample PC. Nothing can be stopped there
-    python demo/build.py --site DIR    put the website and the demo together, as they are published
+    python demo/build.py --site DIR    put the website and the demo together, as they are published.
+                                       With --tag it stops when they do not show that version
 
 The same code gives the same file on every PC, so the tests can build it again and compare.
 """
@@ -190,7 +191,10 @@ def main():
     what.add_argument("--check", action="store_true", help="say whether demo/index.html is up to date")
     what.add_argument("--serve", action="store_true", help="open the real screen on the sample PC")
     what.add_argument("--site", metavar="DIR", type=Path, help="put the website and the demo together")
+    parser.add_argument("--tag", help="with --site: the version that is published, such as v0.4.0")
     args = parser.parse_args()
+    if args.tag is not None and not (args.site and shows(args.tag)):
+        raise SystemExit("The demo and the code do not show the version %s, or --site is missing." % args.tag)
     if args.serve:
         return serve()
     if args.site:
@@ -202,6 +206,11 @@ def main():
         return print("demo/index.html is up to date.")
     PAGE.write_text(html, encoding="utf-8", newline="\n")
     return print("Built demo/index.html, %d KB, version %s." % (len(html.encode("utf-8")) // 1024, __version__))
+
+
+def shows(tag):
+    """Whether the code and the built demo are both of the version with this tag."""
+    return tag == "v" + __version__ and re.fullmatch(r"v\d+\.\d+\.\d+", tag) is not None and "Demo of version %s." % __version__ in _text(PAGE)
 
 
 def site(folder):

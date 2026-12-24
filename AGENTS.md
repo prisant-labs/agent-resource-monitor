@@ -46,6 +46,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/collector.py` | One run, from reading to storing |
 | `demo/pc.py` | The sample PC: invented processes, sessions and history |
 | `demo/build.py`, `demo/api.js` | Build the demo, and answer its page in place of the server |
+| `demo/pictures.py`, `site/` | Pictures and browser checks of the demo, and the website. The README and the website share `docs/images` |
 | `tests/test_words.py`, `tests/test_demo.py` | Every word of the code is on its list, the sample PC has an example of each, and the demo is up to date |
 | `tests/run_all.py` | What CI runs. It fails when a test was skipped |
 
@@ -53,7 +54,15 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 
 The version lives in `agent_resource_monitor/__init__.py` and follows Semantic Versioning. Between versions it ends in `.dev0`.
 
-To make a version: set the number, move the `Unreleased` notes in `CHANGELOG.md` under it, merge, and tag that commit `vX.Y.Z`. Then `scripts/build-version.ps1 -Tag vX.Y.Z` puts its tray program into `_local/_exe/`. Tags and releases need the owner's yes.
+To make a version:
+
+1. Set the number, and move the `Unreleased` notes in `CHANGELOG.md` under it.
+2. Run `python demo/build.py`, then `python demo/pictures.py`, and look at the demo and the pictures. The tests refuse a released version whose pictures show another demo.
+3. Merge, and tag that commit `vX.Y.Z`. Wait until CI has passed for the tag.
+4. Create the GitHub release. This starts `.github/workflows/pages.yml`, which publishes the website and the demo of that tag. It stops when the tag, the code and the demo differ in their version.
+5. `scripts/build-version.ps1 -Tag vX.Y.Z` puts the tray program into `_local/_exe/`.
+
+Tags and releases need the owner's yes. The website and the demo on the web always show the last release, and `demo/index.html` on `main` shows `main`. To publish a release again, run the Pages workflow by hand with its tag.
 
 ## Things that are easy to get wrong
 

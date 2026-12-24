@@ -13,6 +13,8 @@ All notable changes to this project are documented in this file. The format foll
 - A second confirmation where work can be lost. The question names each risk, and the monitor itself refuses a stop whose risks were not accepted.
 - The question names what was started from the target and goes on.
 - A demo of the page on an invented PC, in one file: `demo/index.html`. Everything can be clicked, and nothing real is stopped. The tests fail when it is out of date, or when a new feature has no example in it.
+- A website with a short tour and the demo, published with each release: https://prisant-labs.github.io/agent-resource-monitor/
+- A README with pictures.
 
 ### Changed
 

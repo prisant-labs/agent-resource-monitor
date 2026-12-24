@@ -95,6 +95,33 @@ class UpToDate(unittest.TestCase):
         self.assertEqual(pictures.made_from(), pictures.fingerprint(), "The pictures show an older demo. Run: python demo/pictures.py")
 
 
+    def test_only_the_version_of_the_tag_is_published(self):
+        with mock.patch.object(build, "__version__", "1.2.3"), mock.patch.object(build, "_text", lambda path: "Demo of version 1.2.3."):
+            self.assertEqual([build.shows(t) for t in ("v1.2.3", "v1.2.4", "1.2.3", "")], [True, False, False, False])
+        with mock.patch.object(build, "__version__", "1.2.3"), mock.patch.object(build, "_text", lambda path: "Demo of version 1.2.2."):
+            self.assertFalse(build.shows("v1.2.3"), "the built demo is older than the code")
+        with mock.patch.object(build, "__version__", "1.3.0.dev0"), mock.patch.object(build, "_text", lambda path: "Demo of version 1.3.0.dev0."):
+            self.assertFalse(build.shows("v1.3.0.dev0"))
+
+    def test_the_figures_on_the_website_are_those_of_the_sample(self):
+        text = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+
+        def gb(mb):
+            return "%.1f GB" % (mb / 1024) if mb >= 1024 else "%.0f MB" % mb
+        rows = {r["label"]: r for r in real["rows"] if r["kind"] != "codex" or len(r["tree"]) > 9}
+        checkout, dark, codex = rows["Fix the checkout flow"], rows["Add dark mode to the reader"], rows["Codex"]
+        wanted = {
+            "Claude session, working. %s, %.0f%% of the processor" % (gb(checkout["commit"]), checkout["cpu"]),
+            "Claude session, idle for %d days. %s" % (round(dark["idle_ms"] / store.DAY_MS), gb(dark["commit"])),
+            "%d helpers that it started. %s" % (sum(h["copies"] for h in codex["helpers"] if h["name"] != owners.CODEX_ITSELF), gb(codex["commit"])),
+            "Your own windows. %s" % gb(rows["Google Chrome"]["commit"]),
+            "and they still run. %s" % gb(real["groups"]["leftovers"]),
+            "a few of the %d processes" % sum(len(r["tree"]) for r in real["rows"])}
+        self.assertEqual({w for w in wanted if w not in text}, set(), "site/index.html shows other figures than the sample PC")
+        self.assertIn("Fifty processes are called node.exe", text)
+        self.assertIn(sum(p["name"] == "node.exe" for r in real["rows"] for p in r["tree"]), range(45, 56))
+
+
 class Complete(unittest.TestCase):
     def test_every_column_has_a_value(self):
         missing = []
