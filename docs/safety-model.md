@@ -103,6 +103,8 @@ The question names each of these risks, and **Stop** works only after a box is t
 
 ### What must not have changed
 
+Each question about one process has a number of its own. What another window asks about the same process does not change the terms that a person confirmed.
+
 - A target that was restarted is refused.
 - A session that was idle in the question must still be idle, with the same time of its last change, whatever else was accepted. This is read once more after the stop is written down, right before the first process ends.
 - A new process prevents the stop, unless `working`, `unknown`, `codex` or `unsaved` was accepted. Programs at work start processes all the time. What the listed processes started in the same row then ends too, and the question says so.

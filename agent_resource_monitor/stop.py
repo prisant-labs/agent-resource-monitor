@@ -77,12 +77,18 @@ class Now:
 
     def guests(self, target):
         """The apps of a person, and the possible Claude sessions, that would end with a target of another kind."""
-        row = row_of(target)
-        if row["kind"] in (*BY_NAME, "claude-desktop"):  # these are of that kind themselves
-            found = [p for p in target["pids"] if _other_claude(self.procs[p]) and self.procs[p]["name"] != "claude.exe"]
-        else:
-            found = [p for p in target["pids"] if p != row["pids"][0] and (_other_claude(self.procs[p]) or owners.is_own_app(self.procs[p]))]
-        return {(p, self.procs[p]["start"]) for p in found}
+        row, found = row_of(target), set()
+        for p in target["pids"]:
+            r = self.procs[p]
+            session = _other_claude(r) and p != row["pids"][0]
+            app = owners.is_own_app(r) and not (r["name"] == "claude.exe" and re.search(r"\s--type=", r["cmd"]))  # a part of it
+            if row["kind"] in BY_NAME:  # its own processes are of that kind themselves
+                session, app = session and r["name"] != "claude.exe", False
+            elif row["kind"] == "claude-desktop":
+                app = app and r["name"] != "claude.exe"
+            if session or app:
+                found.add((p, r["start"]))
+        return found
 
     def part(self, pid):
         """A target for one process, with everything below it in the same row."""
@@ -140,7 +146,7 @@ def problems(target, now, never_stop, me):
     procs, pids, row = now.procs, target["pids"], row_of(target)
     if row["kind"] == "monitor":
         return ["This is the monitor itself."]
-    if target is not row and row["kind"] == "session" and pids[0] in roots(procs, row["pids"]):
+    if target is not row and row["kind"] == "session" and [pids[0]] == roots(procs, row["pids"]):
         return ["This is the session itself. Use the button of its row."]
     out = []
     if not owners.ancestry(procs, me).isdisjoint(pids):
@@ -196,7 +202,9 @@ def risks(target, now):
     if kind in (*BY_NAME, "claude-desktop"):
         add("unsaved", "It may hold unsaved work.",
             "It ends at once, without being asked to close. Unsaved work is lost, and this tool cannot see whether there is any.")
-    elif any(owners.is_own_app(procs[p]) for p in pids):
+    if kind == "claude-desktop" and any(owners.is_own_app(procs[p]) and procs[p]["name"] != "claude.exe" for p in pids):
+        add("unsaved", "A browser window was opened from it, and would close too.", "A browser window was opened from it, and would close too.")
+    elif kind not in (*BY_NAME, "claude-desktop") and any(owners.is_own_app(procs[p]) for p in pids):
         add("unsaved", "A browser window or the Claude app was opened from it, and would close too.",
             "A browser window or the Claude app was opened from it, and would close too.")
     below = collections.Counter(k for k, _ in now.apps_below(target))

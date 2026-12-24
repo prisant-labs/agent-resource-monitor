@@ -509,16 +509,16 @@ const TARGET = {
 let wanted = 0;  // the newest question about one process, because its answer takes a moment
 
 async function askPart(pid) {
-  const mine = ++wanted, drawn = page.id;
+  const mine = ++wanted;
   let target;
   try {
-    target = await api.ask(drawn, pid);
+    target = await api.ask(page.id, pid);
   } catch (e) {
     if (mine !== wanted || asking) return;
     if (e.closed) return gone();
     target = { kind: "process", label: "", problems: [e.message], tree: [], commit: null };
   }
-  if (mine === wanted && !asking) ask(target, drawn);
+  if (mine === wanted && !asking) ask(target, target.page);
 }
 
 function ask(t, drawn) {

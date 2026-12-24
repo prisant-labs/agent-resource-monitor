@@ -50,6 +50,7 @@ class Monitor:
         self.drawn = collections.OrderedDict()  # {page id: {(kind, key): identity}}
         self.lock = threading.Lock()  # one reading or stop at a time
         self.last = None  # (awake clock, page)
+        self.asked = collections.OrderedDict()  # {question id: {(kind, key): identity}}
         self.starts = {}  # {page id: {pid: start}}, for questions about one process
         self.latest = None  # (stop.Now, usage, time) of the newest page
         self.changes = 0  # how often a setting was changed here
@@ -163,13 +164,16 @@ class Monitor:
             if target is None:
                 raise store.Refused("This process is not running any more.")
             why = stop.problems(target, there, store.settings(con)["never_stop"], self.me)
+            question = secrets.token_hex(8)  # its own, so that another window's question cannot change its terms
             if not why:
-                self.drawn[page_id][stop.ident(target)] = stop.identity(target, there)
+                self.asked[question] = {stop.ident(target): stop.identity(target, there)}
+                while len(self.asked) > KEPT:
+                    self.asked.popitem(last=False)
             freed = [machine.uss_mb(there.procs[p]) for p in target["pids"]]
             cpu = use.cpu(target["pids"])
             row = {**target, "ram": sum(there.procs[p]["ws"] for p in target["pids"]), "cpu": cpu,
                    "commit": sum(there.procs[p]["priv"] for p in target["pids"])}
-            return {**self._row(row, there.procs, now, use), "app": None, "pid": pid, "part_of": target["row"]["label"],
+            return {**self._row(row, there.procs, now, use), "app": None, "page": question, "pid": pid, "part_of": target["row"]["label"],
                     "folder": (target["row"]["session"] or {}).get("cwd"), "problems": why, "risks": self._risks(target, there),
                     "cautions": stop.cautions(target, there, cpu), "others": stop.left_out(target, there),
                     "free": sum(mb for mb, _ in freed), "free_estimated": any(e for _, e in freed)}
@@ -178,7 +182,7 @@ class Monitor:
         """Stop what the person confirmed on a drawn page."""
         target = (kind, key)
         with self.lock, contextlib.closing(self.connect()) as con:
-            then = self.drawn.get(page_id, {}).get(target)
+            then = self._confirmed(page_id, target)
             if then is None:
                 return {"outcome": "refused", "problems": ["This page is too old. Refresh it and try again."]}
             seen = {}
@@ -199,6 +203,10 @@ class Monitor:
                     self.log("screen, after a stop: %s: %s" % (type(e).__name__, e))
             return result
 
+    def _confirmed(self, page_id, target):
+        """What a person saw of a target, on a drawn page or in a question about one process."""
+        return (self.drawn.get(page_id) or self.asked.get(page_id) or {}).get(target)
+
     def _status_now(self, root):
         """By process and not by session ID, because a session that was ended leaves its old file behind."""
         pid, start = root
@@ -210,7 +218,7 @@ class Monitor:
     def cancel(self, page_id, kind, key):
         """Record that a person opened the question and said no."""
         with contextlib.closing(self.connect()) as con:
-            then = self.drawn.get(page_id, {}).get((kind, key))
+            then = self._confirmed(page_id, (kind, key))
             if then:
                 stop.log(con, (kind, key), "cancelled", name=then["name"])
         return {}

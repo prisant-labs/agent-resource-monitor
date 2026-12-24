@@ -373,6 +373,22 @@ class Risks(Case):
             self.refused(*self.attempt(con, (*TREE, bare), odd, TREE, odd, accept=["unknown"]), "after this page was drawn")
             self.assertEqual(self.attempt(con, (*TREE, bare), odd, accept=["unknown"])[0]["outcome"], "stopped", "this one was in the question")
 
+    def test_guests_of_the_claude_app_and_its_own_new_parts(self):
+        exe = "C:\\Program Files\\WindowsApps\\Claude_1\\claude.exe"
+        app, part = proc(400, 100, "claude.exe", 6, exe=exe), proc(401, 400, "claude.exe", 0.1, exe=exe, cmd="claude.exe --type=renderer")
+        window, cli = proc(402, 400, "msedge.exe", 0.1, cmd="msedge.exe https://x"), proc(403, 400, "claude.exe", 0.1, cmd="claude.exe -p x")
+        with database() as con:
+            go = lambda *rows, **kw: self.attempt(con, rows, [], target="claude-desktop", accept=["unsaved", "unknown"], **kw)
+            self.assertEqual(go(app, part, then_rows=[app])[0]["outcome"], "stopped")
+            self.refused(*go(app, window, then_rows=[app]), "after this page was drawn")
+            self.refused(*go(app, cli, then_rows=[app]), "after this page was drawn")
+            self.assertEqual(go(app, window)[0]["outcome"], "stopped", "it was in the question")
+            inside = dict(app, ppid=302)
+            result, _ = self.attempt(con, (*TREE, inside, part), then_rows=(*TREE, inside), accept=["unsaved"])
+            self.assertEqual(result["outcome"], "stopped", "an app that was in the question starts parts all the time")
+        procs, owned = owned_by([app, window])
+        self.assertIn("browser window", str(stop.risks(find(owned, "claude-desktop"), stop.Now(procs, owned))))
+
     def test_another_session_below(self):
         inner, third = proc(310, 303, "claude.exe", 1), proc(311, 303, "claude.exe", 0.5)
         files = [session(ROOT), session(inner, "s2", "Second")]
@@ -510,7 +526,8 @@ class Part(Case):
         old, new = proc(401, 100, "claude.exe", 6), proc(301, 100, "claude.exe", 1)
         procs, owned = owned_by([old, new, proc(402, 401, "node.exe", 1)], [session(old, status="busy"), session(new)])
         now = stop.Now(procs, owned)
-        self.assertEqual(stop.problems(now.part(402), now, [], 900), ["Its processes do not form one clear tree."])
+        for pid in (402, 401, 301):
+            self.assertEqual(stop.problems(now.part(pid), now, [], 900), ["Its processes do not form one clear tree."], pid)
 
     def test_a_windows_tool_that_a_session_started(self):
         tool = proc(330, 301, "robocopy.exe", 1, exe="C:\\Windows\\System32\\robocopy.exe")

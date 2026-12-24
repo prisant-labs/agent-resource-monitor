@@ -509,7 +509,7 @@ class Stopping(Case):
         self.assertEqual((asked["commit"], asked["free"]), (KID["priv"], KID["ws"] / 2))
         self.assertNotIn("cmd.exe /c", json.dumps(asked), "no command line reaches the page")
         with mock.patch.object(screen.stop.run, "__defaults__", ((), None, fake.hold, lambda row: (1.0, False))):
-            target = {"page": page["id"], "kind": "process", "key": asked["key"]}
+            target = {"page": asked["page"], "kind": "process", "key": asked["key"]}
             self.assertEqual(self.ask("POST", "/api/stop", target)[1]["problems"], ["It is working."])
             self.assertEqual(self.ask("POST", "/api/stop", {**target, "accept": ["working"]})[1]["outcome"], "stopped")
         self.assertEqual(fake.ended, [302])
@@ -524,11 +524,25 @@ class Stopping(Case):
         self.assertEqual([self.part(p, 303)[0] for p in (old, page)], [400, 200], "it was not on the older page")
         code, asked = self.part(old, 500)
         self.assertEqual((code, asked["key"]), (200, "500-%d" % ORPHAN["start"]))
-        self.assertIn("test processes", self.stop(old, kind="process", key=asked["key"])["problems"][-1], "the older page may still be acted on")
+        self.assertIn("test processes", self.stop({"id": asked["page"]}, kind="process", key=asked["key"])["problems"][-1], "the older page may still be acted on")
         self.assertEqual(self.part(page, 99999)[0], 400)
         code, asked = self.part(page, 301)
         self.assertEqual((code, asked["problems"]), (200, ["This is the session itself. Use the button of its row."]))
         self.assertEqual(self.activity(), [("refused", "process", "node.exe")], "a question is not logged until it is answered")
+
+    def test_two_windows_ask_about_the_same_process(self):
+        fake, self.monitor.only = Fake(), {301}
+        page = self.draw()
+        mine = self.part(page, 302)[1]
+        self.rows.append(proc(304, 302, "node.exe", 0.01))
+        self.draw()
+        other = self.part(page, 302)[1]
+        self.assertNotEqual(mine["page"], other["page"])
+        with mock.patch.object(screen.stop.run, "__defaults__", ((), None, fake.hold, lambda row: (1.0, False))):
+            self.assertIn("started something", self.stop({"id": mine["page"]}, kind="process", key=mine["key"])["problems"][0])
+            self.assertEqual(fake.ended, [])
+            self.assertEqual(self.stop({"id": other["page"]}, kind="process", key=other["key"])["outcome"], "stopped")
+        self.assertIn("too old", self.stop(page, kind="process", key=mine["key"])["problems"][0], "only a question can be answered")
 
     def test_a_question_or_an_answer_of_another_shape(self):
         page = self.draw()["id"]
