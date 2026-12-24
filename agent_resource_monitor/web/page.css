@@ -225,7 +225,7 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
 .tree { margin-top: 8px; max-height: 220px; overflow: auto; font-size: 13px; border: 1px solid var(--line-soft); border-radius: 6px; padding: 6px 10px; }
 .tree div { display: flex; justify-content: space-between; gap: 12px; }
 .risks { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--critical-ink); border-radius: 6px; }
-.risks[hidden] { display: none; }
+.facts[hidden], .risks[hidden] { display: none; }
 .risks ul { margin: 0 0 8px; padding-left: 18px; }
 .risks label { display: flex; gap: 8px; align-items: baseline; font-weight: 600; }
 #askResult p { margin: 12px 0 0; font-weight: 600; }

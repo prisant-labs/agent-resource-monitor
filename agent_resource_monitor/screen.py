@@ -50,7 +50,8 @@ class Monitor:
         self.drawn = collections.OrderedDict()  # {page id: {(kind, key): identity}}
         self.lock = threading.Lock()  # one reading or stop at a time
         self.last = None  # (awake clock, page)
-        self.latest = None  # (page id, its stop.Now, its usage, its time), for questions about one process
+        self.starts = {}  # {page id: {pid: start}}, for questions about one process
+        self.latest = None  # (stop.Now, usage, time) of the newest page
         self.changes = 0  # how often a setting was changed here
         self.past = history.History()
         self.clock = store.now_ms
@@ -83,8 +84,9 @@ class Monitor:
         page_id, there = secrets.token_hex(8), stop.Now(procs, rows)
         self.drawn[page_id] = {stop.ident(r): stop.identity(r, there) for r in rows if r["kind"] != "monitor"}
         while len(self.drawn) > KEPT:
-            self.drawn.popitem(last=False)
-        self.latest = page_id, there, use, now
+            self.starts.pop(self.drawn.popitem(last=False)[0])
+        self.starts[page_id] = {p: r["start"] for p, r in procs.items()}
+        self.latest = there, use, now
 
         groups = dict.fromkeys(owners.APPS, 0.0)
         for r in rows:
@@ -154,12 +156,12 @@ class Monitor:
     def ask(self, page_id, pid):
         """What a person needs to know before stopping one process of a drawn page, with what is below it."""
         with self.lock, contextlib.closing(self.connect()) as con:
-            if not self.latest or self.latest[0] != page_id:  # another window has read the PC since
+            if page_id not in self.starts:
                 raise store.Refused("This page is too old. Refresh it and try again.")
-            _, there, use, now = self.latest
-            target = there.part(pid)
+            there, use, now = self.latest  # it may be newer than the page, so the process has to be the same one
+            target = there.part(pid) if pid in there.procs and there.procs[pid]["start"] == self.starts[page_id].get(pid) else None
             if target is None:
-                raise store.Refused("This process is not on the page any more. Refresh it and try again.")
+                raise store.Refused("This process is not running any more.")
             why = stop.problems(target, there, store.settings(con)["never_stop"], self.me)
             if not why:
                 self.drawn[page_id][stop.ident(target)] = stop.identity(target, there)
@@ -167,7 +169,8 @@ class Monitor:
             cpu = use.cpu(target["pids"])
             row = {**target, "ram": sum(there.procs[p]["ws"] for p in target["pids"]), "cpu": cpu,
                    "commit": sum(there.procs[p]["priv"] for p in target["pids"])}
-            return {**self._row(row, there.procs, now, use), "app": None, "part_of": target["row"]["label"], "problems": why, "risks": self._risks(target, there),
+            return {**self._row(row, there.procs, now, use), "app": None, "pid": pid, "part_of": target["row"]["label"],
+                    "folder": (target["row"]["session"] or {}).get("cwd"), "problems": why, "risks": self._risks(target, there),
                     "cautions": stop.cautions(target, there, cpu), "others": stop.left_out(target, there),
                     "free": sum(mb for mb, _ in freed), "free_estimated": any(e for _, e in freed)}
 

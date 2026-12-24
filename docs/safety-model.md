@@ -83,8 +83,8 @@ The screen can stop any row of its list, or one process of a row, one at a time.
 
 - The monitor itself, and anything it runs inside.
 - Anything on the never-stop list, whose words are looked for in titles, folders and the names of all programs in the target. A session's own `claude.exe` does not count. A word such as `node` protects nearly every session. A target is also protected when something that was started from it is on the list. For one process, the title and folder of its session count too. The list is read once more right before the first process ends, so a word added while a stop is under way still counts.
-- A program in the Windows folder, except shells such as `cmd.exe`, when its row or one process of that row is chosen. What a session, a leftover or Codex started from there can end with it.
-- A program whose path Windows does not give, which is how it shows most programs of other users.
+- A row by name, or one of its processes, whose program is in the Windows folder, except shells such as `cmd.exe`. A tool from there that a session, a leftover or Codex started, such as `robocopy.exe`, belongs to them and can be stopped.
+- A row by name, or one of its processes, whose path Windows does not give. That is how it shows most programs of other users.
 - `conhost.exe` and `OpenConsole.exe` when they are chosen themselves, because every program in their window could end too.
 - A process of another user, or one that Windows protects or marks as critical. If that cannot be found out, it counts as critical.
 - A process whose start time is not known, and a session, leftover or Codex tree that is not one clear tree.
@@ -106,7 +106,7 @@ The question names each of these risks, and **Stop** works only after a box is t
 - A target that was restarted is refused.
 - A session that was idle in the question must still be idle, with the same time of its last change, whatever else was accepted. This is read once more after the stop is written down, right before the first process ends.
 - A new process prevents the stop, unless `working`, `unknown`, `codex` or `unsaved` was accepted. Programs at work start processes all the time. What the listed processes started in the same row then ends too, and the question says so.
-- A session or app that was started from the target since the question was opened prevents the stop.
+- A session or app that was started from the target since the question was opened prevents the stop, whatever was accepted. It does not matter whether it would end or go on.
 
 An idle session can still have background work under it. The question names whatever is not a known helper server, and says so when a leftover may still be in use.
 

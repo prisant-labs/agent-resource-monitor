@@ -363,6 +363,16 @@ class Risks(Case):
             result, fake = self.attempt(con, (*rows, tab), then_rows=rows, accept=["unsaved"])
             self.assertEqual((result["outcome"], len(fake.ended)), ("stopped", 5), "a browser opens tabs all the time")
 
+    def test_accepting_one_guest_does_not_accept_the_next(self):
+        window = proc(304, 302, "msedge.exe", 1, cmd="msedge.exe https://x")
+        app = proc(305, 302, "claude.exe", 0.1, exe="C:\\Program Files\\WindowsApps\\Claude_1\\claude.exe")
+        bare = proc(306, 302, "claude.exe", 0.1, cmd="claude.exe -p x")
+        odd = [session(ROOT, status="compacting")]
+        with database() as con:
+            self.refused(*self.attempt(con, (*TREE, window, app), then_rows=(*TREE, window), accept=["unsaved"]), "after this page was drawn")
+            self.refused(*self.attempt(con, (*TREE, bare), odd, TREE, odd, accept=["unknown"]), "after this page was drawn")
+            self.assertEqual(self.attempt(con, (*TREE, bare), odd, accept=["unknown"])[0]["outcome"], "stopped", "this one was in the question")
+
     def test_another_session_below(self):
         inner, third = proc(310, 303, "claude.exe", 1), proc(311, 303, "claude.exe", 0.5)
         files = [session(ROOT), session(inner, "s2", "Second")]
@@ -495,6 +505,17 @@ class Part(Case):
         procs, owned = owned_by((*TREE, inner), [session(ROOT), session(inner, "s2")])
         now = stop.Now(procs, owned)
         self.assertEqual((now.part(302)["pids"], codes(now.part(302), owned, procs)), ([302, 303], ["below"]))
+
+    def test_a_part_of_a_session_that_is_live_twice(self):
+        old, new = proc(401, 100, "claude.exe", 6), proc(301, 100, "claude.exe", 1)
+        procs, owned = owned_by([old, new, proc(402, 401, "node.exe", 1)], [session(old, status="busy"), session(new)])
+        now = stop.Now(procs, owned)
+        self.assertEqual(stop.problems(now.part(402), now, [], 900), ["Its processes do not form one clear tree."])
+
+    def test_a_windows_tool_that_a_session_started(self):
+        tool = proc(330, 301, "robocopy.exe", 1, exe="C:\\Windows\\System32\\robocopy.exe")
+        with database() as con:
+            self.assertEqual(self.attempt(con, (*TREE, tool), part=330)[1].ended, [330])
 
     def test_a_part_of_codex(self):
         from .test_helpers_and_titles import TREE as CODEX_TREE

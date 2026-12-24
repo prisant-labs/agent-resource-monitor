@@ -515,14 +515,20 @@ class Stopping(Case):
         self.assertEqual(fake.ended, [302])
         self.assertEqual([(a["outcome"], a["name"]) for a in self.draw()["activity"]], [("stopped", "cmd.exe"), ("refused", "cmd.exe")])
 
-    def test_a_question_about_a_process_needs_the_newest_page(self):
+    def test_a_question_about_a_process_of_an_older_page(self):
         old = self.draw()
+        self.rows[1] = dict(KID, start=KID["start"] + 10**8)  # the number now belongs to another process
+        self.rows.append(proc(303, 301, "node.exe", 1))
         page = self.draw()
         self.assertEqual([self.part(p, 302)[0] for p in (old, {"id": "made-up"}, page)], [400, 400, 200])
+        self.assertEqual([self.part(p, 303)[0] for p in (old, page)], [400, 200], "it was not on the older page")
+        code, asked = self.part(old, 500)
+        self.assertEqual((code, asked["key"]), (200, "500-%d" % ORPHAN["start"]))
+        self.assertIn("test processes", self.stop(old, kind="process", key=asked["key"])["problems"][-1], "the older page may still be acted on")
         self.assertEqual(self.part(page, 99999)[0], 400)
         code, asked = self.part(page, 301)
         self.assertEqual((code, asked["problems"]), (200, ["This is the session itself. Use the button of its row."]))
-        self.assertEqual(self.activity(), [], "a question is not logged until it is answered")
+        self.assertEqual(self.activity(), [("refused", "process", "node.exe")], "a question is not logged until it is answered")
 
     def test_a_question_or_an_answer_of_another_shape(self):
         page = self.draw()["id"]

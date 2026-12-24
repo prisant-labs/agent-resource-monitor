@@ -98,7 +98,8 @@ function stopCell(t) {
 const PART = cell(el("button", { class: "btn small", type: "button", "data-stop": true }, "Stop…"), true);
 
 function stopPart(r, p) {
-  const whole = r.tree.length === 1 || (r.kind === "session" && p.pid === r.tree[0].pid);
+  const byName = r.kind === "program" || r.kind === "browser";
+  const whole = r.tree.length === 1 || (!byName && !p.depth && r.tree.filter((q) => !q.depth).length === 1);
   if (whole || r.kind === "monitor") return cell("", true);
   const out = PART.cloneNode(true), button = out.firstChild;
   button.disabled = closed;
@@ -515,8 +516,7 @@ async function askPart(pid) {
   } catch (e) {
     if (mine !== wanted || asking) return;
     if (e.closed) return gone();
-    await load(true);
-    return notice(e.message);
+    target = { kind: "process", label: "", problems: [e.message], tree: [], commit: null };
   }
   if (mine === wanted && !asking) ask(target, drawn);
 }
@@ -526,9 +526,10 @@ function ask(t, drawn) {
   asking = { target: t, page: drawn, at: performance.now() };
   const session = t.kind === "session", never = t.problems.length > 0;
   $("askTitle").textContent = never ? "This cannot be stopped" : "Stop " + TARGET[t.kind][0] + "?";
-  $("askWhat").textContent = t.label;
-  $("askWhere").textContent = t.part_of ? "Part of " + t.part_of : where(t);
+  $("askWhat").textContent = t.label + (t.pid ? ", number " + t.pid : "");
+  $("askWhere").textContent = t.part_of ? "Part of " + [t.part_of, t.folder].filter(Boolean).join(", ") : where(t);
   $("askWhere").hidden = !$("askWhere").textContent;
+  $("askFacts").hidden = !t.tree.length;
   $("askFacts").replaceChildren(
     ...(typeof t.free === "number" ? fact("Would free", (t.free_estimated ? "about " : "") + gb(t.free) + " of RAM") : []),
     ...fact("Committed", gb(t.commit)),
@@ -544,22 +545,24 @@ function ask(t, drawn) {
   $("askSure").disabled = false;
   $("askAfter").hidden = never;
   $("askAfter").textContent = !session ? TARGET[t.kind][2] : t.started_by === "claude-desktop" ? "The conversation is kept. It stays in the Claude app, and a new message starts it again."
+      : !t.started_by ? "Nothing says what started this session, or whether its conversation can be continued."
       : "The conversation is kept, but this session was not started by the Claude app. Whatever started it will see it end.";
   const [summary, tree] = $("askTree").children;
   summary.textContent = "Show the " + many(t.tree.length, "process", "processes") + " that will end" +
-    (risky && t.risks.some((r) => r.code !== "below") ? ", with whatever they start until then" : "");
+    (risky && t.risks.some((r) => r.code !== "below") ? ", with whatever they start " +
+      (t.kind === "program" || t.kind === "browser" ? "under the same name" : "in this row") + " until then" : "");
   tree.replaceChildren(...t.tree.map((p) => {
-    const row = el("div", {}, el("span", {}, p.name + (p.what ? "  " + p.what : "")), el("span", { class: "num" }, gb(p.commit)));
+    const row = el("div", {}, el("span", {}, p.name + (p.what ? "  " + p.what : "") + ", number " + p.pid), el("span", { class: "num" }, gb(p.commit)));
     row.firstChild.style.paddingLeft = Math.min(p.depth, 8) * 14 + "px";
     return row;
   }));
   $("askTree").open = false;
   $("askTree").hidden = never;
   const others = never ? [] : t.others;
-  $("askOthers").firstElementChild.textContent = "Show what was started from it and is not in that list (" + plain(others.length) + ")";
+  $("askOthers").firstElementChild.textContent = "Show what goes on (" + plain(others.length) + ")";
   $("askOthers").lastElementChild.replaceChildren(...others.map((name) => el("div", {}, name)));
   $("askOthers").open = false;
-  $("askOthers").hidden = !others.length;
+  $("askOthers").hidden = $("askGoesOn").hidden = !others.length;
   $("askResult").replaceChildren();
   $("askGo").textContent = TARGET[t.kind][1];
   $("askGo").hidden = never;
@@ -596,7 +599,7 @@ async function go() {
   if (asking !== mine) return load(false);  // the question was closed meanwhile, and another may be open
   $("askResult").replaceChildren(...lines.map((text, i) => el("p", { class: (bad ? "bad" : "good") + (i ? " more" : "") }, text)));
   $("askGo").hidden = true;
-  $("askTree").hidden = $("askOthers").hidden = $("askRisks").hidden = true;
+  $("askTree").hidden = $("askOthers").hidden = $("askGoesOn").hidden = $("askRisks").hidden = true;
   $("askCancel").textContent = "Close";
   $("askCancel").disabled = false;
   $("askCancel").focus();

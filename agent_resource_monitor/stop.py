@@ -75,6 +75,15 @@ class Now:
         """The other rows with a person's work that were started from a target."""
         return {ident(self.of[p]) for p in self.others(target) if self.of[p]["kind"] in APPS} - {ident(row_of(target))}
 
+    def guests(self, target):
+        """The apps of a person, and the possible Claude sessions, that would end with a target of another kind."""
+        row = row_of(target)
+        if row["kind"] in (*BY_NAME, "claude-desktop"):  # these are of that kind themselves
+            found = [p for p in target["pids"] if _other_claude(self.procs[p]) and self.procs[p]["name"] != "claude.exe"]
+        else:
+            found = [p for p in target["pids"] if p != row["pids"][0] and (_other_claude(self.procs[p]) or owners.is_own_app(self.procs[p]))]
+        return {(p, self.procs[p]["start"]) for p in found}
+
     def part(self, pid):
         """A target for one process, with everything below it in the same row."""
         row = self.of.get(pid)
@@ -136,7 +145,7 @@ def problems(target, now, never_stop, me):
     out = []
     if not owners.ancestry(procs, me).isdisjoint(pids):
         out.append("This monitor runs inside it.")
-    if row["kind"] in ("session", "leftover", "codex") and target is row and len(roots(procs, pids)) != 1 \
+    if row["kind"] in ("session", "leftover", "codex") and len(roots(procs, row["pids"])) != 1 \
             or any(not procs[p]["start"] for p in pids):
         out.append("Its processes do not form one clear tree.")
     chosen = pids if row is target else pids[:1]
@@ -266,7 +275,7 @@ def identity(target, now):
             "session": start(row["pids"][0]) if s else None,
             "idle": bool(s) and s["status"] == "idle",
             "status_at": s["status_at_ms"] if s else None,
-            "apps_below": now.apps_below(target), "risks": {r["code"] for r in risks(target, now)}}
+            "apps_below": now.apps_below(target), "guests": now.guests(target), "risks": {r["code"] for r in risks(target, now)}}
 
 
 def find(now, key, then):
@@ -291,7 +300,7 @@ def changes(then, now, accepted):
         out.append("Its status changed after this page was drawn.")
     if now["pids"] - then["pids"] and accepted.isdisjoint(GROWS):
         out.append("It started something after this page was drawn. If this keeps happening, it is still doing work.")
-    if now["apps_below"] - then["apps_below"]:
+    if now["apps_below"] - then["apps_below"] or now["guests"] - then["guests"]:
         out.append("Another session or app was started from it after this page was drawn.")
     return out
 
