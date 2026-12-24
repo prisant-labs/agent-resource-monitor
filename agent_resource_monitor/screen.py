@@ -46,10 +46,11 @@ class Monitor:
         self.connect, self.read, self.read_sessions = connect, read, read_sessions
         self.me = os.getpid() if me is None else me
         self.log = log
-        self.only = only  # for tests: the only root processes that may ever be stopped
+        self.only = only  # for tests: nothing but these processes and what is below them may ever be stopped
         self.drawn = collections.OrderedDict()  # {page id: {(kind, key): identity}}
         self.lock = threading.Lock()  # one reading or stop at a time
         self.last = None  # (awake clock, page)
+        self.latest = None  # (page id, its stop.Now, its usage, its time), for questions about one process
         self.changes = 0  # how often a setting was changed here
         self.past = history.History()
         self.clock = store.now_ms
@@ -79,20 +80,19 @@ class Monitor:
         uss = {p: machine.uss_mb(procs[p]) for o in owned if o["kind"] in collector.USS_KINDS for p in o["pids"]}
         rows = collector.owner_rows(owned, reading, use, uss)
         now, m = machine.ft_to_ms(reading.wall_ft), reading.memory
-        page_id = secrets.token_hex(8)
-        self.drawn[page_id] = {(o["kind"], o["key"]): stop.identity(o, procs) for o in owned if o["kind"] in stop.KINDS}
+        page_id, there = secrets.token_hex(8), stop.Now(procs, rows)
+        self.drawn[page_id] = {stop.ident(r): stop.identity(r, there) for r in rows if r["kind"] != "monitor"}
         while len(self.drawn) > KEPT:
             self.drawn.popitem(last=False)
+        self.latest = page_id, there, use, now
 
         groups = dict.fromkeys(owners.APPS, 0.0)
         for r in rows:
             groups[owners.app_of(r["kind"], r["key"])] += r["commit"]
         listed = []
         for r in rows:
-            row = self._row(r, procs, now, use)
-            if r["kind"] in stop.KINDS:
-                row |= self._target(r, procs, now, stop.problems(r, owned, procs, settings["never_stop"], self.me))
-            elif r["kind"] == "codex":
+            row = self._row(r, procs, now, use) | self._target(r, there, now, settings["never_stop"])
+            if r["kind"] == "codex":
                 row["helpers"] = collector.helper_rows(procs, r, use, uss)
             listed.append(row)
         busiest = sorted((r for r in rows if r["cpu"]), key=lambda r: -r["cpu"])[:BUSIEST]
@@ -132,21 +132,46 @@ class Monitor:
             "age_ms": max(0, now - machine.ft_to_ms(start)) if start else None, "tree": tree,
         }
 
-    @staticmethod
-    def _target(r, procs, now, why):
-        """What the list also shows about an owner of a kind that can be stopped."""
-        s = r["session"] or {}
-        since = s.get("status_at_ms")
-        start = procs[r["pids"][0]]["start"]
-        return {
-            "folder": s.get("cwd"), "status": s.get("status"), "started_by": s.get("entrypoint"),
-            "idle_ms": max(0, now - since) if since and s.get("status") == "idle" else None,
-            "age_ms": max(0, now - machine.ft_to_ms(start)) if start else None,
-            "free": r["uss"], "free_estimated": bool(r["uss_estimated"]),
-            "problems": why, "cautions": stop.cautions(r, procs, r["cpu"]),
-        }
+    def _target(self, r, there, now, never_stop):
+        """What the page needs to know about an owner before it can be stopped."""
+        out = {"problems": stop.problems(r, there, never_stop, self.me)}
+        if not out["problems"]:
+            out |= {"risks": self._risks(r, there), "cautions": stop.cautions(r, there, r["cpu"]), "others": stop.left_out(r, there)}
+        if r["uss"] is not None:
+            out |= {"free": r["uss"], "free_estimated": bool(r["uss_estimated"])}
+        if r["kind"] in ("session", "leftover"):
+            s = r["session"] or {}
+            since, start = s.get("status_at_ms"), there.procs[r["pids"][0]]["start"]
+            out |= {"folder": s.get("cwd"), "status": s.get("status"), "started_by": s.get("entrypoint"),
+                    "idle_ms": max(0, now - since) if since and s.get("status") == "idle" else None,
+                    "age_ms": max(0, now - machine.ft_to_ms(start)) if start else None}
+        return out
 
-    def stop(self, page_id, kind, key):
+    @staticmethod
+    def _risks(target, there):
+        return [{"code": r["code"], "text": r["text"]} for r in stop.risks(target, there)]
+
+    def ask(self, page_id, pid):
+        """What a person needs to know before stopping one process of a drawn page, with what is below it."""
+        with self.lock, contextlib.closing(self.connect()) as con:
+            if not self.latest or self.latest[0] != page_id:  # another window has read the PC since
+                raise store.Refused("This page is too old. Refresh it and try again.")
+            _, there, use, now = self.latest
+            target = there.part(pid)
+            if target is None:
+                raise store.Refused("This process is not on the page any more. Refresh it and try again.")
+            why = stop.problems(target, there, store.settings(con)["never_stop"], self.me)
+            if not why:
+                self.drawn[page_id][stop.ident(target)] = stop.identity(target, there)
+            freed = [machine.uss_mb(there.procs[p]) for p in target["pids"]]
+            cpu = use.cpu(target["pids"])
+            row = {**target, "ram": sum(there.procs[p]["ws"] for p in target["pids"]), "cpu": cpu,
+                   "commit": sum(there.procs[p]["priv"] for p in target["pids"])}
+            return {**self._row(row, there.procs, now, use), "app": None, "problems": why, "risks": self._risks(target, there),
+                    "cautions": stop.cautions(target, there, cpu), "others": stop.left_out(target, there),
+                    "free": sum(mb for mb, _ in freed), "free_estimated": any(e for _, e in freed)}
+
+    def stop(self, page_id, kind, key, accept=()):
         """Stop what the person confirmed on a drawn page."""
         target = (kind, key)
         with self.lock, contextlib.closing(self.connect()) as con:
@@ -158,14 +183,14 @@ class Monitor:
             def look():
                 seen["reading"], owned = self._look(con)
                 return seen["reading"].procs, owned
-            result = stop.run(con, target, then, look, self._status_now, self.me, self.only)
+            result = stop.run(con, target, then, look, self._status_now, self.me, accept, self.only)
             self.last = None
-            before = result.pop("pids", None)
+            before, seen = result.pop("pids", None), result.pop("seen", None)
             if before:  # look again, both to refresh the page and to see what is left
                 result["still_there"] = None  # not known, until the PC has been read
                 try:
                     reading, owned = self._look(con)
-                    result["still_there"] = stop.still_there(before, reading.procs)
+                    result["still_there"] = stop.still_there(before, seen, reading.procs)
                     self._draw(con, reading, owned)
                 except Exception as e:  # the stop is over, and what it did must reach the page
                     self.log("screen, after a stop: %s: %s" % (type(e).__name__, e))
@@ -182,8 +207,9 @@ class Monitor:
     def cancel(self, page_id, kind, key):
         """Record that a person opened the question and said no."""
         with contextlib.closing(self.connect()) as con:
-            if (kind, key) in self.drawn.get(page_id, {}):
-                stop.log(con, (kind, key), "cancelled")
+            then = self.drawn.get(page_id, {}).get((kind, key))
+            if then:
+                stop.log(con, (kind, key), "cancelled", name=then["name"])
         return {}
 
     def keep_view(self, choices):
@@ -246,7 +272,8 @@ def recent(con):
     """The last things done here or noticed by the collector, newest first."""
     rows = con.execute(
         "SELECT a.ts_ms, a.kind, a.outcome, "
-        "CASE a.kind WHEN 'setting' THEN a.target_key ELSE COALESCE(s.title, o.label, a.target_kind, '') END, a.would_free_mb, "
+        "CASE a.kind WHEN 'setting' THEN a.target_key ELSE COALESCE(s.title, o.label, "
+        "CASE WHEN a.target_kind IN ('program', 'process') THEN a.target_key END, a.target_kind, '') END, a.would_free_mb, "
         "COALESCE(NULLIF(a.checks, '[]'), a.detail, '') FROM activity a "
         "LEFT JOIN session s ON a.target_kind = 'session' AND s.session_id = a.target_key "
         "LEFT JOIN owner o ON o.kind = a.target_kind AND o.key = a.target_key "
@@ -358,7 +385,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._allowed(post=True):
             return self._json(403, {"error": "refused"})
         monitor = self.server.monitor
-        work = {"/api/stop": monitor.stop, "/api/cancel": monitor.cancel, "/api/view": monitor.keep_view,
+        work = {"/api/stop": monitor.stop, "/api/ask": monitor.ask, "/api/cancel": monitor.cancel, "/api/view": monitor.keep_view,
                 "/api/setting": monitor.change_setting, "/api/never-stop": monitor.change_never_stop}.get(self.path)
         if work is None:
             return self._json(404, {"error": "not found"})
@@ -378,10 +405,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 args = [data["add"], data["word"], data.get("confirm")]
                 if not isinstance(args[0], bool) or not isinstance(args[1], str):
                     raise ValueError
+            elif self.path == "/api/ask":
+                args = [data["page"], data["pid"]]
+                if not isinstance(args[0], str) or type(args[1]) is not int:
+                    raise ValueError
             else:
                 args = [data[k] for k in ("page", "kind", "key")]
-                if not all(isinstance(a, str) for a in args):
+                accept = data.get("accept", [])
+                if not all(isinstance(a, str) for a in args) or not isinstance(accept, list) or not all(isinstance(a, str) for a in accept):
                     raise ValueError
+                if self.path == "/api/stop":
+                    args.append(accept)
         except (ValueError, KeyError, TypeError, RecursionError):
             return self._json(400, {"error": "bad request"})
         if self.path not in ("/api/stop", "/api/cancel"):  # these can wait for the database, and a stop must not wait for them

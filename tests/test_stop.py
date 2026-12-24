@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -56,19 +57,30 @@ def owned_by(rows, files=(), me=900):
 
 
 def find(owned, kind):
-    got, = [o for o in owned if o["kind"] == kind]
+    got, = [o for o in owned if o["kind"] == kind or o["key"] == kind + ".exe"]
     return got
+
+
+def every(owner, owned, procs, words=()):
+    """All that stands in the way of a stop to which nobody has agreed yet."""
+    now = stop.Now(procs, owned)
+    return stop.problems(owner, now, words, 900) + [r["why"] for r in stop.risks(owner, now)]
+
+
+def codes(owner, owned, procs):
+    return [r["code"] for r in stop.risks(owner, stop.Now(procs, owned))]
 
 
 class Case(unittest.TestCase):
 
-    def attempt(self, con, rows=TREE, files=None, then_rows=None, then_files=None, fake=None, status=None, target=None, **kw):
+    def attempt(self, con, rows=TREE, files=None, then_rows=None, then_files=None, fake=None, status=None, target=None, part=None, **kw):
         """Draw the page with `then_*`, then try to stop with what is there now."""
         files = [session(ROOT)] if files is None else files
         procs, owned = owned_by(then_rows or rows, files if then_files is None else then_files)
-        owner = find(owned, target or "session")
+        then = stop.Now(procs, owned)
+        owner = then.part(part) if part else find(owned, target or "session")
         fake = fake or Fake()
-        result = stop.run(con, (owner["kind"], owner["key"]), stop.identity(owner, procs), lambda: owned_by(rows, files),
+        result = stop.run(con, stop.ident(owner), stop.identity(owner, then), lambda: owned_by(rows, files),
                           lambda sid: status or ("idle", 1), me=900, hold=fake.hold, uss_of=lambda r: (r["priv"] / 2, False), **kw)
         self.assertEqual(fake.open, set(), "every handle is closed")
         return result, fake
@@ -173,7 +185,7 @@ class WhatIsRefused(Case):
                 seen.append((root, one(con, "SELECT outcome FROM activity")))
                 return "idle", 1
             fake, (procs, owned) = Fake(), owned_by(TREE, [session(ROOT)])
-            stop.run(con, ("session", "s1"), stop.identity(find(owned, "session"), procs), lambda: (procs, owned), status,
+            stop.run(con, ("session", "s1"), stop.identity(find(owned, "session"), stop.Now(procs, owned)), lambda: (procs, owned), status,
                      me=900, hold=fake.hold, uss_of=lambda r: (1.0, False))
             self.assertEqual(seen, [((301, ROOT["start"]), ("started",))])
 
@@ -184,7 +196,7 @@ class WhatIsRefused(Case):
             def uss_of(_row):  # the last thing before the log is written
                 store.add_never_stop(con, "parser")
                 return 1.0, False
-            result = stop.run(con, ("session", "s1"), stop.identity(find(owned, "session"), procs), lambda: (procs, owned),
+            result = stop.run(con, ("session", "s1"), stop.identity(find(owned, "session"), stop.Now(procs, owned)), lambda: (procs, owned),
                               lambda root: self.fail("the list is looked at first"), me=900, hold=fake.hold, uss_of=uss_of)
             self.refused(result, fake, "never-stop list")
             self.assertEqual(fake.open, set(), "every handle is closed")
@@ -198,7 +210,7 @@ class WhatIsRefused(Case):
         with database() as con, self.assertNoLogs():
             def look():
                 raise machine.ReadError("ZZMARKERZZ")
-            result = stop.run(con, ("session", "s1"), {}, look, None, me=900)
+            result = stop.run(con, ("session", "s1"), {"name": "claude.exe", "risks": set()}, look, None, me=900)
             self.assertEqual((result["outcome"], one(con, "SELECT outcome FROM activity")), ("refused", ("refused",)))
             self.assertNotIn("ZZMARKERZZ", str(con.execute("SELECT * FROM activity").fetchall()))
 
@@ -226,7 +238,7 @@ class WhatIsRefused(Case):
     def test_what_the_never_stop_list_is_compared_with(self):
         def why(rows, files, words, kind):
             procs, owned = owned_by(rows, files)
-            return stop.problems(find(owned, kind), owned, procs, words, 900)
+            return every(find(owned, kind), owned, procs, words)
         listed = ["It is on your never-stop list."]
         git, app = proc(501, 500, "git.exe", 1), proc(304, 301, "ollama.exe", 1)
         self.assertEqual(why([ORPHAN, git], [], ["GIT"], "leftover"), listed)
@@ -242,7 +254,7 @@ class WhatIsRefused(Case):
                              ("C:\\x\\claude.exe --ant-search-server", True), ('"C:\\a b\\claude.exe" --ant-search-server --x', True)):
             for parent, files, kind in ((302, [session(ROOT)], "session"), (500, [], "leftover")):
                 procs, owned = owned_by((*TREE, ORPHAN, proc(304, parent, "claude.exe", 1, cmd=cmd)), files)
-                why = stop.problems(find(owned, kind), owned, procs, [], 900)
+                why = every(find(owned, kind), owned, procs)
                 self.assertEqual(why, [] if allowed else ["Another Claude session may be running inside it."], (cmd, kind))
 
     def test_a_claude_that_node_runs(self):
@@ -251,28 +263,28 @@ class WhatIsRefused(Case):
                                   ((ORPHAN, proc(501, 500, "node.exe", 1, cmd=cmd)), [], "leftover"),
                                   ((proc(500, 999, "node.exe", cmd=cmd),), [], "leftover")):
             procs, owned = owned_by(rows, files)
-            self.assertEqual(stop.problems(find(owned, kind), owned, procs, [], 900), ["Another Claude session may be running inside it."])
+            self.assertEqual(every(find(owned, kind), owned, procs), ["Another Claude session may be running inside it."])
         procs, owned = owned_by((dict(ROOT, name="node.exe", cmd=cmd),), [session(ROOT)])
-        self.assertEqual(stop.problems(find(owned, "session"), owned, procs, [], 900), [], "the session itself")
+        self.assertEqual(every(find(owned, "session"), owned, procs), [], "the session itself")
 
     def test_what_the_monitor_runs_inside(self):
         with database() as con:
             inside = dict(ME, ppid=302)
             procs, owned = table(*TREE, inside), None
             owned = owners.assign(procs, [session(ROOT)], NOW, monitor_pid=900)[0]
-            why = stop.problems(find(owned, "session"), owned, procs, [], 900)
+            why = every(find(owned, "session"), owned, procs)
             self.assertEqual(why, ["This monitor runs inside it."])
 
     def test_a_session_with_another_one_inside(self):
         inner = proc(310, 303, "claude.exe", 1)
         procs, owned = owned_by((*TREE, inner), [session(ROOT), session(inner, "s2")])
-        why = {o["key"]: stop.problems(o, owned, procs, [], 900) for o in owned if o["kind"] == "session"}
-        self.assertEqual(why, {"s1": ["Another session runs inside it."], "s2": []})
+        why = {o["key"]: every(o, owned, procs) for o in owned if o["kind"] == "session"}
+        self.assertEqual(why, {"s1": ["Another session or app was started from it."], "s2": []})
 
     def test_a_session_live_twice_is_not_one_tree(self):
         twin = proc(305, 100, "claude.exe", 1)
         procs, owned = owned_by((*TREE, twin), [session(ROOT), session(twin)])
-        self.assertIn("Its processes do not form one clear tree.", stop.problems(find(owned, "session"), owned, procs, [], 900))
+        self.assertIn("Its processes do not form one clear tree.", every(find(owned, "session"), owned, procs))
 
     def test_your_browser_or_the_claude_app_inside_a_session(self):
         app = "C:\\Program Files\\WindowsApps\\Claude_1\\claude.exe"
@@ -291,25 +303,211 @@ class WhatIsRefused(Case):
                              (proc(304, 302, "chrome.exe", 1, cmd="chrome.exe --type=gpu"), True)):
             procs, owned = owned_by((*TREE, row), [session(ROOT)])
             self.assertIn(304, find(owned, "session")["pids"])
-            self.assertEqual(stop.problems(find(owned, "session"), owned, procs, [], 900), [] if allowed else
+            self.assertEqual(every(find(owned, "session"), owned, procs), [] if allowed else
                              ["A browser window or the Claude app was opened from it, and would close too."], row["cmd"])
-
-    def test_anything_that_is_not_a_session_or_a_leftover(self):
-        procs, owned = owned_by([proc(400, 100, "codex.exe"), proc(401, 100, "msedge.exe"), proc(402, 100, "a.exe")])
-        for o in owned:
-            self.assertEqual(len(stop.problems(o, owned, procs, [], 900)), 1, o["kind"])
 
     def test_the_guard_for_tests(self):
         with database() as con:
-            self.refused(*self.attempt(con, only={999}), "test processes")
-            self.assertEqual(self.attempt(con, only={301})[0]["outcome"], "stopped")
+            result, fake = self.attempt(con, only=set())
+            self.assertEqual((result["outcome"], fake.ended), ("refused", []))
+            result, fake = self.attempt(con, only={GRANDKID["pid"]})  # not all of the tree
+            self.assertEqual((result["outcome"], fake.ended), ("refused", []))
+            result, fake = self.attempt(con, only={ROOT["pid"]})
+            self.assertEqual((result["outcome"], len(fake.ended)), ("stopped", 3))
+
+    def test_the_guard_for_tests_looks_at_every_process_and_not_at_the_first(self):
+        mine, other = proc(301, 100, "python.exe"), proc(400, 100, "python.exe")
+        self.assertEqual(stop.outside(table(mine, other), [301, 400], {301}), [400])
+        self.assertEqual(stop.outside(table(mine, proc(302, 301, "x.exe", 1)), [301, 302], {301}), [])
+        self.assertEqual(stop.outside(table(mine), [301], set()), [301])
+
+
+PAGE = "C:\\Program Files\\App\\app.exe"
+CHROME = proc(320, 303, "chrome-headless-shell.exe", 0.5, priv=50)
+TAB = proc(321, 320, "chrome-headless-shell.exe", 0.4, priv=30)
+WORKING = (*TREE, CHROME, TAB)
+
+
+class Risks(Case):
+    """What was refused before, and now needs a person to accept what can be lost."""
+
+    def test_a_working_session_ends_only_when_that_was_accepted(self):
+        for status in ("busy", "waiting"):
+            files = [session(ROOT, status=status)]
+            with database() as con:
+                self.refused(*self.attempt(con, files=files, accept=["unsaved", "below", "x"]), "It is wa" if status == "waiting" else "working")
+                result, fake = self.attempt(con, files=files, accept=["working"])
+                self.assertEqual((result["outcome"], fake.ended), ("stopped", [301, 302, 303]), "parents first")
+                self.assertEqual(con.execute("SELECT outcome, checks, detail FROM activity").fetchall()[1:], [("stopped", "[]", "Accepted: working")])
+
+    def test_a_working_session_may_change_until_then_but_not_be_another_one(self):
+        busy, later = session(ROOT, status="busy"), dict(session(ROOT, status="busy"), status_at_ms=9)
+        with database() as con:
+            result, fake = self.attempt(con, WORKING, [later], TREE, [busy], accept=["working"])
+            self.assertEqual((result["outcome"], fake.ended), ("stopped", [301, 302, 303, 320, 321]))
+            restarted = dict(ROOT, start=ROOT["start"] + 10**8)
+            self.refused(*self.attempt(con, [restarted], [session(restarted, status="busy")], [ROOT], [busy], accept=["working"]), "restarted")
+
+    def test_nobody_can_accept_what_the_question_did_not_say(self):
+        with database() as con:
+            result, fake = self.attempt(con, files=[session(ROOT, status="busy")], then_files=[session(ROOT)], accept=["working"])
+            self.refused(result, fake, "It is working.")
+
+    def test_an_idle_session_that_wakes_up_is_safe_whatever_else_was_accepted(self):
+        browser = proc(304, 302, "msedge.exe", 1, cmd="msedge.exe https://x")
+        rows, moved = (*TREE, browser), dict(session(ROOT), status_at_ms=2)
+        with database() as con:
+            self.refused(*self.attempt(con, rows, [moved], rows, [session(ROOT)], accept=["unsaved"]), "status changed after")
+            self.refused(*self.attempt(con, rows, status=("busy", 5), accept=["unsaved"]), "changed just now")
+            tab = proc(305, 304, "msedge.exe", 0.1, cmd="msedge.exe --type=renderer")
+            result, fake = self.attempt(con, (*rows, tab), then_rows=rows, accept=["unsaved"])
+            self.assertEqual((result["outcome"], len(fake.ended)), ("stopped", 5), "a browser opens tabs all the time")
+
+    def test_another_session_below(self):
+        inner, third = proc(310, 303, "claude.exe", 1), proc(311, 303, "claude.exe", 0.5)
+        files = [session(ROOT), session(inner, "s2", "Second")]
+        with database() as con:
+            def go(rows, files, **kw):
+                procs, owned = owned_by((*TREE, inner), [session(ROOT), session(inner, "s2", "Second")])
+                now, fake = stop.Now(procs, owned), Fake()
+                target = now.of[301]
+                result = stop.run(con, stop.ident(target), stop.identity(target, now), lambda: owned_by(rows, files), lambda root: ("idle", 1),
+                                  me=900, hold=fake.hold, uss_of=lambda r: (1.0, False), **kw)
+                return result, fake
+            self.refused(*go((*TREE, inner), files), "Another session or app")
+            self.refused(*go((*TREE, inner, third), [*files, session(third, "s3")], accept=["below"]), "after this page was drawn")
+            self.refused(*go((*TREE, inner, proc(306, 303, "x.exe", 0.1)), files, accept=["below"]), "started something")
+            result, fake = go((*TREE, inner), files, accept=["below"])
+            self.assertEqual((result["outcome"], fake.ended), ("stopped", [301, 302, 303]), "the other session is left alone")
+
+    def test_which_risks_there_are(self):
+        app = proc(400, 100, "claude.exe", exe="C:\\Program Files\\WindowsApps\\Claude_1\\claude.exe")
+        under = dict(ROOT, ppid=400)
+        for rows, files, kind, expected in (
+                (TREE, [session(ROOT)], "session", []), ([ORPHAN], [], "leftover", []),
+                ([proc(401, 100, "codex.exe")], [], "codex", ["codex"]), ([proc(402, 100, "msedge.exe", exe=PAGE)], [], "browser", ["unsaved"]),
+                ([proc(403, 100, "a.exe", exe=PAGE)], [], "program", ["unsaved"]), ([app], [], "claude-desktop", ["unsaved"]),
+                ([app, under], [session(under)], "claude-desktop", ["unsaved", "below"]),
+                ([proc(404, 100, "claude.exe", exe=PAGE)], [], "program", ["unknown", "unsaved"])):
+            procs, owned = owned_by(rows, files)
+            self.assertEqual(codes(find([o for o in owned if o["key"] not in ("explorer.exe", "system", "python.exe")], kind), owned, procs), expected, kind)
+
+    def test_no_reason_that_is_logged_holds_a_title_or_a_folder(self):
+        inner = proc(310, 303, "claude.exe", 1)
+        with database() as con:
+            procs, owned = owned_by((*TREE, inner), [session(ROOT, title="ZZTITLE", status="busy"), session(inner, "s2", "ZZTITLE")])
+            now = stop.Now(procs, owned)
+            for target in (now.of[301], now.part(303)):
+                then, fake = stop.identity(target, now), Fake()
+                for accept in ((), then["risks"]):
+                    stop.run(con, stop.ident(target), then, lambda: (procs, owned), None, me=900, accept=accept, hold=fake.hold, uss_of=lambda r: (1.0, False))
+            text = str(con.execute("SELECT * FROM activity").fetchall())
+            self.assertIn("Accepted: below, working", text)
+            for private in ("ZZTITLE", "demo"):
+                self.assertNotIn(private, text)
+            self.assertEqual(stop.left_out(now.of[301], now), ["ZZTITLE"], "the question may name it")
+
+
+class ByName(Case):
+    """A row that gathers every process of one name."""
+    OLD, OTHER = proc(601, 100, "tool.exe", 5, exe=PAGE), proc(602, 100, "tool.exe", 4, exe=PAGE)
+
+    def test_only_what_was_on_the_page_and_what_that_has_started(self):
+        child, stranger = proc(603, 601, "tool.exe", 0.1, exe=PAGE), proc(604, 100, "tool.exe", 0.1, exe=PAGE)
+        with database() as con:
+            result, fake = self.attempt(con, [self.OLD, child, stranger], [], [self.OLD, self.OTHER], target="tool", accept=["unsaved"])
+            self.assertEqual((result["outcome"], fake.ended), ("stopped", [601, 603]))
+            self.refused(*self.attempt(con, [stranger], [], [self.OLD], target="tool", accept=["unsaved"]), "not running any more")
+            again = dict(self.OLD, start=self.OLD["start"] + 10**8)
+            self.refused(*self.attempt(con, [again], [], [self.OLD], target="tool", accept=["unsaved"]), "not running any more")
+            self.refused(*self.attempt(con, [self.OLD], [], target="tool"), "unsaved work")
+            self.assertEqual(one(con, "SELECT DISTINCT target_kind, target_key FROM activity"), ("program", "tool.exe"))
+
+    def test_what_a_launcher_started_goes_on(self):
+        opened, console = proc(605, 601, "editor.exe", 1, exe=PAGE), proc(606, 601, "conhost.exe", 1)
+        with database() as con:
+            result, fake = self.attempt(con, [self.OLD, opened, console], [], target="tool", accept=["unsaved"])
+            self.assertEqual((result["outcome"], fake.ended), ("stopped", [601]))
+        procs, owned = owned_by([self.OLD, opened, console])
+        self.assertEqual(stop.left_out(find(owned, "tool"), stop.Now(procs, owned)), ["editor.exe"])
+
+    def test_what_can_never_be_stopped(self):
+        system = "C:\\Windows\\System32\\"
+        for name, exe, text in (("svchost.exe", "", "Windows protects it"), ("explorer2.exe", "c:\\WINDOWS\\explorer2.exe", "part of Windows"),
+                                ("notes.exe", system + "notes.exe", "part of Windows"), ("cmd.exe", system + "cmd.exe", None),
+                                ("powershell.exe", system + "WindowsPowerShell\\v1.0\\powershell.exe", None), ("conhost.exe", system + "conhost.exe", "in its window"),
+                                ("openconsole.exe", PAGE, "in its window"), ("a.exe", "D:\\windows.old\\a.exe", None)):
+            procs, owned = owned_by([proc(610, 100, name, 0.1, exe=exe), proc(611, 100, name, 0.1, exe=PAGE)])
+            row = next(o for o in owned if 610 in o["pids"])
+            why = stop.problems(row, stop.Now(procs, owned), [], 900)
+            self.assertEqual(len(why), 1 if text else 0, (name, why))
+            self.assertIn(text or "", "".join(why))
+
+    def test_the_monitor(self):
+        host = proc(620, 100, "tray.exe", 6, exe=PAGE)
+        procs = table(host, dict(ME, ppid=620))
+        owned = owners.assign(procs, [], NOW, monitor_pid=900)[0]
+        now = stop.Now(procs, owned)
+        self.assertEqual(stop.problems(now.of[620], now, [], 900), ["This monitor runs inside it."])
+        self.assertEqual(stop.problems(now.of[900], now, [], 900), ["This is the monitor itself."])
+        self.assertEqual(stop.problems(now.part(900), now, [], 900), ["This is the monitor itself."])
+
+    def test_the_never_stop_list_also_protects_what_was_started_from_it(self):
+        app = proc(400, 100, "claude.exe", 6, exe="C:\\Program Files\\WindowsApps\\Claude_1\\claude.exe")
+        under = dict(ROOT, ppid=400)
+        procs, owned = owned_by([app, under, KID, GRANDKID], [session(under)])
+        now = stop.Now(procs, owned)
+        self.assertEqual(stop.problems(now.of[400], now, ["parser"], 900), ["Something that was started from it is on your never-stop list."])
+        self.assertEqual(stop.problems(now.of[400], now, ["desktop app"], 900), ["It is on your never-stop list."])
+        self.assertEqual(stop.problems(now.of[400], now, ["other"], 900), [])
+
+
+class Part(Case):
+    """One process of a row, with what is below it."""
+
+    def test_the_browsers_of_a_working_session_end_and_the_session_goes_on(self):
+        files = [session(ROOT, status="busy")]
+        with database() as con:
+            self.refused(*self.attempt(con, WORKING, files, part=320), "It is working.")
+            result, fake = self.attempt(con, WORKING, files, part=320, accept=["working"])
+            self.assertEqual((result["outcome"], fake.ended, result["commit_mb"]), ("stopped", [320, 321], 80))
+            self.assertEqual(con.execute("SELECT DISTINCT target_kind, target_key, title FROM activity").fetchall(),
+                             [("process", "chrome-headless-shell.exe", None)])
+
+    def test_a_process_of_an_idle_session_needs_no_second_yes_but_keeps_the_checks(self):
+        with database() as con:
+            self.assertEqual(self.attempt(con, part=302)[1].ended, [303, 302])
+            self.refused(*self.attempt(con, part=302, status=("busy", 1)), "changed just now")
+            self.refused(*self.attempt(con, part=302, files=[dict(session(ROOT), status_at_ms=2)], then_files=[session(ROOT)]), "status changed after")
+            self.refused(*self.attempt(con, (*TREE, proc(307, 303, "x.exe", 0.1)), then_rows=TREE, part=302), "started something")
+            self.refused(*self.attempt(con, [ROOT, dict(KID, start=KID["start"] + 10**8)], then_rows=TREE, part=302), "not running any more")
+
+    def test_what_protects_the_row_protects_its_parts(self):
+        procs, owned = owned_by(TREE, [session(ROOT)])
+        now = stop.Now(procs, owned)
+        for word in ("parser", "demo", "cmd"):
+            self.assertEqual(stop.problems(now.part(302), now, [word], 900), ["It is on your never-stop list."], word)
+        self.assertEqual(stop.problems(now.part(301), now, [], 900), ["This is the session itself. Use the button of its row."])
+        self.assertIsNone(now.part(12345))
+
+    def test_a_part_never_leaves_its_row(self):
+        inner = proc(310, 303, "claude.exe", 1)
+        procs, owned = owned_by((*TREE, inner), [session(ROOT), session(inner, "s2")])
+        now = stop.Now(procs, owned)
+        self.assertEqual((now.part(302)["pids"], codes(now.part(302), owned, procs)), ([302, 303], ["below"]))
+
+    def test_a_part_of_codex(self):
+        from .test_helpers_and_titles import TREE as CODEX_TREE
+        procs, owned = owned_by(CODEX_TREE)
+        row = find(owned, "codex")
+        self.assertEqual(codes(stop.Now(procs, owned).part(row["pids"][-1]), owned, procs), ["codex"])
 
 
 class Cautions(unittest.TestCase):
 
     def of(self, kind, rows, files=(), cpu=0):
         procs, owned = owned_by(rows, files)
-        return stop.cautions(find(owned, kind), procs, cpu)
+        return stop.cautions(find(owned, kind), stop.Now(procs, owned), cpu)
 
     def test_only_what_is_not_a_known_helper(self):
         own = proc(304, 301, "claude.exe", cmd="C:\\x\\claude-code\\2\\claude.exe --ant-search-server")
@@ -357,7 +555,9 @@ class LastMoment(unittest.TestCase):
         before = {(301, ROOT["start"]), (302, KID["start"])}
         late = proc(700, 302, "node.exe", 0.001)
         older_than_its_parent_number = proc(701, 302, "x.exe", 400)
-        self.assertEqual(stop.still_there(before, table(late, older_than_its_parent_number, dict(KID))), 1)
+        known = proc(702, 302, "editor.exe", 0.5)  # it was there before, and goes on
+        seen = before | {(702, known["start"])}
+        self.assertEqual(stop.still_there(before, seen, table(late, older_than_its_parent_number, known, dict(KID))), 1)
 
 
 SLEEPER = "import time; time.sleep(60)"
@@ -395,10 +595,48 @@ class RealProcesses(unittest.TestCase):
             owner, = [o for o in owned if o["key"] == "s1"]
             self.assertEqual(set(owner["pids"]), {p.pid for p in tree})
             self.assertEqual(sum(p.name().startswith("python") for p in tree), 2)
-            result = stop.run(con, ("session", "s1"), stop.identity(owner, procs), look, lambda sid: ("idle", 1), me=-1, only={root.pid})
+            result = stop.run(con, ("session", "s1"), stop.identity(owner, stop.Now(procs, owned)), look, lambda sid: ("idle", 1), me=-1, only={root.pid})
             self.assertEqual((result["outcome"], result["problems"]), ("stopped", []))
             self.assertEqual({p.is_running() for p in tree}, {False})
             self.assertEqual({p.is_running() for p in neighbour}, {True})
+
+    def test_a_program_that_starts_its_helper_again_and_the_guard(self):
+        import psutil
+        again = "import subprocess, sys\nprint('up', flush=True)\nfor _ in range(60): subprocess.run([sys._base_executable, '-c', %r])" % SLEEPER
+        root = subprocess.Popen([PYTHON, "-c", again], stdout=subprocess.PIPE, creationflags=machine.NO_WINDOW)
+        me = psutil.Process(root.pid)
+        try:
+            root.stdout.readline()
+            for _ in range(50):
+                if any(c.name().startswith("python") for c in me.children()):
+                    break
+                time.sleep(0.1)
+
+            def look():
+                procs, now = machine.read_processes()
+                return procs, owners.assign(procs, [], now, monitor_pid=-1)[0]
+            now = stop.Now(*look())
+            row = now.of[root.pid]
+            if row["kind"] == "program":  # holds every python.exe of this PC, and the one that runs this test
+                self.assertIn(os.getpid(), row["pids"])
+                with database() as con:
+                    result = stop.run(con, stop.ident(row), stop.identity(row, now), lambda: (now.procs, now.owned), None, me=-1,
+                                      accept=["unsaved", "below", "unknown"], only={root.pid}, hold=lambda r: self.fail("nothing may be opened"))
+                    self.assertIn("test processes", result["problems"][-1])
+            part = now.part(root.pid)
+            with database() as con:
+                then = stop.identity(part, now)
+                result = stop.run(con, stop.ident(part), then, look, lambda root: ("idle", None), me=-1, accept=then["risks"], only={root.pid})
+            self.assertEqual((result["outcome"], result["problems"]), ("stopped", []))
+            time.sleep(0.3)
+            procs, _ = machine.read_processes()
+            self.assertEqual(stop.still_there(result["pids"], result["seen"], procs), 0, "it had no time to start another")
+        finally:
+            for q in [*(me.children(recursive=True) if root.poll() is None else []), me]:
+                with contextlib.suppress(psutil.Error):
+                    q.kill()
+            root.wait()
+            root.stdout.close()
 
     def test_a_reused_or_foreign_process_is_never_opened_for_ending(self):
         with family() as (root, _):
@@ -429,6 +667,7 @@ class Hold(unittest.TestCase):
         self.api.OpenProcess.return_value = 77
         self.api.WaitForSingleObject.return_value = 258  # it is running
         self.api.TerminateProcess.return_value = 1
+        self.set_critical(0)
         for target, kw in (("_process_api", {"return_value": self.api}), ("_user_of", {"return_value": "me"})):
             patch = mock.patch.object(machine, target, **kw)
             patch.start()
@@ -440,6 +679,20 @@ class Hold(unittest.TestCase):
             created._obj.dwHighDateTime, created._obj.dwLowDateTime = start >> 32, start & 0xFFFFFFFF
             return 1
         self.api.GetProcessTimes.side_effect = answer
+
+    def set_critical(self, value, known=1):
+        def answer(handle, critical):
+            critical._obj.value = value
+            return known
+        self.api.IsProcessCritical.side_effect = answer
+
+    def test_a_process_that_windows_needs_is_never_opened_for_ending(self):
+        for value, known in ((1, 1), (0, 0)):  # it is critical, or Windows does not say
+            self.set_critical(value, known)
+            self.api.CloseHandle.reset_mock()
+            with self.assertRaisesRegex(machine.StopError, "Windows needs"):
+                machine.hold(ROOT)
+            self.api.CloseHandle.assert_called_once_with(77)
 
     def test_the_right_process_is_opened_ended_and_closed(self):
         held = machine.hold(ROOT)

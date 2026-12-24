@@ -323,6 +323,7 @@ def _process_api():
     k.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
     k.WaitForSingleObject.argtypes, k.WaitForSingleObject.restype = [w.HANDLE, w.DWORD], w.DWORD
     k.CloseHandle.argtypes = [w.HANDLE]
+    k.IsProcessCritical.argtypes = [w.HANDLE, ctypes.POINTER(w.BOOL)]
     return k
 
 
@@ -358,7 +359,8 @@ def _user_of(handle):
 def hold(row):
     """Open a process so that it can be ended, or None when it has exited already.
 
-    Raises StopError unless it is certainly the process in `row` and belongs to this user.
+    Raises StopError unless it is certainly the process in `row`, belongs to this user and is not
+    one whose end would stop Windows itself.
     """
     api = _process_api()
     terminate, limited, synchronize, no_such_process = 0x1, 0x1000, 0x100000, 87
@@ -378,6 +380,9 @@ def hold(row):
             own = False
         if not own:
             raise StopError("%s does not belong to you." % row["name"])
+        critical = ctypes.wintypes.BOOL(True)
+        if not api.IsProcessCritical(handle, ctypes.byref(critical)) or critical.value:
+            raise StopError("Windows needs %s to keep running." % row["name"])
         return held
     except StopError:
         held.close()

@@ -34,7 +34,8 @@ const api = (() => {
   return {
     page: (fresh) => ask(fresh ? "/api/page?fresh" : "/api/page"),
     alive: () => ask("/api/alive"),
-    stop: (page, target) => ask("/api/stop", { page, kind: target.kind, key: target.key }),
+    ask: (page, pid) => ask("/api/ask", { page, pid }),
+    stop: (page, target, accept) => ask("/api/stop", { page, kind: target.kind, key: target.key, accept }),
     cancel: (page, target) => ask("/api/cancel", { page, kind: target.kind, key: target.key }),
     view: (choices) => ask("/api/view", choices),
     history: (days) => ask("/api/history/" + days),
