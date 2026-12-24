@@ -8,6 +8,8 @@ Agent Resource Monitor is a Windows tool that shows which agent session, helper 
 python -m unittest                               # all tests, a few seconds
 python -m agent_resource_monitor collect         # take one sample
 python -m agent_resource_monitor status          # show the last sample
+python demo/build.py                             # build the demo again, after any change to the page or its data
+python demo/build.py --serve                     # the real screen on an invented PC, for work on the page
 ```
 
 The `python` you use needs `psutil` and `pywin32` (`python -m pip install psutil pywin32`). Without `psutil`, two of the live tests fail and the memory a stop would free is only estimated. The tests of `web/list.js` and `web/charts.js` need Node and are skipped without it.
@@ -21,6 +23,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 - Do not run `scripts/register-task.ps1` unasked. It changes the machine's scheduled tasks.
 - This repository is public. Keep real session titles, folder names and command lines out of code, tests and commits.
 - `_local/` is gitignored working space. Do not commit it.
+- A new feature comes with an example on the sample PC, in `demo/pc.py`. [demo/README.md](demo/README.md) says how. The tests notice a missing field, kind, setting or request, but not a new condition inside existing code. Look at the demo before you merge.
 
 ## Where things are
 
@@ -41,6 +44,10 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/history.py` | The figures behind the charts, from raw samples and hours together |
 | `agent_resource_monitor/store.py` | SQLite schema, settings and the hourly roll-up |
 | `agent_resource_monitor/collector.py` | One run, from reading to storing |
+| `demo/pc.py` | The sample PC: invented processes, sessions and history |
+| `demo/build.py`, `demo/api.js` | Build the demo, and answer its page in place of the server |
+| `tests/test_words.py`, `tests/test_demo.py` | Every word of the code is on its list, the sample PC has an example of each, and the demo is up to date |
+| `tests/run_all.py` | What CI runs. It fails when a test was skipped |
 
 ## Versions
 
@@ -63,6 +70,8 @@ To make a version: set the number, move the `Unreleased` notes in `CHANGELOG.md`
 - A schema change needs a new `SCHEMA_VERSION` and a step in `MIGRATIONS`. People's history cannot be recreated.
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
 - To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Only these and what is below them can then be stopped. A row such as `python.exe` also holds programs of the user, and is then refused.
+- `demo/index.html` is built. After a merge conflict in it, build it again instead of resolving it.
+- The demo has to come out the same on every PC. `demo/pc.py` uses fixed random numbers, and no sine or logarithm.
 - A new reason not to stop something is either a limit (`stop.problems`) or a risk that a person can accept (`stop.risks`). Its `why` is logged, so it must not quote a title or a folder.
 - How the page is arranged is stored as fixed words from `store.VIEW`. Never store a search or a folder there, because `forget-titles` cannot delete it.
 - The page sets text with `textContent` only. Titles come from other programs.
