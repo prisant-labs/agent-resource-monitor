@@ -269,6 +269,10 @@ class View(Case):
                 self.assertEqual(self.view()["tab"], "now")
         self.assertEqual(self.view()["group"], "app")
 
+    def test_it_does_not_hold_up_a_stop(self):
+        with self.server.answering:
+            self.assertEqual(self.ask("POST", "/api/view", self.CHOSEN)[0], 200)
+
     def test_it_needs_what_a_stop_needs(self):
         for bad in ({"X_Monitor_Token": None}, {"Host": "evil.example"}, {"Origin": None}, {"Origin": "https://evil.example"}, {"Content_Type": "text/plain"}):
             self.assertEqual(self.ask("POST", "/api/view", self.CHOSEN, **bad)[0], 403, bad)

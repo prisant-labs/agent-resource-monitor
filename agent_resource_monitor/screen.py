@@ -324,6 +324,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError
         except (ValueError, KeyError, TypeError, RecursionError):
             return self._json(400, {"error": "bad request"})
+        if self.path == "/api/view":  # it can wait for the database, and a stop must not wait for it
+            return self._answer(lambda: work(*args))
         with self.server.answering:
             return self._answer(lambda: work(*args))
 
