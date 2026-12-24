@@ -107,6 +107,11 @@ CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE note (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- the collector's own memory
 """ + HELPER_SAMPLE + SLOWDOWN
 
+# Every kind of event and of activity. tests/test_words.py fails when the code uses one that is not here.
+EVENTS = ("memory-warning", "warning-not-shown", "samples-missed", "clock-moved-back", "session-files-unreadable",
+          "session-fields-missing", "session-fields-new", "titles-not-scrubbed")
+ACTIVITIES = ("stop", "setting", "forget-titles")
+
 # What brings a database of each older version up to the next one.
 MIGRATIONS = {1: HELPER_SAMPLE, 2: SLOWDOWN}
 

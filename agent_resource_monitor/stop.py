@@ -21,6 +21,22 @@ from . import machine, owners, store
 BY_NAME = ("program", "browser")  # rows that gather every process of one name, which is no tree
 APPS = ("session", "codex", "browser", "claude-desktop")  # rows that hold a person's work
 CONSOLES = {"conhost.exe", "openconsole.exe"}
+# Every risk that a person can accept, and every way a stop can end. tests/test_words.py fails when
+# the code uses one that is not here.
+RISKS = ("working", "unknown", "codex", "unsaved", "below")
+OUTCOMES = ("started", "stopped", "partly stopped", "refused", "cancelled")
+# Every reason why something can never be stopped. They are logged, so none quotes a title or a folder.
+LIMITS = {
+    "monitor": "This is the monitor itself.",
+    "session-itself": "This is the session itself. Use the button of its row.",
+    "monitor-inside": "This monitor runs inside it.",
+    "no-clear-tree": "Its processes do not form one clear tree.",
+    "console": "Every program in its window could end too.",
+    "protected": "Windows protects it, or it is not yours.",
+    "windows": "It is part of Windows.",
+    "never-stop": "It is on your never-stop list.",
+    "never-stop-below": "Something that was started from it is on your never-stop list.",
+}
 GROWS = {"working", "unknown", "codex", "unsaved"}  # with one of these, new processes are to be expected
 WAIT_S = 5  # how long to wait for ended processes to disappear
 # What helper servers are made of. Build tools are left out, because below a helper they are work.
@@ -106,13 +122,9 @@ def row_of(target):
     return target.get("row") or target
 
 
-def on_never_stop_list(target, now, words, alone=False):
-    """Whether a word stands in the title, folder or programs of a target, or of anything started from it.
-
-    alone: look at the target only.
-    """
-    if not words:
-        return False
+def texts(target, now, alone=False):
+    """What the never-stop list is compared with: titles, folders and programs of a target and of
+    anything started from it. alone: of the target only."""
     texts = set()
     for p in {*target["pids"], *(() if alone else now.others(target))}:
         row, name = now.of[p], now.procs[p]["name"]
@@ -120,7 +132,12 @@ def on_never_stop_list(target, now, words, alone=False):
         texts |= {s["title"], s["cwd"]} if s else {row["label"]}
         if not s or name != "claude.exe":  # every session holds claude.exe, so that name says nothing about this one
             texts.add(name)
-    return any(w.lower() in t.lower() for w in words for t in texts if t)
+    return {t for t in texts if t}
+
+
+def on_never_stop_list(target, now, words, alone=False):
+    """Whether one of the words stands in the `texts` of a target."""
+    return bool(words) and any(w.lower() in t.lower() for t in texts(target, now, alone) for w in words)
 
 
 def _claude_helper(row):
@@ -139,32 +156,28 @@ def _other_claude(row):
 
 
 def problems(target, now, never_stop, me):
-    """Every reason why this can never be stopped, as sentences. An empty list means that it may be.
-
-    The reasons are stored in the activity log, so none of them quotes a title or a folder.
-    """
+    """Every reason why this can never be stopped, as sentences from LIMITS. An empty list means that it may be."""
     procs, pids, row = now.procs, target["pids"], row_of(target)
     if row["kind"] == "monitor":
-        return ["This is the monitor itself."]
+        return [LIMITS["monitor"]]
     if target is not row and row["kind"] == "session" and [pids[0]] == roots(procs, row["pids"]):
-        return ["This is the session itself. Use the button of its row."]
+        return [LIMITS["session-itself"]]
     out = []
     if not owners.ancestry(procs, me).isdisjoint(pids):
-        out.append("This monitor runs inside it.")
+        out.append(LIMITS["monitor-inside"])
     if row["kind"] in ("session", "leftover", "codex") and len(roots(procs, row["pids"])) != 1 \
             or any(not procs[p]["start"] for p in pids):
-        out.append("Its processes do not form one clear tree.")
+        out.append(LIMITS["no-clear-tree"])
     chosen = pids if row is target else pids[:1]
     if (row["kind"] in BY_NAME or row is not target) and any(procs[p]["name"] in CONSOLES for p in chosen):
-        out.append("Every program in its window could end too.")
+        out.append(LIMITS["console"])
     elif row["kind"] in BY_NAME:
         if any(not procs[p]["exe"] for p in chosen):
-            out.append("Windows protects it, or it is not yours.")
+            out.append(LIMITS["protected"])
         elif any(re.match(r"[a-z]:\\windows\\", procs[p]["exe"].lower()) and procs[p]["name"] not in owners.SHELLS for p in chosen):
-            out.append("It is part of Windows.")
+            out.append(LIMITS["windows"])
     if on_never_stop_list(target, now, never_stop):
-        out.append("It is on your never-stop list." if on_never_stop_list(target, now, never_stop, alone=True)
-                   else "Something that was started from it is on your never-stop list.")
+        out.append(LIMITS["never-stop" if on_never_stop_list(target, now, never_stop, alone=True) else "never-stop-below"])
     return out
 
 
@@ -400,7 +413,7 @@ def run(con, key, then, look, status_now, me, accept=(), only=None, hold=machine
         row = note("started", pids=pids, would_free=free, detail="; ".join(said) or None)  # if this fails, nothing is ended
         # These two come last, because writing the row can wait for the database.
         if on_never_stop_list(target, now, store.settings(con)["never_stop"]):
-            why = ["It is on your never-stop list."]
+            why = [LIMITS["never-stop"]]
             return {"outcome": "refused", "problems": why + settle(row, "refused", why)}
         # Has the session begun to work? Whatever else was accepted, that was not.
         if then["idle"] and status_now(then["session"]) != ("idle", then["status_at"]):

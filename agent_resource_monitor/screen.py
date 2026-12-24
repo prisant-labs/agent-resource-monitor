@@ -42,10 +42,11 @@ class Monitor:
     """What the page can ask for. Knows nothing about HTTP."""
 
     def __init__(self, connect=store.connect, read=machine.read, read_sessions=sessions.read, me=None, only=None,
-                 log=lambda text: None):
+                 log=lambda text: None, uss_of=None, new_id=lambda: secrets.token_hex(8)):
         self.connect, self.read, self.read_sessions = connect, read, read_sessions
         self.me = os.getpid() if me is None else me
-        self.log = log
+        self.log, self.new_id = log, new_id
+        self.uss_of = uss_of or (lambda row: machine.uss_mb(row))
         self.only = only  # for tests: nothing but these processes and what is below them may ever be stopped
         self.drawn = collections.OrderedDict()  # {page id: {(kind, key): identity}}
         self.lock = threading.Lock()  # one reading or stop at a time
@@ -79,10 +80,10 @@ class Monitor:
         settings, procs = store.settings(con), reading.procs
         minutes = collector.watched_min(con, settings, reading.awake)
         use = usage.measure(reading, store.previous(con), minutes)
-        uss = {p: machine.uss_mb(procs[p]) for o in owned if o["kind"] in collector.USS_KINDS for p in o["pids"]}
+        uss = {p: self.uss_of(procs[p]) for o in owned if o["kind"] in collector.USS_KINDS for p in o["pids"]}
         rows = collector.owner_rows(owned, reading, use, uss)
         now, m = machine.ft_to_ms(reading.wall_ft), reading.memory
-        page_id, there = secrets.token_hex(8), stop.Now(procs, rows)
+        page_id, there = self.new_id(), stop.Now(procs, rows)
         self.drawn[page_id] = {stop.ident(r): stop.identity(r, there) for r in rows if r["kind"] != "monitor"}
         while len(self.drawn) > KEPT:
             self.starts.pop(self.drawn.popitem(last=False)[0])
@@ -164,12 +165,12 @@ class Monitor:
             if target is None:
                 raise store.Refused("This process is not running any more.")
             why = stop.problems(target, there, store.settings(con)["never_stop"], self.me)
-            question = secrets.token_hex(8)  # its own, so that another window's question cannot change its terms
+            question = self.new_id()  # its own, so that another window's question cannot change its terms
             if not why:
                 self.asked[question] = {stop.ident(target): stop.identity(target, there)}
                 while len(self.asked) > KEPT:
                     self.asked.popitem(last=False)
-            freed = [machine.uss_mb(there.procs[p]) for p in target["pids"]]
+            freed = [self.uss_of(there.procs[p]) for p in target["pids"]]
             cpu = use.cpu(target["pids"])
             row = {**target, "ram": sum(there.procs[p]["ws"] for p in target["pids"]), "cpu": cpu,
                    "commit": sum(there.procs[p]["priv"] for p in target["pids"])}
