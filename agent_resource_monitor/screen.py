@@ -167,7 +167,7 @@ class Monitor:
             cpu = use.cpu(target["pids"])
             row = {**target, "ram": sum(there.procs[p]["ws"] for p in target["pids"]), "cpu": cpu,
                    "commit": sum(there.procs[p]["priv"] for p in target["pids"])}
-            return {**self._row(row, there.procs, now, use), "app": None, "problems": why, "risks": self._risks(target, there),
+            return {**self._row(row, there.procs, now, use), "app": None, "part_of": target["row"]["label"], "problems": why, "risks": self._risks(target, there),
                     "cautions": stop.cautions(target, there, cpu), "others": stop.left_out(target, there),
                     "free": sum(mb for mb, _ in freed), "free_estimated": any(e for _, e in freed)}
 

@@ -94,12 +94,24 @@ function stopCell(t) {
 }
 
 // One process of an open row. Where it is all there is to the row, the row's own button does the same.
+// A search can open rows with a thousand processes, so the buttons are copies, and one listener serves them all.
+const PART = cell(el("button", { class: "btn small", type: "button", "data-stop": true }, "Stop…"), true);
+
 function stopPart(r, p) {
   const whole = r.tree.length === 1 || (r.kind === "session" && p.pid === r.tree[0].pid);
   if (whole || r.kind === "monitor") return cell("", true);
-  return cell(el("button", { class: "btn small", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + list.id(r) + "|" + p.pid,
-    "aria-label": "Stop " + p.name + ", number " + p.pid + ", of " + r.label, onclick: () => askPart(p.pid) }, "Stop…"), true);
+  const out = PART.cloneNode(true), button = out.firstChild;
+  button.disabled = closed;
+  button.dataset.pid = p.pid;
+  button.dataset.focus = "stop" + list.id(r) + "|" + p.pid;
+  button.ariaLabel = "Stop " + p.name + ", number " + p.pid + ", of " + r.label;
+  return out;
 }
+
+$("list").addEventListener("click", (e) => {
+  const button = e.target.closest("[data-pid]");
+  if (button) askPart(Number(button.dataset.pid));
+});
 
 function flip(set, key) {
   if (!set.delete(key)) set.add(key);
@@ -515,13 +527,13 @@ function ask(t, drawn) {
   const session = t.kind === "session", never = t.problems.length > 0;
   $("askTitle").textContent = never ? "This cannot be stopped" : "Stop " + TARGET[t.kind][0] + "?";
   $("askWhat").textContent = t.label;
-  $("askWhere").textContent = where(t);
-  $("askWhere").hidden = !where(t);
+  $("askWhere").textContent = t.part_of ? "Part of " + t.part_of : where(t);
+  $("askWhere").hidden = !$("askWhere").textContent;
   $("askFacts").replaceChildren(
     ...(typeof t.free === "number" ? fact("Would free", (t.free_estimated ? "about " : "") + gb(t.free) + " of RAM") : []),
     ...fact("Committed", gb(t.commit)),
     ...fact("Processes", String(t.tree.length)),
-    ...(session ? fact("Idle for", span(t.idle_ms)) : fact("Running for", span(t.age_ms))));
+    ...(session && t.idle_ms !== null ? fact("Idle for", span(t.idle_ms)) : fact("Running for", span(t.age_ms))));
   const cautions = never ? t.problems : t.cautions;
   $("askCautions").replaceChildren(...cautions.map((c) => el("li", {}, c)));
   $("askCautions").hidden = !cautions.length;

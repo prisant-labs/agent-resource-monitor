@@ -62,7 +62,8 @@ To make a version: set the number, move the `Unreleased` notes in `CHANGELOG.md`
 - Tests of `collect` must pass `read_totals`, as `take` does. Otherwise they depend on how busy this PC is.
 - A schema change needs a new `SCHEMA_VERSION` and a step in `MIGRATIONS`. People's history cannot be recreated.
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
-- To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Nothing else can then be stopped.
+- To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Only these and what is below them can then be stopped. A row such as `python.exe` also holds programs of the user, and is then refused.
+- A new reason not to stop something is either a limit (`stop.problems`) or a risk that a person can accept (`stop.risks`). Its `why` is logged, so it must not quote a title or a folder.
 - How the page is arranged is stored as fixed words from `store.VIEW`. Never store a search or a folder there, because `forget-titles` cannot delete it.
 - The page sets text with `textContent` only. Titles come from other programs.
 - `collect()` shows no notification unless it is given `notify`. Keep it that way, so that tests stay silent.

@@ -8,7 +8,7 @@ This page says what the tool may read, store and do. A change that breaks a rule
 
 - The Windows process table, memory totals and GPU counters.
 - `~/.claude/sessions/*.json`, the small files Claude Code writes for each running session. It never opens the `.key` files beside them.
-- The private memory of the processes in sessions, leftovers and Codex, to show what stopping them would free.
+- The private memory of the processes in sessions, leftovers and Codex, and of a process that a person asks to stop, to show what stopping them would free.
 - Command lines, in memory only, to tell what kind of program a process is.
 
 ## What it stores
@@ -26,7 +26,7 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **The PC's totals,** when the processes could not be read. The owners at that moment are not known, and the database keeps such moments apart from samples.
 - **Events:** what the collector noticed, such as new field names in the session files, and each memory warning.
 - **Treat the file as private.** It holds session titles, folder names and the short labels described below.
-- **The activity log:** each stop, refusal and cancellation, with the session's ID and the process numbers. It never holds a title, so `forget-titles` also takes the name out of what the screen shows for old stops.
+- **The activity log:** each stop, refusal and cancellation, with the session's ID or the program's name, the process numbers and the accepted risks. It never holds a title, so `forget-titles` also takes the name out of what the screen shows for old stops.
 - **It never holds** a command line, a program's path or the content of a session.
 - **Short labels** such as `@playwright/mcp` are derived from command lines. Option values, assignments, web addresses and anything shaped like a key are left out before a label is chosen.
 - **Nothing leaves the PC.** The tool makes no network calls.
@@ -67,24 +67,48 @@ Windows reuses process numbers, so a number alone never identifies a process. Th
 
 ## Rules for stopping
 
-Today the screen can stop leftovers and idle sessions, one at a time. Codex, browsers and other programs are only shown.
+The screen can stop any row of its list, or one process of a row, one at a time. Some things can never be stopped, and whatever can lose work needs a second yes.
 
 1. Nothing stops without a person choosing it and confirming it.
 2. Every check runs again at the moment of the stop, not only when the page was drawn.
-3. A stop ends an explicit list of processes, children first. All of them are opened and checked before the first one is ended. Each start time is checked on an open handle, and the stop goes through that same handle, so a reused number can never be hit. If one cannot be opened, nothing is ended.
+3. A stop ends an explicit list of processes. All of them are opened and checked before the first one is ended. Each start time is checked on an open handle, and the stop goes through that same handle, so a reused number can never be hit. If one cannot be opened, nothing is ended.
 4. `taskkill /T` is never used. It can follow a reused number into an unrelated program.
-5. The tool refuses to stop:
-   - a session that is working or waiting, or whose status is not known;
-   - anything that changed after the page was drawn: a new status, a restart or a new process;
-   - a tree that contains another session, a browser window of yours or the Claude app. A Claude process without a readable session file counts as another session;
-   - a process of another user, or one that Windows protects;
-   - anything on the never-stop list, whose words are looked for in titles, folders and the names of all programs in the tree. A session's own `claude.exe` does not count. A word such as `node` protects nearly every session;
-   - itself, and anything it runs inside.
+5. **A stop never leaves its row.** For one process, it ends that process and what is below it in the same row. What was started from it but belongs to another row is named in the question and goes on. Ending a launcher therefore does not close the programs that it opened. A program may still close by itself when the one that started it is gone.
+6. A row that gathers processes by name, such as `python.exe`, ends only the processes that were on the page, and what these have started under the same name since.
+7. Children end first, so that nothing is orphaned when a stop fails half-way. With an accepted risk the parents end first, because a program at work would start its children again.
+8. Every stop, refusal and cancellation goes into the activity log, which is never deleted. A stop is written down before it begins. Accepted risks are logged as fixed words. A request that names something the screen never showed is refused without a row.
+9. The page can add a word to the never-stop list at once. Taking one off makes something stoppable again, so the page asks first, and the server refuses a removal that was not confirmed. Each change is logged as one word added or removed.
 
-   The never-stop list is read once more after the stop is written down, right before the first process ends. A word added while a stop is under way therefore still counts.
-6. Every stop, refusal and cancellation goes into the activity log, which is never deleted. A stop is written down before it begins, and a session's status is read once more after that, right before the first process ends. A request that names something the screen never showed is refused without a row.
-7. The page can add a word to the never-stop list at once. Taking one off makes something stoppable again, so the page asks first, and the server refuses a removal that was not confirmed. Each change is logged as one word added or removed.
-8. An idle session can still have background work under it. The question names whatever is not a known helper server, and says so when a leftover may still be in use.
+### What can never be stopped
+
+- The monitor itself, and anything it runs inside.
+- Anything on the never-stop list, whose words are looked for in titles, folders and the names of all programs in the target. A session's own `claude.exe` does not count. A word such as `node` protects nearly every session. A target is also protected when something that was started from it is on the list. For one process, the title and folder of its session count too. The list is read once more right before the first process ends, so a word added while a stop is under way still counts.
+- A program in the Windows folder, except shells such as `cmd.exe`, when its row or one process of that row is chosen. What a session, a leftover or Codex started from there can end with it.
+- A program whose path Windows does not give, which is how it shows most programs of other users.
+- `conhost.exe` and `OpenConsole.exe` when they are chosen themselves, because every program in their window could end too.
+- A process of another user, or one that Windows protects or marks as critical. If that cannot be found out, it counts as critical.
+- A process whose start time is not known, and a session, leftover or Codex tree that is not one clear tree.
+
+### What needs a second yes
+
+The question names each of these risks, and **Stop** works only after a box is ticked. The server refuses a stop whose risks were not accepted by name, and nobody can accept a risk that the question did not name.
+
+| Word in the log | When |
+|---|---|
+| `working` | The session is working or waiting for an answer. This also counts for one of its processes |
+| `unknown` | The status of the session is not known, or a Claude program without a readable session file would end |
+| `codex` | It is Codex in use, or a part of it. The tool cannot see whether a task is running |
+| `unsaved` | It is a browser, the Claude app or another program, or a part of one, or a browser window or the Claude app was opened from it. The program is not asked to close, so unsaved work is lost |
+| `below` | Another session, Codex, a browser or the Claude app was started from it. That may end too, or be left running |
+
+### What must not have changed
+
+- A target that was restarted is refused.
+- A session that was idle in the question must still be idle, with the same time of its last change, whatever else was accepted. This is read once more after the stop is written down, right before the first process ends.
+- A new process prevents the stop, unless `working`, `unknown`, `codex` or `unsaved` was accepted. Programs at work start processes all the time. What the listed processes started in the same row then ends too, and the question says so.
+- A session or app that was started from the target since the question was opened prevents the stop.
+
+An idle session can still have background work under it. The question names whatever is not a known helper server, and says so when a leftover may still be in use.
 
 ## When something goes wrong
 

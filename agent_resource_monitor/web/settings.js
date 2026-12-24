@@ -95,8 +95,8 @@ function wordsChanged(now) {
 // How many rows the list protects now, which shows at once when a word fits nothing or everything.
 function drawProtected() {
   if (!page) return;
-  const can = page.rows.filter((r) => r.problems), held = can.filter((r) => r.problems.some((p) => p.includes("never-stop list")));
-  $("wordsNow").textContent = "Right now it protects " + held.length + " of " + many(can.length, "session or leftover", "sessions and leftovers") + ".";
+  const held = page.rows.filter((r) => r.problems.some((p) => p.includes("never-stop list")));
+  $("wordsNow").textContent = "Right now it protects " + held.length + " of the " + many(page.rows.length, "row") + " in the list.";
 }
 
 async function openSettings() {
