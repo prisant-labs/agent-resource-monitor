@@ -1,0 +1,5 @@
+# The demo is built from these files, and the check compares the text.
+demo/index.html text eol=lf linguist-generated
+agent_resource_monitor/web/* text eol=lf
+demo/*.js text eol=lf
+*.png binary

@@ -1,61 +1,147 @@
-# agent-resource-monitor
+# Agent Resource Monitor
 
-**See which AI coding agent session, helper process or leftover is using your memory, CPU and GPU, keep a history of it, and stop what you no longer need.**
+**See which AI coding agent session, helper or leftover is filling your Windows PC, and stop just that one.**
 
-![Status](https://img.shields.io/badge/status-in%20development-yellow?style=flat-square)
+[![Release](https://img.shields.io/github/v/release/prisant-labs/agent-resource-monitor?style=flat-square)](https://github.com/prisant-labs/agent-resource-monitor/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/prisant-labs/agent-resource-monitor/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/prisant-labs/agent-resource-monitor/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=flat-square)
 ![Network](https://img.shields.io/badge/network-local%20only-brightgreen?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-> **In development.** The recorder samples memory, CPU and GPU by owner into a local database, and warns when memory fills up. The screen lists everything that uses memory now, with search and filters, and can stop any of it after asking. The recorder also notes when the PC was slow, and why. Charts show the last 24 hours, 7 days or 90 days. Versions are tagged, but there is no installer.
+**[Try the demo in your browser](https://projects.prisantlabs.com/agent-resource-monitor/demo/)**. It is the tool's real page on an invented PC, so you can press every button. The [website](https://projects.prisantlabs.com/agent-resource-monitor/) gives a short tour.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+  <img src="docs/images/overview-light.png" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 42.3 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
+</picture>
+
+*All pictures show the invented PC of the demo.*
 
 ## The problem
 
-People who run many coding agents at once can fill a machine's memory without noticing. Each agent session starts its own helper processes, and some of those keep running after the session that started them has ended.
+People who run many coding agents at once can fill a PC's memory without noticing. Each session starts its own helper processes, and some of those keep running after the session has ended.
 
-General process tools show these as dozens of identical `node.exe` or `claude.exe` processes. They cannot tell you which session a process belongs to, what each one would free if stopped, or whether it is a leftover that nothing uses.
+Windows shows them as dozens of identical `node.exe` and `claude.exe` processes. It cannot tell you which session one belongs to, what stopping it would free, or whether anything still uses it.
 
-## What it will do
+## What it does
 
-- **Show memory by owner.** Each agent session is listed under its own name, with its whole process tree. Codex, browsers and other programs appear as owners too.
-- **Find leftovers.** Process trees whose launcher has exited are listed as their own rows, grouped by kind.
-- **Track committed memory, not just RAM.** Windows refuses new memory at the commit limit, even when RAM looks free, so the tool shows both.
-- **Look inside Codex.** Codex starts its own set of helper servers. The tool counts the copies of each, with their memory, CPU and age.
-- **Warn before memory runs out.** A Windows notification at 85 percent committed names the largest owners.
-- **Explain a slow PC.** When the processor or RAM stays at its limit for about two minutes, the tool records when that began and ended, its peak and its main causes, down to the name of the script.
-- **Keep a history.** Memory, CPU and GPU are sampled on a schedule and kept in a local database, 90 days by default. Charts show how each app and each session changed.
-- **Stop what you choose, safely.** Every stop asks for confirmation. The tool checks each process's start time before ending it, so a reused process ID cannot point it at the wrong program.
-- **Log every action.** Each stop, refusal and settings change made in the tool is recorded.
+### Shows who uses the memory and the processor
 
-## Try it
+Each Claude session, Codex, every browser and every other program is one row, with everything it started. Leftovers, whose starting program has exited, get rows of their own. You can search for a title, a folder, a helper package or a process number, and filter and group the list.
 
-It needs Windows, Python 3.12 or later, and two packages. It is not for macOS, Linux or a PC you only reach over the network. Run every command from the folder that holds this README.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.png">
+  <img src="docs/images/session-light.png" alt="One session in the list, opened. Two charts show its memory and processor use over 24 hours. Below them is each process that it started, with its memory, its processor use and a Stop button.">
+</picture>
+
+### Stops what you choose, and nothing else
+
+**Stop** stands beside nearly every row, and beside each process of an opened row. You can end the browsers that a session started and keep the session. The question says what would end, how much memory it holds, and which work could be lost.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/question-dark.png">
+  <img src="docs/images/question-light.png" alt="The question before a stop. It names the process, the session it belongs to, the 19 processes that would end and the memory they hold. A box has to be ticked because the session is at work.">
+</picture>
+
+- **A second yes** is needed where work can be lost: for a session that is working or waiting for you, for Codex, and for browsers and other programs. They end at once, without being asked to save.
+- **What was started from it goes on** if it has a row of its own. The question names it, because it may still close by itself.
+- **Never stopped** are the monitor itself, Windows' own programs, programs of other users, and whatever is on your never-stop list. Shells such as PowerShell can be stopped, and so can a Windows tool that a session started.
+- **Everything is checked again** right before a stop, so a process number that Windows has given to another program can never be hit.
+
+A stopped session keeps its conversation. One from the Claude app stays there, and a new message starts it again.
+
+### Remembers when the PC was slow, and why
+
+A small recorder samples memory, processor and GPU every five minutes. When the processor or RAM stays at its limit for about two minutes, it keeps when that was, the peak and up to three main causes, down to the name of the script.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.png">
+  <img src="docs/images/history-light.png" alt="Two charts over 90 days: committed memory by app below the commit limit, and processor use by app. Four slowdowns are marked in red.">
+</picture>
+
+It also shows a Windows notification when 85 percent of the memory is committed. **Committed** memory is what programs were promised. Windows refuses new memory at that limit, even while RAM looks free.
+
+## Start
+
+You need Windows, [Git](https://git-scm.com/download/win), and [Python](https://www.python.org/downloads/windows/) 3.12 or later. There is no installer yet.
 
 ```powershell
 git clone https://github.com/prisant-labs/agent-resource-monitor
 cd agent-resource-monitor
 python -m pip install psutil pywin32
 python -m agent_resource_monitor collect    # take one sample
-python -m agent_resource_monitor status     # show it
-python -m agent_resource_monitor screen     # open the screen in your browser
-python -m agent_resource_monitor settings   # show the settings
+python -m agent_resource_monitor screen     # open the page in your browser
+```
+
+Processor and GPU figures appear from the second sample on, because they are averages between two samples.
+
+### Record in the background
+
+The history, the warnings and the slowdowns need the recorder. This adds a scheduled task for your user:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\register-task.ps1
+```
+
+The same command with `-Unregister` at its end removes it again. The history stays. The option lets Windows run this one script, because it blocks scripts by default.
+
+### Open it from the tray
+
+This builds a small program that puts the page in the Windows tray. It takes a second and installs nothing:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-tray.ps1
+```
+
+Then start `dist\AgentResourceMonitor.exe`. A click on its icon opens the page. A right click offers **Open viewer**, **Start viewer** or **Stop viewer**, and **Exit**. The program holds the path to your Python and to this folder, so build it again if either moves. Recording does not depend on it.
+
+### Other commands
+
+```powershell
+python -m agent_resource_monitor status            # show the last sample
+python -m agent_resource_monitor settings          # show the settings
 python -m agent_resource_monitor test-warning      # check that notifications appear
 python -m agent_resource_monitor forget-titles 30  # count sessions not seen for 30 days; --yes deletes their titles
 ```
 
-`collect` answers "Stored one sample with 130 owners in 5.2 seconds." `status` then shows the PC's totals and a table of owners, the largest first.
+If something fails, the command prints the reason, and `collector.log` in `~/.agent-resource-monitor/` keeps it.
 
-CPU and GPU appear from the second sample on, because they are averages between two samples. To record in the background, run `scripts/register-task.ps1`, which adds a scheduled task. `-Unregister` removes it.
+## The page in detail
 
-A slowdown is only noticed while that task is registered.
+**Now** lists everything that uses memory. The page reads the PC again every 30 seconds and keeps your place.
 
-To change a setting without the screen, give its name and the new value, such as `python -m agent_resource_monitor settings slow_cpu_pct 80`.
+- **Search** opens a row when only a process inside it matches, and marks that process.
+- **Filters** narrow the list to one app, or to sessions that are idle, working or waiting for you. Programs that several apps share, such as `node.exe`, count as Other when nothing says whose they are.
+- **Groups** gather the rows by app, folder, parent folder or state.
+- **One block for each session** and **memory by folder** show where the memory of your sessions goes. A click leads to the rows.
 
-If something fails, the command prints the reason, and `collector.log` in the folder below keeps it. `status` shows how long ago the last sample was stored.
+**History** shows memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit, every slowdown, and the ten sessions that held the most memory. Point at a chart to read its figures, or select it and use the arrow keys. A time without samples, such as sleep, stays empty.
 
-The history is stored in `~/.agent-resource-monitor/`. It holds session titles and folder names, so treat it as private. [The safety model](docs/safety-model.md) lists everything the tool reads and stores.
+**Activity** lists the slowdowns of the last 7 days with their causes, and each stop, warning and changed setting.
 
-### Upgrading from 0.2.0 or 0.3.0
+**Settings** changes the time between samples, the limits for warnings and slowdowns, when a session counts as idle for long, and the never-stop list. A word on that list protects everything that has it in its title, folder or program name. How long history is kept can only be changed on the command line, because a lower value deletes history for good.
+
+## What it reads and stores
+
+Everything stays on your PC. The tool makes no network calls. Its page is served on this PC only, and closes by itself 10 minutes after its tab is closed.
+
+- **It reads** the Windows process table, memory and GPU counters, and the small files that Claude Code writes for each running session.
+- **It stores** figures by app and session in `~/.agent-resource-monitor/`, with session titles and folder names. Treat that folder as private. `forget-titles` deletes the titles and folders.
+- **It never stores** a command line or the content of a session.
+
+[The safety model](docs/safety-model.md) lists every rule, also for stopping.
+
+## Limits
+
+- It runs on Windows only, and shows only the PC it runs on.
+- It knows Claude Code sessions by name. Codex appears as one tree without its tasks, and other agents appear as programs.
+- Claude Code's session files are not documented and may change in any release. A file that cannot be read is skipped, and the page says that the status is unknown.
+- It cannot see whether Codex is working, or whether a program holds unsaved work. It asks you instead.
+- Programs that start and end between two samples cannot be named. The page says how much of the processor they used.
+
+## Upgrading
+
+### Upgrading from 0.2.0 or later
 
 Close the screen, get the new code with `git pull`, and start the screen again. The database does not change, and the scheduled task can stay as it is.
 
@@ -70,65 +156,10 @@ Version 0.2.0 and later change the database when they first open it, and version
 
 To go back, unregister the task, put the copied folder back, run `git checkout v0.1.0`, and register the task again. Samples stored since the copy are lost.
 
-## The screen
+## Contributing
 
-`screen` opens a page with three tabs: **Now**, **History** and **Activity**, and a button for the settings.
-
-**Now** lists everything that uses memory: agent sessions, Codex, ChatGPT, browsers, leftovers and every other program. The arrow beside a name opens its processes, with charts of its memory and processor use over the last 24 hours.
-
-- **Search** finds a session title, folder, program, helper package or process number. When only a process inside a row matches, the row opens and marks it.
-- **Filters** narrow the list to one app, or to sessions that are idle, working or waiting for you. Programs that several apps share, such as `node.exe`, count as Other.
-- **Groups** gather the rows by app, folder, parent folder or state.
-
-- **One block for each session** shows which sessions hold the most memory, and which have been idle for long. A click leads to the session's row.
-- **Memory by folder** adds up the sessions that work in one folder. A click shows only those sessions.
-
-The page reads the PC again every 30 seconds and keeps your place. While History is open, it reads every 5 minutes. The tab, filters, grouping and row height are there again the next time you start it.
-
-It also shows the three owners that use the most processor time now. A slowdown that is under way appears at the top with its main cause, and those of the last 7 days are listed under **Activity**. The limits are the `slow_cpu_pct` and `slow_ram_pct` settings, 90 and 95 percent by default. Slowdowns never show a notification.
-
-**History** shows committed memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit and every slowdown. Point at a chart to read its figures, or select it and use the arrow keys. Below the charts are the causes of each slowdown and the ten sessions that held the most memory. A time without samples, such as sleep, stays empty and is labelled. The 7-day and 90-day charts show averages, with a thin line for the highest value.
-
-**Stop** appears beside nearly every row, and beside each process of an opened row. A process ends together with what is below it in that row, so you can end the browsers that a session started and keep the session. The question shows what would end and how much memory that holds. Everything is checked again before anything ends.
-
-- **A second yes** is needed where work can be lost: for a session that is working or waiting for you, for Codex, and for browsers and other programs. They end at once, without being asked to save.
-- **What was started from it goes on,** if it has a row of its own. The question names it, because it may still close by itself.
-- **Never stopped** are the monitor itself, Windows' own programs, programs of other users, and whatever is on your never-stop list. A Windows tool that a session started, such as `robocopy.exe`, can be stopped as part of that session.
-
-A stopped session keeps its conversation. One from the Claude app stays there, and a new message starts it again.
-
-To protect something for good, put a word from its title, folder or program name on the never-stop list under **Settings**. The panel says at once how many rows the list protects. On the command line, `python -m agent_resource_monitor settings never_stop "my-project"` replaces the whole list.
-
-**Settings** also changes the time between samples, the limits for warnings and slowdowns, and when a session counts as idle for long. How long history is kept can only be changed on the command line, because a lower value deletes history for good.
-
-The page is served on this PC only, and closes by itself 10 minutes after its tab is closed.
-
-### From the tray
-
-A small program puts the screen in the Windows tray. Build it once, which takes a second and installs nothing:
-
-```powershell
-.\scripts\build-tray.ps1
-```
-
-Then start `dist\AgentResourceMonitor.exe`. It opens the screen and adds an icon with four bars, grey while the screen is stopped. A click opens the screen. A right click offers **Open viewer**, **Start viewer** or **Stop viewer**, and **Exit**. The program holds the path to your Python and to this folder, so build it again if either moves.
-
-Recording does not depend on it. The scheduled task keeps running either way.
-
-## Design principles
-
-- **Local only.** It reads the machine it runs on and makes no network calls.
-- **Nothing stops on its own.** Every stop is a deliberate click.
-- **Fails soft.** Agent tools change their internal files without notice. An unreadable file is skipped, not fatal.
-
-## Platform
-
-Windows first. A local web page comes first, started from a small desktop launcher. A native tray app may follow. macOS support is possible later but not planned yet.
-
-## How it identifies agent sessions
-
-Claude Code writes a small file for each running session, which links the session's process to its name and status. The tool reads only those files. That format is undocumented and may change in any Claude Code release, so the tool treats it as best effort. Other agents' processes are identified by their program and command line.
+`python demo/build.py --serve` opens the real page on the invented PC, so you can work on it without your own data. [demo/README.md](demo/README.md) explains the sample data and the demo, and [AGENTS.md](AGENTS.md) the code. The tests run with `python -m unittest`.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). This is an independent project, not made by Anthropic or OpenAI.

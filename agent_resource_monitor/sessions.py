@@ -16,6 +16,7 @@ USED_FIELDS = {
 }
 # Without these three a file cannot be tied to a process and a session.
 REQUIRED = ("pid", "procStart", "sessionId")
+STATUSES = ("idle", "busy", "waiting")  # the ones this tool knows. Any other counts as unknown
 MAX_INT = 2**63 - 1  # the largest number SQLite stores
 
 

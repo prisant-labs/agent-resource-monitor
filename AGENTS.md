@@ -8,6 +8,8 @@ Agent Resource Monitor is a Windows tool that shows which agent session, helper 
 python -m unittest                               # all tests, a few seconds
 python -m agent_resource_monitor collect         # take one sample
 python -m agent_resource_monitor status          # show the last sample
+python demo/build.py                             # build the demo again, after any change to the page or its data
+python demo/build.py --serve                     # the real screen on an invented PC, for work on the page
 ```
 
 The `python` you use needs `psutil` and `pywin32` (`python -m pip install psutil pywin32`). Without `psutil`, two of the live tests fail and the memory a stop would free is only estimated. The tests of `web/list.js` and `web/charts.js` need Node and are skipped without it.
@@ -21,6 +23,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 - Do not run `scripts/register-task.ps1` unasked. It changes the machine's scheduled tasks.
 - This repository is public. Keep real session titles, folder names and command lines out of code, tests and commits.
 - `_local/` is gitignored working space. Do not commit it.
+- A new feature comes with an example on the sample PC, in `demo/pc.py`. [demo/README.md](demo/README.md) says how. The tests notice a missing field, kind, setting or request, but not a new condition inside existing code. Look at the demo before you merge.
 
 ## Where things are
 
@@ -41,12 +44,25 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/history.py` | The figures behind the charts, from raw samples and hours together |
 | `agent_resource_monitor/store.py` | SQLite schema, settings and the hourly roll-up |
 | `agent_resource_monitor/collector.py` | One run, from reading to storing |
+| `demo/pc.py` | The sample PC: invented processes, sessions and history |
+| `demo/build.py`, `demo/api.js` | Build the demo, and answer its page in place of the server |
+| `demo/pictures.py`, `site/` | Pictures and browser checks of the demo, and the website. The README and the website share `docs/images` |
+| `tests/test_words.py`, `tests/test_demo.py` | Every word of the code is on its list, the sample PC has an example of each, and the demo is up to date |
+| `tests/run_all.py` | What CI runs. It fails when a test was skipped |
 
 ## Versions
 
 The version lives in `agent_resource_monitor/__init__.py` and follows Semantic Versioning. Between versions it ends in `.dev0`.
 
-To make a version: set the number, move the `Unreleased` notes in `CHANGELOG.md` under it, merge, and tag that commit `vX.Y.Z`. Then `scripts/build-version.ps1 -Tag vX.Y.Z` puts its tray program into `_local/_exe/`. Tags and releases need the owner's yes.
+To make a version:
+
+1. Set the number, and move the `Unreleased` notes in `CHANGELOG.md` under it.
+2. Run `python demo/build.py`, then `python demo/pictures.py`, and look at the demo and the pictures. The tests refuse a released version whose pictures show another demo.
+3. Merge, and tag that commit `vX.Y.Z`. Wait until CI has passed for the tag.
+4. Create the GitHub release. This starts `.github/workflows/pages.yml`, which publishes the website and the demo of that tag. It stops when the tag, the code and the demo differ in their version.
+5. `scripts/build-version.ps1 -Tag vX.Y.Z` puts the tray program into `_local/_exe/`.
+
+Tags and releases need the owner's yes. The website and the demo on the web always show the last release, and `demo/index.html` on `main` shows `main`. To publish a release again, run the Pages workflow by hand with its tag. This needs two settings of the repository, made once: GitHub Actions as the source of Pages, and an environment `github-pages` that allows the branch `main` and tags named `v*`.
 
 ## Things that are easy to get wrong
 
@@ -63,6 +79,8 @@ To make a version: set the number, move the `Unreleased` notes in `CHANGELOG.md`
 - A schema change needs a new `SCHEMA_VERSION` and a step in `MIGRATIONS`. People's history cannot be recreated.
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
 - To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Only these and what is below them can then be stopped. A row such as `python.exe` also holds programs of the user, and is then refused.
+- `demo/index.html` is built. After a merge conflict in it, build it again instead of resolving it.
+- The demo has to come out the same on every PC. `demo/pc.py` uses fixed random numbers, and no sine or logarithm.
 - A new reason not to stop something is either a limit (`stop.problems`) or a risk that a person can accept (`stop.risks`). Its `why` is logged, so it must not quote a title or a folder.
 - How the page is arranged is stored as fixed words from `store.VIEW`. Never store a search or a folder there, because `forget-titles` cannot delete it.
 - The page sets text with `textContent` only. Titles come from other programs.

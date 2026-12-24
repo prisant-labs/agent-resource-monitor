@@ -27,6 +27,8 @@ DEV_TOOLS = SHELLS | {
     "vite.exe", "uv.exe", "uvx.exe", "deno.exe", "bun.exe",
 }
 DESKTOP_FOLDERS = ("\\windowsapps\\", "\\anthropicclaude\\")
+# Every kind of row and of leftover. tests/test_words.py fails when the code uses one that is not here.
+KINDS = ("session", "leftover", "codex", "claude-desktop", "browser", "program", "small", "monitor")
 LEFTOVER_KINDS = ("headless-browser", "codex-runtime", "mcp-server", "dev-tool", "shell")
 
 

@@ -1,0 +1,245 @@
+"""Takes the pictures for the README and the website, and checks the demo and the website in a browser.
+
+    python demo/pictures.py            take the pictures in docs/images again
+    python demo/pictures.py --check    click through the demo and the website, and take no pictures
+
+It opens nothing but the built demo and the website, so no picture can show a real PC. It needs
+`python -m pip install playwright` and `python -m playwright install --only-shell chromium`.
+"""
+
+import argparse
+import contextlib
+import datetime
+import functools
+import hashlib
+import http.server
+import json
+import re
+import tempfile
+import threading
+import urllib.parse
+from pathlib import Path
+
+import build
+
+IMAGES = build.ROOT / "docs" / "images"
+NOTE = IMAGES / "made-from.json"
+WIDTH = 1180
+# A fixed clock, time zone and language, so that a picture changes only when the page does.
+CLOCK = datetime.datetime(2026, 12, 16, 14, 40, 20, tzinfo=datetime.timezone(datetime.timedelta(hours=-5)))
+SAME = {"timezone_id": "America/New_York", "locale": "en-US", "reduced_motion": "reduce"}
+NAMES = ("overview", "session", "question", "history")
+
+
+def fingerprint():
+    """Tells one built demo from another, whatever the line endings of this checkout are."""
+    return hashlib.sha256(build._text(build.PAGE).encode("utf-8")).hexdigest()
+
+
+def made_from():
+    """The fingerprint of the demo that the pictures show, or None."""
+    here = NOTE.exists() and all((IMAGES / ("%s-%s.png" % (n, mode))).exists() for n in NAMES for mode in ("light", "dark"))
+    return json.loads(NOTE.read_text(encoding="utf-8"))["demo_sha256"] if here else None
+
+
+# ---------- the pictures ----------
+
+def _part(page, first, last, below=16):
+    """The part of the page from the top of one element to the end of another, with some space around it."""
+    a, b = page.locator(first).bounding_box(), page.locator(last).bounding_box()
+    top = a["y"] + page.evaluate("scrollY")  # a box is measured from the edge of the screen
+    end = b["y"] + b["height"] + page.evaluate("scrollY")
+    return {"x": 0, "y": max(0, top - 20), "width": WIDTH, "height": end - max(0, top - 20) + below}
+
+
+def take(browser):
+    IMAGES.mkdir(parents=True, exist_ok=True)
+    for mode in ("light", "dark"):
+        page = browser.new_page(viewport={"width": WIDTH, "height": 900}, color_scheme=mode, device_scale_factor=1.5, **SAME)
+
+        def shot(name, **of):
+            page.mouse.move(0, 0)
+            page.screenshot(path=str(IMAGES / ("%s-%s.png" % (name, mode))), full_page=True, **of)
+        page.clock.set_fixed_time(CLOCK)
+        page.goto(build.PAGE.as_uri())
+        page.wait_for_selector(".owners .spark")
+        page.add_style_tag(content=".demo { display: none !important; } :focus-visible { outline: none !important; } #ask::backdrop { background: var(--surface); }")
+        shot("overview", clip=_part(page, ".top", "#barPanel"))
+
+        page.fill("#search", "checkout")
+        page.click(".owners .arrow")
+        page.wait_for_selector(".procs")
+        rows = page.locator(".procs tbody tr")
+        shot("session", clip=_part(page, "#listPart", ".procs tbody tr:nth-child(8)", 0))
+
+        rows.nth(1).locator("[data-pid]").click()
+        page.wait_for_selector("#ask[open]")
+        page.locator("#ask").screenshot(path=str(IMAGES / ("question-%s.png" % mode)))
+        page.click("#askCancel")
+
+        page.click("#tab-history")
+        page.click("#periods button:last-child")
+        page.wait_for_function("document.querySelectorAll('#commitChart svg, #cpuChart svg').length === 2 && !document.querySelector('.waiting')")
+        shot("history", clip=_part(page, "#history", "#cpuChart", 4))
+        page.close()
+    NOTE.write_text(json.dumps({"demo_sha256": fingerprint()}) + "\n", encoding="utf-8", newline="\n")
+
+
+# ---------- the checks ----------
+
+class Watch:
+    """A page that must not fail, log an error, or ask any other place for anything."""
+
+    def __init__(self, browser, home, **more):
+        self.page = browser.new_page(viewport={"width": WIDTH, "height": 900}, **SAME, **more)
+        self.bad = []
+        self.page.on("pageerror", lambda e: self.bad.append("script error: %s" % e))
+        self.page.on("console", lambda m: self.bad.append("console: " + m.text) if m.type == "error" else None)
+        self.page.on("request", lambda r: None if r.url.startswith((home, "data:")) else self.bad.append("asked for " + r.url))
+        self.page.on("response", lambda r: self.bad.append("%d for %s" % (r.status, r.url)) if r.status >= 400 else None)
+
+
+def need(what, found, wanted):
+    if found != wanted:
+        raise SystemExit("%s: found %r, expected %r." % (what, found, wanted))
+
+
+def check_demo(browser, address):
+    watch = Watch(browser, address)
+    p = watch.page
+    p.goto(address)
+    p.wait_for_selector(".owners .spark")
+
+    def state():
+        held = int(re.search(r"protects (\d+) of", p.text_content("#wordsNow")).group(1))
+        shown = p.text_content("#shown")
+        gb = float(re.match(r"[\d.]+", p.text_content("#headline")).group(0))
+        return gb, int(re.search(r"(?:of|all) (\d+)", shown).group(1)), held
+
+    def stop(button, risky):
+        button.click()
+        p.wait_for_selector("#ask[open]")
+        need("The box for work that can be lost", p.is_visible("#askSure"), risky)
+        need("The button before the box is ticked", p.is_disabled("#askGo"), risky)
+        if risky:
+            p.check("#askSure")
+        p.wait_for_timeout(720)  # the page takes a faster second click for a double click
+        p.click("#askGo")
+        p.wait_for_selector("#askResult .good")
+        p.click("#askCancel")
+        p.wait_for_selector("#ask", state="hidden")
+        p.wait_for_timeout(200)  # the page reads again once the question is closed
+        p.wait_for_function("!document.getElementById('fresh').textContent.startsWith('Reading')")
+
+    gb, rows, held = state()
+    p.fill("#search", "playwright")
+    p.wait_for_selector(".procs mark, .procs")
+    p.fill("#search", "dark mode")
+    need("Rows that match a title", p.locator(".owners > tbody > tr:not(.inside)").count(), 1)
+    stop(p.locator(".owners [data-stop]").first, risky=False)
+    p.click("#clear")
+    after = state()
+    need("Rows after stopping one", after[1], rows - 1)
+    need("Less memory after stopping one", after[0] < gb, True)
+
+    p.fill("#search", "checkout")
+    p.click(".owners .arrow")
+    browsers = p.locator(".procs tbody tr").filter(has_text="chrome-headless-shell.exe")
+    many = browsers.count()
+    script = p.locator(".procs tbody tr").nth(1)  # the first one below the session itself
+    need("What the session runs", script.locator("td").first.text_content(), "node.exe")
+    stop(script.locator("[data-pid]"), risky=True)
+    need("Browsers before and after stopping the script that started them", (many > 5, browsers.count()), (True, 0))
+    p.click("#clear")
+    need("Rows after stopping a part", state()[1], rows - 1)
+
+    p.click("#openSettings")
+    p.fill("#word", "storefront")
+    p.click("#addWord button")
+    p.wait_for_function("(was) => Number((document.getElementById('wordsNow').textContent.match(/protects (\\d+)/) || [])[1]) > was", arg=held)
+    p.fill("#set-idle_hours", "40")
+    p.locator("form.setting").filter(has=p.locator("#set-idle_hours")).locator("button").click()
+    p.wait_for_function("document.getElementById('state').options[1].textContent.includes('40 h')")
+    p.click("#closeSettings")
+
+    p.click("#tab-history")
+    for i in range(3):
+        p.locator("#periods button").nth(i).click()
+        p.wait_for_function("document.querySelectorAll('#commitChart svg').length === 1 && !document.querySelector('.waiting')")
+    need("Rows of the table of sessions", p.locator("#largest tbody tr").count(), 10)
+    p.click("#tab-activity")
+    need("The activity is there", p.locator("#activity tbody tr").count() > 5, True)
+    p.reload()
+    p.wait_for_selector(".owners")
+    need("A reload brings everything back", state(), (gb, rows, held))
+    need("What went wrong in the demo", watch.bad, [])
+
+
+def check_site(browser, address):
+    """Every link and picture of the website works, from the folder in which GitHub Pages serves it."""
+    for width, scheme in ((WIDTH, "light"), (375, "dark")):
+        watch = Watch(browser, address, color_scheme=scheme)
+        p = watch.page
+        p.set_viewport_size({"width": width, "height": 800})
+        p.goto(address)
+        for picture in p.locator("img").all():
+            picture.scroll_into_view_if_needed()
+            p.wait_for_function("(i) => i.complete && i.naturalWidth > 0", arg=picture.element_handle())
+        need("The page fits a screen of %d" % width, p.evaluate("document.documentElement.scrollWidth <= innerWidth"), True)
+        links = [a.get_attribute("href") for a in p.locator("a").all()]
+        for what in ("demo/", build.REPOSITORY):
+            need("Buttons that lead to " + what, sum(link == what for link in links) >= 2, True)
+        need("A version stands in the page", (build.__version__ in p.content(), "{version}" in p.content()), (True, False))
+        for link in sorted(set(links)):
+            if link.startswith("#"):
+                need("The place that %s leads to" % link, p.locator(link).count(), 1)
+            elif not urllib.parse.urlsplit(link).scheme:
+                need("The answer for " + link, p.request.get(urllib.parse.urljoin(address, link)).status, 200)
+        need("What went wrong on the website", watch.bad, [])
+        p.click("a[href='demo/']")
+        p.wait_for_selector(".owners")
+        need("The way back from the demo", p.locator(".demo a").first.get_attribute("href"), build.SITE)
+        need("What went wrong on the way to the demo", watch.bad, [])
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+@contextlib.contextmanager
+def served():
+    """The website as it is published, in a folder below the root. Gives its address."""
+    with tempfile.TemporaryDirectory() as folder:
+        name = urllib.parse.urlsplit(build.SITE).path.strip("/")
+        build.site(Path(folder) / name)
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=folder)) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                yield "http://127.0.0.1:%d/%s/" % (server.server_address[1], name)
+            finally:
+                server.shutdown()
+
+
+def main():
+    from playwright.sync_api import sync_playwright
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--check", action="store_true", help="check the demo and the website, and take no pictures")
+    args = parser.parse_args()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            if not args.check:
+                take(browser)
+                return print("Took %d pictures in docs/images." % (2 * len(NAMES)))
+            with served() as address:
+                check_demo(browser, build.PAGE.as_uri())
+                check_demo(browser, address + "demo/")
+                check_site(browser, address)
+            return print("The demo and the website work.")
+        finally:
+            browser.close()
+
+
+if __name__ == "__main__":
+    main()

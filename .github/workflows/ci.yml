@@ -27,3 +27,18 @@ jobs:
       - run: python -m pip install --disable-pip-version-check "psutil>=7" "pywin32>=306"
       - name: Every test, and none may be skipped
         run: python tests/run_all.py
+
+  browser:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check "psutil>=7" "pywin32>=306" "playwright==1.60.0"
+      - run: python -m playwright install --only-shell chromium
+      - name: Click through the demo and the website, put together as they are published
+        run: python demo/pictures.py --check

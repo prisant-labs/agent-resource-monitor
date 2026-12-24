@@ -21,6 +21,29 @@ from . import machine, owners, store
 BY_NAME = ("program", "browser")  # rows that gather every process of one name, which is no tree
 APPS = ("session", "codex", "browser", "claude-desktop")  # rows that hold a person's work
 CONSOLES = {"conhost.exe", "openconsole.exe"}
+# Every risk that a person can accept, and every way a stop can end. tests/test_words.py fails when
+# the code uses one that is not here.
+RISKS = ("working", "unknown", "codex", "unsaved", "below")
+OUTCOMES = ("started", "stopped", "partly stopped", "refused", "cancelled")
+# Every reason why something can never be stopped. They are logged, so none quotes a title or a folder.
+LIMITS = {
+    "monitor": "This is the monitor itself.",
+    "session-itself": "This is the session itself. Use the button of its row.",
+    "monitor-inside": "This monitor runs inside it.",
+    "no-clear-tree": "Its processes do not form one clear tree.",
+    "console": "Every program in its window could end too.",
+    "protected": "Windows protects it, or it is not yours.",
+    "windows": "It is part of Windows.",
+    "never-stop": "It is on your never-stop list.",
+    "never-stop-below": "Something that was started from it is on your never-stop list.",
+}
+# Texts of the question that hang on single processes of a target. The demo takes them apart again.
+CLAUDE_INSIDE = "A Claude session without a readable session file may be running here. It would end too."
+WINDOW_OF_APP = "A browser window was opened from it, and would close too."
+WINDOW_INSIDE = "A browser window or the Claude app was opened from it, and would close too."
+ALSO_RUNNING = "It is also running %s. That can be background work, and it would end too."
+ALSO_HOLDS = "It also contains %s, which would close."
+USED = "It used %.0f%% of this PC's processor since the last sample."
 GROWS = {"working", "unknown", "codex", "unsaved"}  # with one of these, new processes are to be expected
 WAIT_S = 5  # how long to wait for ended processes to disappear
 # What helper servers are made of. Build tools are left out, because below a helper they are work.
@@ -106,13 +129,9 @@ def row_of(target):
     return target.get("row") or target
 
 
-def on_never_stop_list(target, now, words, alone=False):
-    """Whether a word stands in the title, folder or programs of a target, or of anything started from it.
-
-    alone: look at the target only.
-    """
-    if not words:
-        return False
+def texts(target, now, alone=False):
+    """What the never-stop list is compared with: titles, folders and programs of a target and of
+    anything started from it. alone: of the target only."""
     texts = set()
     for p in {*target["pids"], *(() if alone else now.others(target))}:
         row, name = now.of[p], now.procs[p]["name"]
@@ -120,7 +139,12 @@ def on_never_stop_list(target, now, words, alone=False):
         texts |= {s["title"], s["cwd"]} if s else {row["label"]}
         if not s or name != "claude.exe":  # every session holds claude.exe, so that name says nothing about this one
             texts.add(name)
-    return any(w.lower() in t.lower() for w in words for t in texts if t)
+    return {t for t in texts if t}
+
+
+def on_never_stop_list(target, now, words, alone=False):
+    """Whether one of the words stands in the `texts` of a target."""
+    return bool(words) and any(w.lower() in t.lower() for t in texts(target, now, alone) for w in words)
 
 
 def _claude_helper(row):
@@ -139,32 +163,28 @@ def _other_claude(row):
 
 
 def problems(target, now, never_stop, me):
-    """Every reason why this can never be stopped, as sentences. An empty list means that it may be.
-
-    The reasons are stored in the activity log, so none of them quotes a title or a folder.
-    """
+    """Every reason why this can never be stopped, as sentences from LIMITS. An empty list means that it may be."""
     procs, pids, row = now.procs, target["pids"], row_of(target)
     if row["kind"] == "monitor":
-        return ["This is the monitor itself."]
+        return [LIMITS["monitor"]]
     if target is not row and row["kind"] == "session" and [pids[0]] == roots(procs, row["pids"]):
-        return ["This is the session itself. Use the button of its row."]
+        return [LIMITS["session-itself"]]
     out = []
     if not owners.ancestry(procs, me).isdisjoint(pids):
-        out.append("This monitor runs inside it.")
+        out.append(LIMITS["monitor-inside"])
     if row["kind"] in ("session", "leftover", "codex") and len(roots(procs, row["pids"])) != 1 \
             or any(not procs[p]["start"] for p in pids):
-        out.append("Its processes do not form one clear tree.")
+        out.append(LIMITS["no-clear-tree"])
     chosen = pids if row is target else pids[:1]
     if (row["kind"] in BY_NAME or row is not target) and any(procs[p]["name"] in CONSOLES for p in chosen):
-        out.append("Every program in its window could end too.")
+        out.append(LIMITS["console"])
     elif row["kind"] in BY_NAME:
         if any(not procs[p]["exe"] for p in chosen):
-            out.append("Windows protects it, or it is not yours.")
+            out.append(LIMITS["protected"])
         elif any(re.match(r"[a-z]:\\windows\\", procs[p]["exe"].lower()) and procs[p]["name"] not in owners.SHELLS for p in chosen):
-            out.append("It is part of Windows.")
+            out.append(LIMITS["windows"])
     if on_never_stop_list(target, now, never_stop):
-        out.append("It is on your never-stop list." if on_never_stop_list(target, now, never_stop, alone=True)
-                   else "Something that was started from it is on your never-stop list.")
+        out.append(LIMITS["never-stop" if on_never_stop_list(target, now, never_stop, alone=True) else "never-stop-below"])
     return out
 
 
@@ -193,8 +213,7 @@ def risks(target, now):
                 else "Its status is not one this tool knows.",
                 "Nothing says whether this session is working. If it is, that work is lost.")
     if any(_other_claude(procs[p]) for p in (pids[1:] if kind == "session" and not part else pids)):
-        add("unknown", "Another Claude session may be running inside it.",
-            "A Claude session without a readable session file may be running here. It would end too.")
+        add("unknown", "Another Claude session may be running inside it.", CLAUDE_INSIDE)
     if kind == "codex":
         add("codex", "Codex may be working.",
             "It is part of Codex. A task may be using it, and this tool cannot see that." if part
@@ -203,10 +222,9 @@ def risks(target, now):
         add("unsaved", "It may hold unsaved work.",
             "It ends at once, without being asked to close. Unsaved work is lost, and this tool cannot see whether there is any.")
     if kind == "claude-desktop" and any(owners.is_own_app(procs[p]) and procs[p]["name"] != "claude.exe" for p in pids):
-        add("unsaved", "A browser window was opened from it, and would close too.", "A browser window was opened from it, and would close too.")
+        add("unsaved", WINDOW_OF_APP, WINDOW_OF_APP)
     elif kind not in (*BY_NAME, "claude-desktop") and any(owners.is_own_app(procs[p]) for p in pids):
-        add("unsaved", "A browser window or the Claude app was opened from it, and would close too.",
-            "A browser window or the Claude app was opened from it, and would close too.")
+        add("unsaved", WINDOW_INSIDE, WINDOW_INSIDE)
     below = collections.Counter(k for k, _ in now.apps_below(target))
     if below:
         names = [("%d Claude session" + ("s" if below["session"] > 1 else "")) % below["session"]] if below["session"] else []
@@ -226,30 +244,51 @@ def left_out(target, now):
     return [name + (" (%d)" % n if n > 1 else "") for (_, name), n in sorted(count.items())]
 
 
+def _running(target, now):
+    """What a session started that is not a known helper server, and any app below one that is: {name: [pid]}."""
+    procs, out, of = now.procs, collections.defaultdict(list), {}
+    for p in target["pids"][1:]:
+        parent = owners.linked(procs, p)
+        top = of.get(parent["pid"], p) if parent else p
+        of[p] = top
+        name, package = procs[p]["name"], owners.package_from_cmdline(procs[top]["cmd"]).lower()
+        helper = _claude_helper(procs[top]) or "mcp" in package or "modelcontextprotocol" in package
+        if package and not helper:
+            out[package].append(p)
+        if not (helper or package) or not (name in _PLUMBING or "mcp" in name or re.match(r"python[\d.]*\.exe", name)):
+            out[name].append(p)
+    out.pop("conhost.exe", None)
+    return out
+
+
+def _holds(target, now):
+    """The programs in a leftover that a person may not expect there: {name: [pid]}."""
+    out = collections.defaultdict(list)
+    for p in target["pids"]:
+        name = now.procs[p]["name"]
+        if name not in owners.DEV_TOOLS and name not in owners.CHROMIUM and not (row_of(target)["detail"] == "codex-runtime" and name == "codex.exe"):
+            out[name].append(p)  # for a runtime, its question speaks of Codex already
+    return out
+
+
+def named(target, now):
+    """The caution that names single programs of a target, as (text, {name: [pid]}), or None."""
+    row = row_of(target)
+    if row["kind"] == "session" and row is target:
+        text, names = ALSO_RUNNING, _running(target, now)
+    elif row["kind"] == "leftover":
+        text, names = ALSO_HOLDS, _holds(target, now)
+    else:
+        return None
+    return (text, names) if names else None
+
+
 def cautions(target, now, cpu):
     """What a person should know before confirming. None of these prevents a stop."""
-    procs, row = now.procs, row_of(target)
-    out, pids = [], target["pids"]
-    names = set()
+    row, names, out = row_of(target), named(target, now), []
     if row is not target:
         if row["kind"] == "session" and row["session"] and row["session"]["status"] == "idle":
             out.append("An idle session started it. The session may miss it, or start it again.")
-    elif row["kind"] == "session":
-        # Whatever the session started that is not a known helper server, and any app below one that is.
-        of = {}
-        for p in pids[1:]:
-            parent = owners.linked(procs, p)
-            top = of.get(parent["pid"], p) if parent else p
-            of[p] = top
-            name, package = procs[p]["name"], owners.package_from_cmdline(procs[top]["cmd"]).lower()
-            helper = _claude_helper(procs[top]) or "mcp" in package or "modelcontextprotocol" in package
-            if package and not helper:
-                names.add(package)
-            if not (helper or package) or not (name in _PLUMBING or "mcp" in name or re.match(r"python[\d.]*\.exe", name)):
-                names.add(name)
-        names -= {"conhost.exe"}
-        if names:
-            out.append("It is also running %s. That can be background work, and it would end too." % _listed(names))
     if row["kind"] == "leftover":
         out.append({
             "shell": "A shell can look like a leftover while it is still in use. Check what it runs.",
@@ -258,15 +297,12 @@ def cautions(target, now, cpu):
             "mcp-server": "A running session may still be using it.",
             "headless-browser": "A running script or session may still be using it.",
         }.get(row["detail"], ""))
-        names = {procs[p]["name"] for p in pids} - owners.DEV_TOOLS - owners.CHROMIUM
-        if row["detail"] == "codex-runtime":
-            names -= {"codex.exe"}  # said above
-        if names:
-            out.append("It also contains %s, which would close." % _listed(names))
+    if names:
+        out.append(names[0] % _listed(names[1]))
     if row["kind"] == "browser":
         out.append("This page may be open in it.")
     if (cpu or 0) >= 1:
-        out.append("It used %.0f%% of this PC's processor since the last sample." % cpu)
+        out.append(USED % cpu)
     return [c for c in out if c]
 
 
@@ -400,7 +436,7 @@ def run(con, key, then, look, status_now, me, accept=(), only=None, hold=machine
         row = note("started", pids=pids, would_free=free, detail="; ".join(said) or None)  # if this fails, nothing is ended
         # These two come last, because writing the row can wait for the database.
         if on_never_stop_list(target, now, store.settings(con)["never_stop"]):
-            why = ["It is on your never-stop list."]
+            why = [LIMITS["never-stop"]]
             return {"outcome": "refused", "problems": why + settle(row, "refused", why)}
         # Has the session begun to work? Whatever else was accepted, that was not.
         if then["idle"] and status_now(then["session"]) != ("idle", then["status_at"]):
