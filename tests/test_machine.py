@@ -3,9 +3,11 @@
 import ctypes
 import json
 import os
+import struct
 import subprocess
 import sys
 import time
+import threading
 import unittest
 from unittest import mock
 
@@ -35,6 +37,197 @@ class Parsing(unittest.TestCase):
             self.assertNotIn("HIDDEN", str(caught.exception))
 
 
+BASE = 0x7FF000000000  # where Windows wrote the table, as far as its texts say
+
+
+def entry(pid, name, ppid=1, start=44, user=5, kernel=6, ws=M.MB, priv=2 * M.MB, threads=((5, 6),), at=0, last=False):
+    """One process as Windows writes it into its table, `at` bytes from the beginning."""
+    text = name.encode("utf-16-le")
+    size = 256 + 80 * len(threads) + len(text) + -len(text) % 8
+    out = bytearray(size)
+    struct.pack_into("<II", out, 0, 0 if last else size, len(threads))
+    struct.pack_into("<3q", out, 32, start, user, kernel)
+    struct.pack_into("<HH4xQ", out, 56, len(text), len(text), BASE + at + 256 + 80 * len(threads) if text else 0)
+    struct.pack_into("<2Q", out, 80, pid, ppid)
+    struct.pack_into("<Q", out, 144, ws)
+    struct.pack_into("<Q", out, 200, priv)
+    for n, thread in enumerate(threads):
+        struct.pack_into("<II", out, 256 + 80 * n + 68, *thread)
+    out[256 + 80 * len(threads):256 + 80 * len(threads) + len(text)] = text
+    return bytes(out)
+
+
+def table_of(*entries):
+    """The bytes of a table. An entry is (pid, name) and what else is not as usual."""
+    out = b""
+    for n, (pid, name, more) in enumerate(entries):
+        out += entry(pid, name, at=len(out), last=n == len(entries) - 1, **more)
+    return out
+
+
+class DirectTable(unittest.TestCase):
+
+    def test_a_row_means_the_same_as_one_from_the_query(self):
+        start = 134_000_000_000_000_017
+        data = table_of((0, "", {"ppid": 0}), (7, "Caf\u00e9.EXE", {"start": start}))
+        procs, starts, asleep = M.parse_table(data, BASE)
+        text = output({"pid": 7, "name": "Caf\u00e9.EXE", "cpu": 11, "start": start - 7})
+        self.assertEqual(procs[7], M.parse_processes(text, own_pid=7)[0][7])
+        self.assertEqual((starts[7], asleep), (start, set()))
+        self.assertEqual(procs[0]["name"], "system idle process", "Windows gives it no name")
+
+    def test_only_a_program_that_has_never_run_is_asleep(self):
+        suspended, waits = (5, 5), (5, 6)
+        data = table_of((1, "a.exe", {"user": 0, "threads": [suspended]}), (2, "b.exe", {"user": 1, "threads": [suspended]}),
+                        (3, "c.exe", {"user": 0, "threads": [suspended, waits]}), (4, "d.exe", {"user": 0, "threads": []}))
+        self.assertEqual(M.parse_table(data, BASE)[2], {1})
+
+    def test_a_table_that_looks_wrong_is_an_error(self):
+        good = table_of((7, "a.exe", {}), (8, "b.exe", {}))
+        M.parse_table(good, BASE)
+        for data, base in ((b"", BASE), (good[:-150], BASE), (good, BASE + 4096), (good, BASE - 4096),
+                           (table_of((7, "a.exe", {}), (7, "a.exe", {})), BASE),  # one number twice
+                           (struct.pack("<I", 90) + good[4:], BASE),  # the next one begins inside this one
+                           (good[:4] + struct.pack("<I", 9) + good[8:], BASE)):  # more threads than there is room for
+            with self.assertRaises((M.ReadError, struct.error)):
+                M.parse_table(data, base)
+
+
+class DirectAsk(unittest.TestCase):
+
+    def ask(self, *statuses, need=100):
+        sizes = []
+
+        def call(buffer, size, length):
+            sizes.append(size)
+            length._obj.value = need
+            return statuses[min(len(sizes), len(statuses)) - 1]
+        with mock.patch.object(M, "wall_ft", side_effect=range(1, 99)):
+            return M._ask(call, 8), sizes
+
+    def test_a_buffer_that_is_too_small_grows_and_the_moment_is_that_of_the_last_call(self):
+        (data, _, moment), sizes = self.ask(0xC0000004 - (1 << 32), 0)
+        self.assertEqual((len(data), moment, sizes), (100, 2, [8, 112]))
+
+    def test_it_gives_up(self):
+        for status in (0xC0000004, 0xC0000022):  # always too small, and refused
+            with self.assertRaises(M.ReadError):
+                self.ask(status)
+
+
+class DirectProcess(unittest.TestCase):
+    """The path and the command line of one process, with a Windows that answers as told."""
+
+    def read(self, opens=True, start=44, status=0, path="C:\\x\\a.exe", fails=False):
+        text = 'a.exe "\u65e5\u672c"\0hidden'.encode("utf-16-le")
+        self.rights, self.closed = [], []
+
+        def open_process(rights, inherit, pid):
+            self.rights.append(rights)
+            return 5 if opens else None
+
+        def times(handle, created, *others):
+            created._obj.dwLowDateTime = start
+            return 1
+
+        def query(handle, kind, buffer, size, need):
+            if fails:
+                raise OSError("something nobody thought of")
+            struct.pack_into("<H6xQ", buffer, 0, len(text), ctypes.addressof(buffer) + 16)
+            buffer[16:16 + len(text)] = text
+            need._obj.value = 16 + len(text)
+            return status
+
+        def image(handle, flags, buffer, size):
+            buffer.value = path
+            return bool(path)
+        api = mock.Mock(OpenProcess=open_process, GetProcessTimes=times, CloseHandle=self.closed.append, QueryFullProcessImageNameW=image)
+        return M._path_and_command(api, mock.Mock(NtQueryInformationProcess=query), 7, 44)
+
+    def test_both_come_through_one_handle_that_can_only_read(self):
+        self.assertEqual(self.read(), ("C:\\x\\a.exe", 'a.exe "\u65e5\u672c"'))
+        self.assertEqual((self.rights, self.closed), ([0x410], [5]))  # to query, and to read memory, which is never done
+
+    def test_a_process_that_may_not_be_read_has_neither_and_no_lesser_right_is_tried(self):
+        self.assertEqual(self.read(opens=False), ("", ""))
+        self.assertEqual((self.rights, self.closed), ([0x410], []))
+
+    def test_nothing_comes_from_another_process_or_one_that_is_ending(self):
+        for case in ({"start": 45}, {"status": 0xC000010A}):  # a number in use again, even within the same microsecond
+            self.assertEqual(self.read(**case), ("", ""))
+            self.assertEqual(self.closed, [5])
+
+    def test_a_missing_path_leaves_the_command_line(self):
+        self.assertEqual(self.read(path=""), ("", 'a.exe "\u65e5\u672c"'))
+
+    def test_the_handle_is_closed_after_an_error_too(self):
+        with self.assertRaises(OSError):
+            self.read(fails=True)
+        self.assertEqual(self.closed, [5])
+
+
+class DirectRead(unittest.TestCase):
+    """The whole direct reading, and every way back to PowerShell."""
+
+    def setUp(self):
+        self.me = os.getpid()
+        self.asked = []
+        self.data = table_of((0, "", {}), (4, "System", {}), (self.me, "python.exe", {}), (9_000_002, "LSASS.exe", {}),
+                             (9_000_001, "new.exe", {"user": 0, "threads": [(5, 5)]}), *((n, "a.exe", {}) for n in range(9_000_003, 9_000_006)))
+        for name, value in (("_is_admin", lambda: False), ("query_processes", lambda: "PowerShell"), ("_reader_api", lambda: (None, mock.Mock())),
+                            ("_ask", lambda call, size: (self.data, BASE, 77)), ("_path_and_command", self.describe)):
+            patch = mock.patch.object(M, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def describe(self, api, nt, pid, start):
+        self.asked.append((pid, start))
+        return "C:\\x.exe", "x"
+
+    def test_the_direct_table(self):
+        procs, done = M.read_processes()
+        self.assertEqual((done, len(procs)), (77, 8))
+        self.assertEqual(self.asked[:2], [(self.me, 44), (9_000_001, 44)], "Windows itself is not opened")
+        self.assertEqual((procs[9_000_002]["exe"], procs[9_000_002]["cmd"]), ("", ""), "and neither is the sign-in")
+        self.assertEqual([(procs[p]["exe"], procs[p]["cmd"]) for p in (4, self.me, 9_000_001)],
+                         [("", ""), ("C:\\x.exe", "x"), ("", "x")], "a program that has never run has no path")
+
+    def test_powershell_reads_when_the_direct_way_fails_or_looks_odd(self):
+        refused, me = M.ReadError("no"), self.me
+        for why, patch in {
+            "an administrator": {"_is_admin": lambda: True},
+            "nobody can say whether it is one": {"_is_admin": mock.Mock(side_effect=OSError)},
+            "the table was refused": {"_ask": mock.Mock(side_effect=refused)},
+            "a function is missing": {"_reader_api": mock.Mock(side_effect=AttributeError)},
+            "an unknown error with one process": {"_path_and_command": mock.Mock(side_effect=OSError)},
+            "a broken table": {"_ask": lambda call, size: (self.data[:300], BASE, 77)},
+            "this program is missing": {"_ask": lambda call, size: (table_of((4, "System", {})), BASE, 77)},
+            "Windows is missing": {"_ask": lambda call, size: (table_of((me, "python.exe", {})), BASE, 77)},
+            "not even this program could be read": {"_path_and_command": lambda *a: ("", "")},
+            "only this program could be read": {"_path_and_command": lambda api, nt, pid, start: ("C:\\x.exe", "x") if pid == me else ("", "")},
+            "no memory figure for this program": {"_ask": lambda call, size: (table_of((4, "System", {}), (me, "python.exe", {"priv": 0})), BASE, 77)},
+        }.items():
+            with self.subTest(why), mock.patch.multiple(M, **patch):
+                failed = []
+                self.assertEqual(M.read_processes(failed), "PowerShell")
+                self.assertEqual(len(failed), why != "an administrator", "for whom the slow way is meant")
+        with mock.patch("ctypes.sizeof", return_value=4):
+            self.assertEqual(M.read_processes(), "PowerShell")
+
+    def test_a_drive_that_never_answers(self):
+        answers = threading.Event()
+        self.addCleanup(answers.set)
+        asked = mock.Mock(side_effect=lambda *a: answers.wait(30) and ("C:\\x.exe", "x"))
+        with mock.patch.multiple(M, _path_and_command=asked, DIRECT_TIMEOUT_S=0.05):
+            for _ in range(3):
+                failed = []
+                self.assertEqual((M.read_processes(failed), failed), ("PowerShell", ["TimeoutError"]))
+            self.assertEqual(asked.call_count, 1, "no second thread waits beside the first one")
+            answers.set()
+            M._reader.join(5)
+        self.assertEqual(M.read_processes()[1], 77, "the direct way works again")
+
+
 class GpuRead(unittest.TestCase):
 
     def test_processes_adapters_and_engines(self):
@@ -59,15 +252,39 @@ class Live(unittest.TestCase):
         text = "\u201ccurly\u201d \uff02wide\uff02 \uff3c caf\u00e9 \u65e5\u672c"
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", text])
         try:
-            procs, _ = M.read_processes()
-            self.assertIn(text, procs[child.pid]["cmd"])
-            self.assertEqual(procs[child.pid]["ppid"], os.getpid())
-            row = procs[os.getpid()]
-            self.assertFalse(M.uss_mb(row)[1], "the start time from the query must match psutil's")
-            self.assertTrue(M.uss_mb({**row, "start": row["start"] + 20_000})[1], "a reused number is only estimated")
+            for way in (M.query_processes, M.read_directly):
+                procs, _ = way()
+                self.assertIn(text, procs[child.pid]["cmd"])
+                self.assertEqual(procs[child.pid]["ppid"], os.getpid())
+                row = procs[os.getpid()]
+                self.assertFalse(M.uss_mb(row)[1], "the start time must match psutil's")
+                self.assertTrue(M.uss_mb({**row, "start": row["start"] + 20_000})[1], "a reused number is only estimated")
         finally:
             child.kill()
             child.wait()
+
+    def test_both_ways_agree_on_what_this_test_started(self):
+        sleeps, suspended = [sys.executable, "-c", "import time; print('up', flush=True); time.sleep(120)", "two  blanks ", ""], 0x4
+        runs = subprocess.Popen(sleeps, stdout=subprocess.PIPE)
+        never_ran = subprocess.Popen(sleeps, creationflags=suspended)
+        try:
+            runs.stdout.readline()
+            before, asked = M.read_directly()[0], M.query_processes()[0]
+            after = M.read_directly()[0]
+            for pid in (runs.pid, never_ran.pid, 0, 4):
+                for field in ("pid", "ppid", "name", "start", "cmd"):
+                    self.assertEqual(before[pid][field], asked[pid][field], field)
+                self.assertLessEqual(before[pid]["cpu"], asked[pid]["cpu"])
+                self.assertLessEqual(asked[pid]["cpu"], after[pid]["cpu"])
+            for field in ("ws", "priv"):
+                self.assertLess(abs(before[runs.pid][field] - asked[runs.pid][field]), 5)
+            self.assertTrue(os.path.samefile(before[runs.pid]["exe"], asked[runs.pid]["exe"]))
+            self.assertEqual((before[never_ran.pid]["exe"], asked[never_ran.pid]["exe"]), ("", ""))
+        finally:
+            for child in (runs, never_ran):
+                child.kill()
+                child.wait()
+            runs.stdout.close()
 
     def test_figures_agree_with_psutil(self):
         import psutil
@@ -126,7 +343,8 @@ class Read(unittest.TestCase):
         self.assertEqual(M.read_gpu(lambda p: data.get(p, {})).adapter_mb, 1)
 
     def test_the_query_has_a_time_limit(self):
-        with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("x", 60)) as run:
+        with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("x", 60)) as run, \
+                mock.patch.object(M, "read_directly", side_effect=M.ReadError):
             with self.assertRaises(M.ReadError):
                 M.read_processes()
         self.assertEqual(run.call_args.kwargs["timeout"], 60)
@@ -134,7 +352,7 @@ class Read(unittest.TestCase):
     def test_a_long_error_message_is_cut(self):
         done = subprocess.CompletedProcess([], 1, b"", b"x" * 5000)
         with mock.patch("subprocess.run", return_value=done), self.assertRaises(M.ReadError) as caught:
-            M.read_processes()
+            M.query_processes()
         self.assertLess(len(str(caught.exception)), 300)
 
     def test_memory_totals_use_the_current_commit_and_not_the_peak(self):

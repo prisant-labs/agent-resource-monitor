@@ -373,7 +373,8 @@ const EVENT = { "memory-warning": "Memory warning", "warning-not-shown": "A warn
   "samples-missed": "Samples are missing", "clock-moved-back": "The clock moved back", setting: "Setting changed",
   "forget-titles": "Titles deleted", "session-files-unreadable": "Session files that could not be read",
   "session-fields-missing": "Session files lack a field this tool uses",
-  "session-fields-new": "Session files have a new field", "titles-not-scrubbed": "Deleted titles are still in the file" };
+  "session-fields-new": "Session files have a new field", "titles-not-scrubbed": "Deleted titles are still in the file",
+  "slow-reading": "The fast reading of the processes failed, and the slow one was used" };
 
 function activityWhat(a) {
   if (a.kind === "setting") return ["Setting changed: ", el("b", {}, a.name)];

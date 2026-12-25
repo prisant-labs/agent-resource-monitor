@@ -1,7 +1,8 @@
 """Reads this PC, shows a notification and, for stop.py only, ends a process.
 
-The process table comes from one CIM query rather than psutil: psutil reads each process on
-its own, which took about three minutes for 1,800 processes where the query took seconds.
+The process table comes from one call to Windows and a short look at each process, which takes
+about 0.2 seconds for 1,900 processes. When that fails, one CIM query through PowerShell gives the same table in seconds.
+psutil would read each process on its own, which took about three minutes.
 """
 
 import ctypes
@@ -9,7 +10,9 @@ import ctypes.wintypes
 import json
 import os
 import re
+import struct
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from xml.sax.saxutils import escape
@@ -19,6 +22,8 @@ from .owners import SAME_START
 MB = 1024 * 1024
 FILETIME_EPOCH_S = 11644473600
 QUERY_TIMEOUT_S = 60
+DIRECT_TIMEOUT_S = 20
+FEWEST_READABLE = 5
 NOTIFY_TIMEOUT_S = 20
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -95,6 +100,7 @@ class Reading:
     cpus: int
     memory: dict
     gpu: Gpu
+    not_direct: str = ""  # the kind of error that made PowerShell read the process table
 
 
 @dataclass
@@ -225,8 +231,172 @@ def _powershell(script, what, timeout, error, env=None):
     return run.stdout.decode("utf-8", "replace")
 
 
-def read_processes():
+def query_processes():
+    """(procs, done) from PowerShell. It takes seconds, and is there for when the direct way fails."""
     return parse_processes(_powershell(PS_QUERY, "the process query", QUERY_TIMEOUT_S, ReadError), os.getpid())
+
+
+# Where the fields are in Windows' SYSTEM_PROCESS_INFORMATION and in the SYSTEM_THREAD_INFORMATION
+# records that follow it, for 64 bit. The query gives the same figures, only its times are cut.
+_NEXT_AND_THREADS, _TIMES, _NAME, _NUMBERS, _WORKING_SET, _PRIVATE, _THREADS = 0, 32, 56, 80, 144, 200, 256
+_THREAD_SIZE, _THREAD_STATE = 80, 68
+_SUSPENDED = (5, 5)  # it waits, and the reason is that it is suspended
+
+
+def _text(data, base, at):
+    """The text of a UNICODE_STRING inside `data`, which was at the address `base`."""
+    length, address = struct.unpack_from("<H6xQ", data, at)
+    begin = address - base
+    if length and not 0 <= begin <= len(data) - length:
+        raise ReadError("a text lies outside of what Windows returned")
+    return data[begin:begin + length].decode("utf-16-le", "replace") if length else ""
+
+
+def parse_table(data, base):
+    """(procs, starts, asleep) from the bytes of Windows' process table, which was at the address `base`.
+
+    The rows have no path and no command line yet. starts: {pid: start time, not cut}. asleep: the
+    processes that are suspended and have used no measurable time, such as one that has never run.
+    """
+    procs, starts, asleep, at, more = {}, {}, set(), 0, True
+    while more:
+        more, threads = struct.unpack_from("<II", data, at + _NEXT_AND_THREADS)
+        start, user, kernel = struct.unpack_from("<3q", data, at + _TIMES)
+        pid, ppid = struct.unpack_from("<2Q", data, at + _NUMBERS)
+        (ws,), (priv,) = struct.unpack_from("<Q", data, at + _WORKING_SET), struct.unpack_from("<Q", data, at + _PRIVATE)
+        if pid in procs or _THREADS + threads * _THREAD_SIZE > (more or len(data) - at):
+            raise ReadError("the process table does not look as expected")
+        procs[pid] = {
+            "pid": pid, "ppid": ppid, "name": _text(data, base, at + _NAME).lower() if pid else "system idle process",
+            "start": start // 10 * 10,  # cut to microseconds like in the query, because rows are matched across both ways
+            "ws": ws / MB, "priv": priv / MB, "cpu": kernel + user, "exe": "", "cmd": "",
+        }
+        starts[pid] = start
+        if threads and not user and all(
+                struct.unpack_from("<II", data, at + _THREADS + n * _THREAD_SIZE + _THREAD_STATE) == _SUSPENDED for n in range(threads)):
+            asleep.add(pid)
+        at += more
+    return procs, starts, asleep
+
+
+def _ask(call, size):
+    """What an Nt function wrote into a buffer that is large enough: (bytes, their address, the moment of the call)."""
+    too_small = (0xC0000004, 0xC0000023, 0x80000005)
+    for _ in range(5):
+        buffer, need, moment = ctypes.create_string_buffer(size), ctypes.c_ulong(), wall_ft()
+        status = call(buffer, size, ctypes.byref(need)) & 0xFFFFFFFF
+        if status == 0:
+            return buffer.raw[:need.value], ctypes.addressof(buffer), moment
+        if status not in too_small:
+            break
+        size = need.value + need.value // 8  # more processes may start before the next try
+    raise ReadError("Windows refused (status %08X)" % status)
+
+
+def _reader_api():
+    from ctypes import wintypes as w
+    api, nt = _process_api(), ctypes.WinDLL("ntdll")
+    api.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
+    nt.NtQuerySystemInformation.argtypes = [ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+    nt.NtQueryInformationProcess.argtypes = [w.HANDLE, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+    return api, nt
+
+
+def _path_and_command(api, nt, pid, start):
+    """(exe, cmd) of the process with this number and exact start time. Both are empty when it may not be read.
+
+    Less than these two rights would show the path of many programs of Windows and of other users.
+    The query gives none for them, and stop.py protects what has no path, so this must not either.
+    Windows itself looks up the command line. Nothing here reads memory, although one right allows it.
+    """
+    query, read_memory, command_line = 0x400, 0x10, 60
+    handle = api.OpenProcess(query | read_memory, False, pid)
+    if not handle:
+        return "", ""
+    held = Held(handle, api)
+    try:
+        if held.start() != start:
+            return "", ""  # the number belongs to another process by now
+        data, base, _ = _ask(lambda *out: nt.NtQueryInformationProcess(handle, command_line, *out), 2048)
+        size = ctypes.wintypes.DWORD(32768)
+        path = ctypes.create_unicode_buffer(size.value)
+        found = api.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size))
+        return path.value if found else "", _text(data, base, 0).split("\0")[0]
+    except (StopError, ReadError):  # it is ending
+        return "", ""
+    finally:
+        held.close()
+
+
+def _is_admin():
+    return bool(ctypes.WinDLL("shell32").IsUserAnAdmin())
+
+
+def read_directly():
+    """(procs, done) from Windows itself. Raises when anything about the answer is odd."""
+    if ctypes.sizeof(ctypes.c_void_p) != 8:
+        raise ReadError("the process table is only known for 64 bit")
+    api, nt = _reader_api()
+    process_table = 5
+    # Done is the moment before the call. A process that is missing in the table then started later.
+    data, base, done = _ask(lambda *out: nt.NtQuerySystemInformation(process_table, *out), 4 * MB)
+    procs, starts, asleep = parse_table(data, base)
+    for pid, row in procs.items():
+        # Windows refuses lsass.exe, which holds the secrets of the sign-in, and security software may report the attempt.
+        if pid not in (0, 4) and row["name"] != "lsass.exe":
+            row["exe"], row["cmd"] = _path_and_command(api, nt, pid, starts[pid])
+    for pid in asleep:
+        procs[pid]["exe"] = ""  # the query has none before a program has run, see _path_and_command
+    if sum(1 for row in procs.values() if row["cmd"]) < FEWEST_READABLE:
+        raise ReadError("hardly any process could be read")
+    me = procs.get(os.getpid())
+    if 4 not in procs or not me or not all(me[f] for f in ("ppid", "name", "ws", "priv", "exe", "cmd")):
+        raise ReadError("the process table is incomplete (%d rows)" % len(procs))
+    return procs, done
+
+
+_reader = None  # the thread of the last direct reading
+
+
+def _within(seconds):
+    """read_directly, but not for longer than this.
+
+    To give a path, Windows asks the drive that the program is on. If that never answers, the thread
+    stays behind, and no other one is started as long as it waits.
+    """
+    global _reader
+    if _reader is not None and _reader.is_alive():
+        raise TimeoutError
+    out = []
+
+    def work():
+        try:
+            out.append((read_directly(), None))
+        except Exception as e:
+            out.append((None, e))
+    _reader = threading.Thread(target=work, daemon=True)
+    _reader.start()
+    _reader.join(seconds)
+    if not out:
+        raise TimeoutError
+    result, error = out[0]
+    if error is not None:
+        raise error
+    return result
+
+
+def read_processes(failed=None):
+    """(procs, done): every process of this PC, and the moment when the table was read.
+
+    failed: a list that takes the kind of error when the direct way did not work.
+    """
+    try:
+        if not _is_admin():  # for an administrator, nobody has compared what the two ways may see
+            return _within(DIRECT_TIMEOUT_S)
+    except Exception as e:  # a table that takes seconds is better than none
+        if failed is not None:
+            failed.append(type(e).__name__)
+    return query_processes()
 
 
 # ---------- GPU ----------
@@ -391,7 +561,8 @@ def hold(row):
 
 def read():
     """One reading of the whole machine."""
-    procs, done = read_processes()
+    failed = []
+    procs, done = read_processes(failed)
     awake, now = awake_clock(), wall_ft()
     idle, total = cpu_totals()
     memory = memory_totals()
@@ -399,4 +570,5 @@ def read():
     lag = min(max(now - done, 0), QUERY_TIMEOUT_S * 10_000_000)
     return Reading(
         procs=procs, wall_ft=now - lag, awake=awake - lag, boot=procs.get(4, {}).get("start", 0),
-        idle=idle, total=total, cpus=os.cpu_count() or 1, memory=memory, gpu=read_gpu())
+        idle=idle, total=total, cpus=os.cpu_count() or 1, memory=memory, gpu=read_gpu(),
+        not_direct="".join(failed))

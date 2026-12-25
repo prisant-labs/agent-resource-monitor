@@ -9,6 +9,11 @@ All notable changes to this project are documented in this file. The format foll
 - The History tab ranks what slowed this PC most in the chosen period. It adds up the slowdowns by program, wherever it ran, and names sessions, Codex and others below. A click on a program marks its slowdowns in the charts.
 - The README says how to pause the recording without the tray program, and what to do with an error message.
 
+### Changed
+
+- Reading the list of processes takes a fraction of a second and no longer several seconds. The recorder uses less of your PC, and the page and each stop answer sooner. If the fast way fails or takes longer than 20 seconds, the tool reads the list as before, and the activity log says so once a day. For an administrator, the tool always reads it as before.
+- A program is now judged by the folder where its file really is, and no longer by the link that it was started through. If the file is in the Windows folder, the program cannot be stopped by its name. If only the link is there, it now can.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
