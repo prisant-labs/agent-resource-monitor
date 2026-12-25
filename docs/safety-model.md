@@ -78,7 +78,7 @@ The screen can stop any row of its list, or one process of a row, one at a time.
 5. **A stop never leaves its row.** For one process, it ends that process and what is below it in the same row. What was started from it but belongs to another row is named in the question and goes on. Ending a launcher therefore does not close the programs that it opened. A program may still close by itself when the one that started it is gone.
 6. A row that gathers processes by name, such as `python.exe`, ends only the processes that were on the page, and what these have started under the same name since.
 7. Children end first, so that nothing is orphaned when a stop fails half-way. With an accepted risk the parents end first, because a program at work would start its children again.
-8. Every stop, refusal and cancellation goes into the activity log, which is never deleted. A stop is written down before it begins. Accepted risks are logged as fixed words. A request that names something the screen never showed is refused without a row.
+8. Every stop, refusal and cancellation goes into the activity log, which is never deleted. A stop is written down before it begins. Accepted risks are logged as fixed words. A request that names something the screen never showed is refused without a row. So is an answer to a page or question that more than 200 newer ones have replaced.
 9. The page can add a word to the never-stop list at once. Taking one off makes something stoppable again, so the page asks first, and the server refuses a removal that was not confirmed. Each change is logged as one word added or removed.
 
 ### What can never be stopped
@@ -99,7 +99,7 @@ The question names each of these risks, and **Stop** works only after a box is t
 |---|---|
 | `working` | The session is working or waiting for an answer. This also counts for one of its processes |
 | `unknown` | The status of the session is not known, or a Claude program without a readable session file would end |
-| `codex` | It is Codex in use, or a part of it, or a part of a session with Codex in it. The tool cannot see whether a task is running. For a whole session or a leftover, the question names Codex without asking for this |
+| `codex` | It is Codex in use, or a part of it, or a part of a session that has Codex in it or was started by it. The tool cannot see whether a task is running. For a whole session or a leftover, the question names Codex without asking for this |
 | `unsaved` | It is a browser, the Claude app or another program, or a part of one, or a browser window or the Claude app was opened from it. The program is not asked to close, so unsaved work is lost |
 | `below` | Another session, Codex, a browser or the Claude app was started from it. That may end too, or be left running. A browser that a script runs does not count here, and the question names it as something that goes on |
 

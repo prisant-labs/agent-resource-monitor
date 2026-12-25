@@ -399,7 +399,7 @@ def assign(procs, session_files, now, monitor_pid=None):
             roots[pid] = None
     # Newest first: when one session ID is live twice, the newer process describes it.
     for pid, s in sorted(roots.items(), key=lambda r: -procs[r[0]]["start"]):
-        tree = subtree(kids, pid, stop=roots)
+        tree = subtree(kids, pid, stop=roots.keys() | claimed)  # not through the monitor to the browser it opened
         if s is not None:
             claim("session", s["session_id"], (s["title"] or "").strip() or "Untitled session", tree, session=s)
         else:

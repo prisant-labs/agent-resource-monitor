@@ -614,6 +614,21 @@ class Cautions(Case):
         with database() as con:
             self.refused(*self.attempt(con, rows, part=305), "unsaved work")
             self.assertEqual(self.attempt(con, rows, part=305, accept=["unsaved"])[1].ended, [305])
+        exe = "C:\\Program Files\\WindowsApps\\Claude_1\\claude.exe"
+        app, inner = proc(304, 302, "claude.exe", 1, exe=exe), proc(305, 304, "claude.exe", 1, exe=exe, cmd="claude.exe --type=renderer")
+        procs, owned = owned_by((*TREE, app, inner), [session(ROOT)])
+        now = stop.Now(procs, owned)
+        self.assertEqual([[r["text"] for r in stop.risks(now.part(p), now)] for p in (304, 305)], [[stop.WINDOW_INSIDE], [stop.TAB_INSIDE]])
+
+    def test_a_screen_that_a_session_started_leaves_that_session_as_it_was(self):
+        helper, screen = proc(310, 301, "node.exe", 1), proc(900, 302, "python.exe", 0.1)
+        window, tab = proc(910, 900, "chrome.exe", 0.1, cmd="chrome.exe http://127.0.0.1"), proc(911, 910, "chrome.exe", 0.1, cmd="chrome.exe --type=renderer")
+        rows = {r["pid"]: r for r in (*TREE, helper, screen, window, tab)}
+        owned = owners.assign(rows, [session(ROOT)], NOW, monitor_pid=900)[0]
+        self.assertEqual({o["kind"]: sorted(o["pids"]) for o in owned}, {"session": [301, 302, 303, 310], "monitor": [900], "browser": [910, 911]})
+        now = stop.Now(rows, owned)
+        self.assertEqual(stop.problems(now.part(310), now, [], 900), [])
+        self.assertIn("This monitor runs inside it.", stop.problems(find(owned, "session"), now, [], 900))
 
     def test_codex_inside_a_session(self):
         shell, codex = proc(304, 302, "bash.exe", 1), proc(305, 304, "codex.exe", 1, cmd="codex.exe exec x")
@@ -622,6 +637,9 @@ class Cautions(Case):
         procs, owned = owned_by((*TREE, shell, codex), [session(ROOT)])
         now = stop.Now(procs, owned)
         self.assertEqual([[r["code"] for r in stop.risks(now.part(p), now)] for p in (303, 304, 305)], [[], ["codex"], ["codex"]])
+        procs, owned = owned_by((*TREE, shell, codex, proc(306, 305, "node.exe", 0.5)), [session(ROOT)])
+        now = stop.Now(procs, owned)
+        self.assertEqual([r["code"] for r in stop.risks(now.part(306), now)], ["codex"], "what Codex started is a part of it")
         with database() as con:
             self.refused(*self.attempt(con, (*TREE, shell, codex), busy, (*TREE, shell), accept=["working"]), "after this page was drawn")
             result, _ = self.attempt(con, (*TREE, shell, codex, again), busy, (*TREE, shell, codex), accept=["working"])

@@ -21,14 +21,14 @@ All notable changes to this project are documented in this file. The format foll
 From a review of everything that can stop a program:
 
 - A console window, `conhost.exe`, that was left behind can no longer be stopped as a leftover. Every program in it could have ended too.
-- One tab of a browser that a session opened needs the second yes, because it can hold unsaved work. The same goes for a part of a session with Codex in it.
+- One tab of a browser that a session opened needs the second yes, because it can hold unsaved work. The same goes for a part of a session that has Codex in it or was started by it.
 - Codex that a session starts after the question was opened now prevents the stop, like any other app.
 - After a refresh, the button under the pointer stays that of the same process, also inside an open row.
 - The word `claude` on the never-stop list protects the Claude app and other Claude programs inside a session, and no longer only outside.
 - A browser that the screen opened itself is no longer counted as part of the monitor.
 - A browser window that a script left behind is no longer called headless.
 - The result of a stop appears on the page even when its question was closed before.
-- The activity log keeps what was accepted when a stop is refused, and keeps answers to pages that were too old.
+- The activity log keeps what was accepted when the checks refuse a stop. It also has a row for an answer to a page that was too old.
 
 Other corrections:
 

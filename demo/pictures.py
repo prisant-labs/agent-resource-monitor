@@ -127,6 +127,24 @@ def check_pointer(p):
     }""")
     need("The process under the pointer, before and after a refresh", (bool(was), p.evaluate(under, [x, y])), (True, was))
     need("The page moved to keep it there", p.evaluate("scrollY") < top, True)
+    # The top process of the row has no button, so the row around it has to hold the place.
+    top_row = p.locator(".procs tbody tr").first
+    top_row.scroll_into_view_if_needed()
+    box = top_row.bounding_box()
+    p.mouse.move(box["x"] + 60, box["y"] + box["height"] / 2)
+    was = p.evaluate("() => document.querySelector('.procs tbody tr').getBoundingClientRect().top")
+    p.evaluate("""async () => {
+      const page = api.page;
+      api.page = async (fresh) => {
+        const next = await page(fresh), first = document.querySelector(".owners > tbody > tr [data-focus]").closest("tr").textContent;
+        next.rows = next.rows.filter((r) => !first.includes(r.label));
+        return next;
+      };
+      await load(true);
+      api.page = page;
+    }""")
+    need("The row under the pointer stayed when one above it went",
+         abs(p.evaluate("() => document.querySelector('.procs tbody tr').getBoundingClientRect().top") - was) < 2, True)
     p.mouse.move(0, 0)
     p.locator(".owners > tbody > tr").filter(has_text="Speed up the search page").first.locator(".arrow").click()
 

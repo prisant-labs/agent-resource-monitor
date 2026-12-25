@@ -42,6 +42,7 @@ CLAUDE_INSIDE = "A Claude session without a readable session file may be running
 WINDOW_OF_APP = "A browser window was opened from it, and would close too."
 WINDOW_INSIDE = "A browser window or the Claude app was opened from it, and would close too."
 TAB_INSIDE = "It is part of a browser window or of the Claude app. Unsaved work in it is lost, and this tool cannot see whether there is any."
+PART_OF_CODEX = "It is part of Codex. A task may be using it, and this tool cannot see that."
 CODEX_INSIDE = "Codex is running here. A task may be using it, and this tool cannot see that."
 ALSO_RUNNING = "It is also running %s. That can be background work, and it would end too."
 ALSO_HOLDS = "It also contains %s, which would close."
@@ -202,6 +203,7 @@ def risks(target, now):
     """
     procs, pids, row = now.procs, target["pids"], row_of(target)
     part, kind, out = row is not target, row["kind"], []
+    above = [procs[a] for a in owners.ancestry(procs, pids[0]) if a != pids[0] and now.of.get(a) is row] if part else []
 
     def add(code, why, text):
         out.append({"code": code, "why": why, "text": text})
@@ -223,21 +225,22 @@ def risks(target, now):
         add("unknown", "Another Claude session may be running inside it.", CLAUDE_INSIDE)
     if kind == "codex":
         add("codex", "Codex may be working.",
-            "It is part of Codex. A task may be using it, and this tool cannot see that." if part
+            PART_OF_CODEX if part
             else "This tool cannot see whether Codex is working. Any task that is running ends.")
     if kind == "session" and part and any(procs[p]["name"] == "codex.exe" for p in pids):
         add("codex", "Codex may be working.", CODEX_INSIDE)  # for a whole session, a caution names it
+    elif kind == "session" and any(r["name"] == "codex.exe" for r in above):
+        add("codex", "Codex may be working.", PART_OF_CODEX)
     if kind in (*BY_NAME, "claude-desktop"):
         add("unsaved", "It may hold unsaved work.",
             "It ends at once, without being asked to close. Unsaved work is lost, and this tool cannot see whether there is any.")
     if kind == "claude-desktop" and any(owners.is_own_app(procs[p]) and procs[p]["name"] != "claude.exe" for p in pids):
         add("unsaved", WINDOW_OF_APP, WINDOW_OF_APP)
     elif kind not in (*BY_NAME, "claude-desktop"):
-        if any(owners.is_own_app(procs[p]) for p in pids):
-            add("unsaved", WINDOW_INSIDE, WINDOW_INSIDE)
-        elif part and any(now.of.get(a) is row and procs[a]["name"] == procs[pids[0]]["name"] and owners.is_own_app(procs[a])
-                          for a in owners.ancestry(procs, pids[0])):
+        if any(r["name"] == procs[pids[0]]["name"] and owners.is_own_app(r) for r in above):
             add("unsaved", "It may hold unsaved work.", TAB_INSIDE)  # such as one tab
+        elif any(owners.is_own_app(procs[p]) for p in pids):
+            add("unsaved", WINDOW_INSIDE, WINDOW_INSIDE)
     below = collections.Counter(k for k, _ in now.apps_below(target))
     if below:
         names = [("%d Claude session" + ("s" if below["session"] > 1 else "")) % below["session"]] if below["session"] else []

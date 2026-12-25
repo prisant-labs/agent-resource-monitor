@@ -399,9 +399,9 @@ function activityDetail(a) {
 }
 
 function redraw() {
-  // The innermost row. In an open row, the row around its processes is under the pointer too.
-  const hovered = [...$("list").querySelectorAll("tr:hover")].pop();
-  const pointed = hovered && hovered.querySelector("[data-focus]"), was = pointed && pointed.getBoundingClientRect().top;
+  // The innermost row that has a button. In an open row, the row around its processes is under the pointer too.
+  const pointed = [...$("list").querySelectorAll("tr:hover")].reverse().map((r) => r.querySelector("[data-focus]")).find(Boolean);
+  const was = pointed && pointed.getBoundingClientRect().top;
   drawSlow();
   drawTop();
   drawBlocks();
