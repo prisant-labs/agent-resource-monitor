@@ -104,6 +104,57 @@ def need(what, found, wanted):
         raise SystemExit("%s: found %r, expected %r." % (what, found, wanted))
 
 
+def check_pointer(p):
+    """A process above the pointer ends. The button under the pointer has to stay that of the same process."""
+    # Without a search, which would leave the row at the end of the page, where it cannot move.
+    p.locator(".owners > tbody > tr").filter(has_text="Speed up the search page").first.locator(".arrow").click()
+    button = p.locator(".procs [data-pid]").nth(4)
+    button.scroll_into_view_if_needed()
+    box = button.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    p.mouse.move(x, y)
+    under = "([x, y]) => (document.elementFromPoint(x, y).closest('[data-pid]') || { dataset: {} }).dataset.pid"
+    was, top = p.evaluate(under, [x, y]), p.evaluate("scrollY")
+    p.evaluate("""async () => {
+      const page = api.page;
+      api.page = async (fresh) => {
+        const next = await page(fresh), row = next.rows.find((r) => r.label === "Speed up the search page");
+        row.tree = row.tree.filter((q, i) => i !== 2);
+        return next;
+      };
+      await load(true);
+      api.page = page;
+    }""")
+    need("The process under the pointer, before and after a refresh", (bool(was), p.evaluate(under, [x, y])), (True, was))
+    need("The page moved to keep it there", p.evaluate("scrollY") < top, True)
+    p.mouse.move(0, 0)
+    p.locator(".owners > tbody > tr").filter(has_text="Speed up the search page").first.locator(".arrow").click()
+
+
+def check_escape(p):
+    """Escape does not close the question during a stop, and the result appears even if something else closes it."""
+    p.evaluate("""() => {
+      window.stopNow = api.stop;
+      api.stop = () => new Promise((done) => { window.answer = done; });
+    }""")
+    p.fill("#search", "three print")
+    p.locator(".owners [data-stop]").first.click()
+    p.wait_for_selector("#ask[open]")
+    p.wait_for_timeout(720)
+    p.click("#askGo")
+    for _ in range(4):
+        p.keyboard.press("Escape")
+    need("The question during a stop, after Escape", p.is_visible("#ask"), True)
+    p.evaluate("document.getElementById('ask').close()")
+    p.evaluate("window.answer({ outcome: 'partly stopped', problems: ['node.exe has not exited yet'], still_there: 2 })")
+    p.wait_for_function("() => document.getElementById('notice').textContent.includes('node.exe has not exited yet')")
+    need("The result names what it was about", "Compare three print layouts" in p.text_content("#notice"), True)
+    p.evaluate("() => { api.stop = window.stopNow; }")
+    p.click("#refresh")
+    p.wait_for_function("() => document.getElementById('notice').hidden")
+    p.click("#clear")
+
+
 def check_demo(browser, address):
     watch = Watch(browser, address)
     p = watch.page
@@ -152,6 +203,9 @@ def check_demo(browser, address):
     need("Browsers before and after stopping the script that started them", (many > 5, browsers.count()), (True, 0))
     p.click("#clear")
     need("Rows after stopping a part", state()[1], rows - 1)
+
+    check_pointer(p)
+    check_escape(p)
 
     p.click("#openSettings")
     p.fill("#word", "storefront")

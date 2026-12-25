@@ -315,7 +315,8 @@ def leftover_kind(procs, kids, pid):
 def leftover_label(procs, kids, pid, kind):
     row = procs[pid]
     if kind == "headless-browser":
-        return BROWSERS.get(row["name"], row["name"]) + " (headless)"
+        hidden = _has_option(row, "--headless") or "headless" in row["name"]
+        return BROWSERS.get(row["name"], row["name"]) + (" (headless)" if hidden else " (started by a script)")
     if kind == "shell":
         below = sorted({procs[p]["name"] for p in subtree(kids, pid)[1:]} - {"conhost.exe"})
         return row["name"] + (" running " + ", ".join(below[:4]) if below else "")
@@ -380,7 +381,9 @@ def assign(procs, session_files, now, monitor_pid=None):
         owner["pids"].extend(pids)
 
     if monitor_pid in procs:
-        claim("monitor", "", "This monitor", subtree(kids, monitor_pid))
+        # The screen may have opened the browser that shows it, which is still the browser of a person.
+        apps = {p for p in procs if p != monitor_pid and is_own_app(procs[p])}
+        claim("monitor", "", "This monitor", subtree(kids, monitor_pid, stop=apps))
 
     # Sessions. A session can start another one, so each tree stops at the next session's root.
     roots, stale = {}, 0

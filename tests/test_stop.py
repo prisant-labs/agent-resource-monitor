@@ -549,7 +549,7 @@ class Part(Case):
         self.assertEqual(codes(stop.Now(procs, owned).part(row["pids"][-1]), owned, procs), ["codex"])
 
 
-class Cautions(unittest.TestCase):
+class Cautions(Case):
 
     def of(self, kind, rows, files=(), cpu=0):
         procs, owned = owned_by(rows, files)
@@ -594,6 +594,56 @@ class Cautions(unittest.TestCase):
         script = next(o for o in owned if o["key"] == "python.exe")
         self.assertEqual(now.apps_below(script), set())
         self.assertEqual(stop.left_out(script, now), ["Google Chrome, run by a script"])
+
+    def test_a_console_window_is_never_stopped_on_its_own_not_even_as_a_leftover(self):
+        console = proc(500, 999, "conhost.exe")
+        with database() as con:
+            self.refused(*self.attempt(con, [console], [], target="leftover"), "in its window")
+            for rows, files, kind in (([proc(500, 999, "cmd.exe"), proc(501, 500, "conhost.exe")], [], "leftover"),
+                                      ([*TREE, proc(304, 302, "conhost.exe", 1)], None, "session")):
+                self.assertEqual(self.attempt(con, rows, files, target=kind)[0]["outcome"], "stopped", "it only holds one")
+
+    def test_a_tab_of_a_window_that_a_session_opened_can_hold_unsaved_work(self):
+        window, tab = proc(304, 302, "chrome.exe", 1, cmd="chrome.exe https://x"), proc(305, 304, "chrome.exe", 1, cmd="chrome.exe --type=renderer")
+        hidden, part = proc(306, 302, "chrome.exe", 1, cmd=HEADLESS), proc(307, 306, "chrome.exe", 1, cmd="chrome.exe --type=renderer")
+        rows = (*TREE, window, tab, hidden, part)
+        procs, owned = owned_by(rows, [session(ROOT)])
+        now = stop.Now(procs, owned)
+        self.assertEqual({p: [r["code"] for r in stop.risks(now.part(p), now)] for p in (304, 305, 306, 307)},
+                         {304: ["unsaved"], 305: ["unsaved"], 306: [], 307: []})
+        with database() as con:
+            self.refused(*self.attempt(con, rows, part=305), "unsaved work")
+            self.assertEqual(self.attempt(con, rows, part=305, accept=["unsaved"])[1].ended, [305])
+
+    def test_codex_inside_a_session(self):
+        shell, codex = proc(304, 302, "bash.exe", 1), proc(305, 304, "codex.exe", 1, cmd="codex.exe exec x")
+        again = proc(306, 305, "codex.exe", 0.5, cmd="codex.exe exec x")
+        busy = [session(ROOT, status="busy")]
+        procs, owned = owned_by((*TREE, shell, codex), [session(ROOT)])
+        now = stop.Now(procs, owned)
+        self.assertEqual([[r["code"] for r in stop.risks(now.part(p), now)] for p in (303, 304, 305)], [[], ["codex"], ["codex"]])
+        with database() as con:
+            self.refused(*self.attempt(con, (*TREE, shell, codex), busy, (*TREE, shell), accept=["working"]), "after this page was drawn")
+            result, _ = self.attempt(con, (*TREE, shell, codex, again), busy, (*TREE, shell, codex), accept=["working"])
+            self.assertEqual(result["outcome"], "stopped", "Codex was in the question, and starts itself again")
+
+    def test_the_word_claude_protects_what_is_not_the_session_itself(self):
+        app = proc(304, 302, "claude.exe", 1, exe="C:\\Program Files\\WindowsApps\\Claude_1\\claude.exe")
+        bare, helper = proc(304, 302, "claude.exe", 1, cmd="claude.exe -p x"), proc(304, 302, "claude.exe", 1, cmd="claude.exe --x-mcp-server")
+        for extra, held in ((app, True), (bare, True), (helper, False)):
+            procs, owned = owned_by((*TREE, extra), [session(ROOT)])
+            now = stop.Now(procs, owned)
+            for target in (find(owned, "session"), now.part(302)):
+                self.assertEqual(stop.LIMITS["never-stop"] in stop.problems(target, now, ["claude"], 900), held, extra["cmd"])
+
+    def test_a_refusal_keeps_what_was_accepted_in_the_log(self):
+        rows = (*TREE, proc(304, 302, "msedge.exe", 1, cmd="msedge.exe https://x"))
+        with database() as con:
+            self.attempt(con, rows, status=("busy", 5), accept=["unsaved"])       # at the last moment
+            self.attempt(con, rows, [dict(session(ROOT), status_at_ms=2)], rows, [session(ROOT)], accept=["unsaved"])  # by the checks
+            self.attempt(con, rows)
+            self.assertEqual(con.execute("SELECT outcome, detail FROM activity").fetchall(),
+                             [("refused", "Accepted: unsaved"), ("refused", "Accepted: unsaved"), ("refused", None)])
 
     def test_codex_at_work_inside_another_kind_of_leftover(self):
         got = self.of("leftover", [proc(500, 999, "node.exe", cmd="node codex.js"), proc(501, 500, "codex.exe", cmd="codex.exe exec x")])

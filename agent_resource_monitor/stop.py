@@ -41,6 +41,8 @@ LIMITS = {
 CLAUDE_INSIDE = "A Claude session without a readable session file may be running here. It would end too."
 WINDOW_OF_APP = "A browser window was opened from it, and would close too."
 WINDOW_INSIDE = "A browser window or the Claude app was opened from it, and would close too."
+TAB_INSIDE = "It is part of a browser window or of the Claude app. Unsaved work in it is lost, and this tool cannot see whether there is any."
+CODEX_INSIDE = "Codex is running here. A task may be using it, and this tool cannot see that."
 ALSO_RUNNING = "It is also running %s. That can be background work, and it would end too."
 ALSO_HOLDS = "It also contains %s, which would close."
 SCRIPT_USES_IT = "A running script or session may still be using it."
@@ -100,17 +102,20 @@ class Now:
         return {ident(self.of[p]) for p in self.others(target) if self.of[p]["kind"] in APPS} - {ident(row_of(target))}
 
     def guests(self, target):
-        """The apps of a person, and the possible Claude sessions, that would end with a target of another kind."""
+        """The apps of a person, Codex, and the possible Claude sessions, that would end with a target of another kind."""
         row, found = row_of(target), set()
         for p in target["pids"]:
             r = self.procs[p]
             session = _other_claude(r) and not (row["kind"] == "session" and p == row["pids"][0])  # not the session itself
             app = owners.is_own_app(r) and not (r["name"] == "claude.exe" and re.search(r"\s--type=", r["cmd"]))  # a part of it
+            # Codex starts itself again, so only the topmost one counts.
+            codex = r["name"] == "codex.exe" and row["kind"] != "codex" and not any(
+                a != p and self.of.get(a) is row and self.procs[a]["name"] == "codex.exe" for a in owners.ancestry(self.procs, p))
             if row["kind"] in BY_NAME:  # its own processes are of that kind themselves
                 session, app = session and r["name"] != "claude.exe", False
             elif row["kind"] == "claude-desktop":
                 app = app and r["name"] != "claude.exe"
-            if session or app:
+            if session or app or codex:
                 found.add((p, r["start"]))
         return found
 
@@ -138,7 +143,8 @@ def texts(target, now, alone=False):
         row, name = now.of[p], now.procs[p]["name"]
         s = row["session"]
         texts |= {s["title"], s["cwd"]} if s else {row["label"]}
-        if not s or name != "claude.exe":  # every session holds claude.exe, so that name says nothing about this one
+        # Every session holds its own claude.exe and its helpers, so that name says nothing about this one.
+        if not (s and name == "claude.exe" and (p == now.of[p]["pids"][0] or _claude_helper(now.procs[p]))):
             texts.add(name)
     return {t for t in texts if t}
 
@@ -176,8 +182,8 @@ def problems(target, now, never_stop, me):
     if row["kind"] in ("session", "leftover", "codex") and len(roots(procs, row["pids"])) != 1 \
             or any(not procs[p]["start"] for p in pids):
         out.append(LIMITS["no-clear-tree"])
-    chosen = pids if row is target else pids[:1]
-    if (row["kind"] in BY_NAME or row is not target) and any(procs[p]["name"] in CONSOLES for p in chosen):
+    chosen = pids if row is target and row["kind"] in BY_NAME else pids[:1]  # in a tree, the one at its top
+    if any(procs[p]["name"] in CONSOLES for p in chosen):
         out.append(LIMITS["console"])
     elif row["kind"] in BY_NAME:
         if any(not procs[p]["exe"] for p in chosen):
@@ -219,13 +225,19 @@ def risks(target, now):
         add("codex", "Codex may be working.",
             "It is part of Codex. A task may be using it, and this tool cannot see that." if part
             else "This tool cannot see whether Codex is working. Any task that is running ends.")
+    if kind == "session" and part and any(procs[p]["name"] == "codex.exe" for p in pids):
+        add("codex", "Codex may be working.", CODEX_INSIDE)  # for a whole session, a caution names it
     if kind in (*BY_NAME, "claude-desktop"):
         add("unsaved", "It may hold unsaved work.",
             "It ends at once, without being asked to close. Unsaved work is lost, and this tool cannot see whether there is any.")
     if kind == "claude-desktop" and any(owners.is_own_app(procs[p]) and procs[p]["name"] != "claude.exe" for p in pids):
         add("unsaved", WINDOW_OF_APP, WINDOW_OF_APP)
-    elif kind not in (*BY_NAME, "claude-desktop") and any(owners.is_own_app(procs[p]) for p in pids):
-        add("unsaved", WINDOW_INSIDE, WINDOW_INSIDE)
+    elif kind not in (*BY_NAME, "claude-desktop"):
+        if any(owners.is_own_app(procs[p]) for p in pids):
+            add("unsaved", WINDOW_INSIDE, WINDOW_INSIDE)
+        elif part and any(now.of.get(a) is row and procs[a]["name"] == procs[pids[0]]["name"] and owners.is_own_app(procs[a])
+                          for a in owners.ancestry(procs, pids[0])):
+            add("unsaved", "It may hold unsaved work.", TAB_INSIDE)  # such as one tab
     below = collections.Counter(k for k, _ in now.apps_below(target))
     if below:
         names = [("%d Claude session" + ("s" if below["session"] > 1 else "")) % below["session"]] if below["session"] else []
@@ -395,8 +407,11 @@ def run(con, key, then, look, status_now, me, accept=(), only=None, hold=machine
     def note(outcome, **more):
         return log(con, key, outcome, name=then["name"], **more)
 
+    def agreed(codes):
+        return ["Accepted: %s" % ", ".join(sorted(codes))] if codes else []
+
     def refuse(why, **more):
-        note("refused", problems=why, **more)
+        note("refused", problems=why, detail="; ".join(agreed(accepted)) or None, **more)
         return {"outcome": "refused", "problems": why}
 
     def settle(row, outcome, checks=(), detail=()):
@@ -424,7 +439,7 @@ def run(con, key, then, look, status_now, me, accept=(), only=None, hold=machine
     if why:
         return refuse(why, pids=pids)
 
-    said = ["Accepted: %s" % ", ".join(sorted({r["code"] for r in there}))] if there else []
+    said = agreed({r["code"] for r in there})
     held = {}
     try:
         try:
@@ -440,11 +455,11 @@ def run(con, key, then, look, status_now, me, accept=(), only=None, hold=machine
         # These two come last, because writing the row can wait for the database.
         if on_never_stop_list(target, now, store.settings(con)["never_stop"]):
             why = [LIMITS["never-stop"]]
-            return {"outcome": "refused", "problems": why + settle(row, "refused", why)}
+            return {"outcome": "refused", "problems": why + settle(row, "refused", why, said)}
         # Has the session begun to work? Whatever else was accepted, that was not.
         if then["idle"] and status_now(then["session"]) != ("idle", then["status_at"]):
             why = ["Its status changed just now."]
-            return {"outcome": "refused", "problems": why + settle(row, "refused", why)}
+            return {"outcome": "refused", "problems": why + settle(row, "refused", why, said)}
         ended, failed = [], []
         for p in in_order(procs, pids, parents_first=bool(there)):
             if held[p] is None or held[p].exited():

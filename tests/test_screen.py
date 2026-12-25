@@ -564,6 +564,22 @@ class Stopping(Case):
             self.draw()
         self.assertIn("too old", self.stop(page)["problems"][0])
         self.assertIn("too old", self.stop({"id": "made-up"})["problems"][0])
+        self.assertIn("too old", self.stop(page, key="nope")["problems"][0])
+        self.assertEqual(self.outcomes(), [("refused", "session", "s1")], "what was shown is logged, however old, and nothing else is")
+
+    def outcomes(self):
+        with contextlib.closing(store.connect(self.path)) as con:
+            return con.execute("SELECT outcome, target_kind, target_key FROM activity ORDER BY id").fetchall()
+
+    def test_an_answer_to_an_old_question_is_logged(self):
+        page = self.draw()
+        asked = self.part(page, 302)[1]
+        with mock.patch.object(screen, "KEPT", 1):
+            self.draw()
+            self.part(self.draw(), 303)
+        self.ask("POST", "/api/cancel", {"page": page["id"], "kind": "session", "key": "s1"})
+        self.ask("POST", "/api/cancel", {"page": asked["page"], "kind": "process", "key": asked["key"]})
+        self.assertEqual(self.outcomes(), [("cancelled", "session", "s1"), ("cancelled", "process", "cmd.exe")])
 
     def test_saying_no_is_logged_once_and_only_for_something_real(self):
         page = self.draw()
