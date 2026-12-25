@@ -12,7 +12,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-  <img src="docs/images/overview-light.png" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 42.3 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
+  <img src="docs/images/overview-light.png" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 43.0 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
 </picture>
 
 *All pictures show the invented PC of the demo.*
@@ -27,7 +27,7 @@ Windows shows them as dozens of identical `node.exe` and `claude.exe` processes.
 
 ### Shows who uses the memory and the processor
 
-Each Claude session, Codex, every browser and every other program is one row, with everything it started. Leftovers, whose starting program has exited, get rows of their own. You can search for a title, a folder, a helper package or a process number, and filter and group the list.
+Each Claude session, Codex, every browser and every other program is one row, with everything it started. Leftovers, whose starting program has exited, get rows of their own. So does a browser that a script controls, such as "Google Chrome, run by a script", so that it does not count as yours. You can search for a title, a folder, a helper package or a process number, and filter and group the list.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.png">
@@ -45,7 +45,7 @@ Each Claude session, Codex, every browser and every other program is one row, wi
 
 - **A second yes** is needed where work can be lost: for a session that is working or waiting for you, for Codex, and for browsers and other programs. They end at once, without being asked to save.
 - **What was started from it goes on** if it has a row of its own. The question names it, because it may still close by itself.
-- **Never stopped** are the monitor itself, Windows' own programs, programs of other users, and whatever is on your never-stop list. Shells such as PowerShell can be stopped, and so can a Windows tool that a session started.
+- **Never stopped** are the monitor itself, Windows' own programs, programs of other users, and whatever is on your never-stop list. Shells such as PowerShell can be stopped, and so can a Windows tool that a session started. A console window, `conhost.exe`, cannot be stopped by itself, because every program in it could end too. Stop the program in it instead.
 - **Everything is checked again** right before a stop, so a process number that Windows has given to another program can never be hit.
 
 A stopped session keeps its conversation. One from the Claude app stays there, and a new message starts it again.
@@ -73,7 +73,7 @@ python -m agent_resource_monitor collect    # take one sample
 python -m agent_resource_monitor screen     # open the page in your browser
 ```
 
-Processor and GPU figures appear from the second sample on, because they are averages between two samples.
+`collect` says that it stored one sample, and `screen` opens the page. Processor and GPU figures appear from the second sample on, because they are averages between two samples.
 
 ### Record in the background
 
@@ -83,7 +83,7 @@ The history, the warnings and the slowdowns need the recorder. This adds a sched
 powershell -ExecutionPolicy Bypass -File scripts\register-task.ps1
 ```
 
-The same command with `-Unregister` at its end removes it again. The history stays. The option lets Windows run this one script, because it blocks scripts by default.
+The task starts every minute and takes a sample when one is due, normally every five minutes. The same command with `-Unregister` at its end removes the task again. The history stays. The option lets Windows run this one script, because it blocks scripts by default.
 
 ### Open it from the tray
 
@@ -168,6 +168,8 @@ Everything stays on your PC. The tool makes no network calls. Its page is served
 ### Upgrading from 0.2.0 or later
 
 Close the screen, get the new code with `git pull`, and start the screen again. The database does not change, and the scheduled task can stay as it is.
+
+If you use the tray program, choose **Exit** in its menu first, and build it again with `scripts\build-tray.ps1` afterwards. It is a file of its own, so `git pull` does not change it.
 
 ### Upgrading from 0.1.0
 
