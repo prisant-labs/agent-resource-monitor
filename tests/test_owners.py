@@ -223,6 +223,27 @@ class Rejections(unittest.TestCase):
         cmd = "chrome.exe --remote-debugging-port=1 --user-data-dir=C:\\Users\\x\\AppData\\Local\\Temp\\p"
         self.assertEqual(self.kinds([proc(200, 999, "chrome.exe", cmd=cmd)]), ["leftover"])
 
+    def test_a_browser_that_a_script_runs_is_not_the_browser_of_a_person(self):
+        temp = "chrome.exe --remote-debugging-port=1 --user-data-dir=C:\\Users\\x\\AppData\\Local\\Temp\\p"
+        rows = [proc(200, 100, "chrome.exe", cmd="chrome.exe"), proc(201, 200, "chrome.exe", cmd="chrome.exe --type=renderer"),
+                proc(300, 100, "node.exe"), proc(301, 300, "chrome.exe", cmd=HEADLESS), proc(302, 301, "chrome.exe", cmd="chrome.exe --type=renderer"),
+                proc(303, 301, "notepad.exe"), proc(310, 300, "chrome.exe", cmd=temp),
+                proc(320, 300, "chrome-headless-shell.exe"), proc(321, 320, "chrome-headless-shell.exe", cmd="x --type=gpu-process"),
+                proc(330, 300, "firefox.exe", cmd="firefox.exe -no-remote -headless -profile C:\\t"), proc(331, 330, "firefox.exe", cmd="firefox.exe -contentproc 1"),
+                proc(340, 100, "firefox.exe", cmd="firefox.exe"), proc(341, 340, "firefox.exe", cmd="firefox.exe -contentproc 1")]
+        found = self.found([proc(100, 4, "explorer.exe"), *rows])
+        self.assertEqual({k: sorted(o["pids"]) for k, o in found.items() if "browser" in k[0]}, {
+            ("browser", "chrome.exe"): [200, 201], ("browser", "firefox.exe"): [340, 341],
+            ("scripted-browser", "chrome.exe"): [301, 302, 310], ("scripted-browser", "chrome-headless-shell.exe"): [320, 321],
+            ("scripted-browser", "firefox.exe"): [330, 331]})
+        self.assertEqual(found["scripted-browser", "chrome.exe"]["label"], "Google Chrome, run by a script")
+        self.assertEqual(found["program", "notepad.exe"]["pids"], [303])
+
+    def test_a_scripted_browser_of_a_session_stays_with_the_session(self):
+        root = proc(301, 100, "claude.exe", cmd=SESSION_CMD)
+        found = pids_by_owner([proc(100, 4, "explorer.exe"), root, proc(302, 301, "chrome.exe", cmd=HEADLESS)], [session(root)])
+        self.assertEqual(found["session", "s1"], [301, 302])
+
     def test_leftover_subkinds(self):
         def detail(rows):
             return [o["detail"] for o in self.found(rows).values() if o["kind"] == "leftover"]
@@ -247,7 +268,7 @@ class Apps(unittest.TestCase):
 
     def test_every_owner_is_in_one_app(self):
         for kind, key, app in (("session", "s", "claude"), ("claude-desktop", "", "claude"), ("program", "claude.exe", "claude"), ("codex", "1-2", "codex"),
-                               ("program", "codex-helper.exe", "codex"), ("program", "chatgpt.exe", "chatgpt"), ("browser", "msedge.exe", "browsers"),
+                               ("program", "codex-helper.exe", "codex"), ("program", "chatgpt.exe", "chatgpt"), ("browser", "msedge.exe", "browsers"), ("scripted-browser", "msedge.exe", "browsers"),
                                ("leftover", "1-2", "leftovers"), ("program", "msedgewebview2.exe", "other"), ("monitor", "", "other"), ("program", "not-codex.exe", "other")):
             self.assertEqual(O.app_of(kind, key), app, (kind, key))
             self.assertIn(app, O.APPS)

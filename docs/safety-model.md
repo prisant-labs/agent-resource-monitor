@@ -101,7 +101,7 @@ The question names each of these risks, and **Stop** works only after a box is t
 | `unknown` | The status of the session is not known, or a Claude program without a readable session file would end |
 | `codex` | It is Codex in use, or a part of it. The tool cannot see whether a task is running |
 | `unsaved` | It is a browser, the Claude app or another program, or a part of one, or a browser window or the Claude app was opened from it. The program is not asked to close, so unsaved work is lost |
-| `below` | Another session, Codex, a browser or the Claude app was started from it. That may end too, or be left running |
+| `below` | Another session, Codex, a browser or the Claude app was started from it. That may end too, or be left running. A browser that a script runs does not count here, and the question names it as something that goes on |
 
 ### What must not have changed
 

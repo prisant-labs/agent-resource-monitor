@@ -18,7 +18,7 @@ import time
 
 from . import machine, owners, store
 
-BY_NAME = ("program", "browser")  # rows that gather every process of one name, which is no tree
+BY_NAME = ("program", "browser", "scripted-browser")  # rows that gather processes of one name, which are no tree
 APPS = ("session", "codex", "browser", "claude-desktop")  # rows that hold a person's work
 CONSOLES = {"conhost.exe", "openconsole.exe"}
 # Every risk that a person can accept, and every way a stop can end. tests/test_words.py fails when
@@ -43,6 +43,7 @@ WINDOW_OF_APP = "A browser window was opened from it, and would close too."
 WINDOW_INSIDE = "A browser window or the Claude app was opened from it, and would close too."
 ALSO_RUNNING = "It is also running %s. That can be background work, and it would end too."
 ALSO_HOLDS = "It also contains %s, which would close."
+SCRIPT_USES_IT = "A running script or session may still be using it."
 USED = "It used %.0f%% of this PC's processor since the last sample."
 GROWS = {"working", "unknown", "codex", "unsaved"}  # with one of these, new processes are to be expected
 WAIT_S = 5  # how long to wait for ended processes to disappear
@@ -295,12 +296,14 @@ def cautions(target, now, cpu):
             "codex-runtime": "Any Codex task still running in it would end.",
             "dev-tool": "Some tools run like this on purpose. Check what it is.",
             "mcp-server": "A running session may still be using it.",
-            "headless-browser": "A running script or session may still be using it.",
+            "headless-browser": SCRIPT_USES_IT,
         }.get(row["detail"], ""))
     if names:
         out.append(names[0] % _listed(names[1]))
     if row["kind"] == "browser":
         out.append("This page may be open in it.")
+    if row["kind"] == "scripted-browser":
+        out.append(SCRIPT_USES_IT)
     if (cpu or 0) >= 1:
         out.append(USED % cpu)
     return [c for c in out if c]
