@@ -28,14 +28,18 @@ def interval_min(settings, memory, slow=False):
     return settings["interval_min"]
 
 
-def watched_min(con, settings, awake):
+def watched_min(con, settings, awake, boot=None):
     """How many minutes may lie between the last sample and the next one, by every setting since.
 
     A longer interval that applied since then still counts, or the time would look like a gap. But
     from the moment it was lowered, the next sample is due within the new one.
+    boot: the start time of PID 4, where it is known. Without it, a restart shows only while the PC
+    has been up for less time than at the last sample.
     """
     now, last = settings["interval_min"], store.last_run(con)
     gone = awake - last[2] if last else -1
+    if boot is not None and boot != store.last_boot(con):
+        return now
     if gone < 0:  # the first sample, or the PC was started again
         return now
     return max(now, min(store.note(con, "watched_min", 0), -(-gone // usage.MINUTE) + now))
@@ -342,6 +346,8 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
             return None  # another run stored a sample meanwhile, covering the same time
         while con.execute("SELECT 1 FROM sample WHERE ts_ms = ?", (ts,)).fetchone():
             ts += 1  # only after the wall clock moved back onto an earlier sample
+        if prev and prev.boot != reading.boot:
+            minutes = settings["interval_min"]  # nothing from before the restart counts, and only the reading shows it for certain
         use = usage.measure(reading, prev, minutes)
         recent = {k for k, in con.execute(
             "SELECT key FROM owner WHERE kind = 'program' AND last_big_ms > ?", (ts - STAYS_BIG_MS,))}

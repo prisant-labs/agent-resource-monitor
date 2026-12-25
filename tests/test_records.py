@@ -245,6 +245,7 @@ class Pressure(unittest.TestCase):
 
     def test_a_sample_after_a_restart_stands_for_the_present_interval(self):
         self.assertEqual(self.interval((0, 60), (2, 5), (600, None), boot=600), (5, None, 0))
+        self.assertEqual(self.interval((0, 60), (2, 5), (700, None), boot=600), (5, None, 0), "also when it has been up longer than before")
 
 
 class Small(unittest.TestCase):

@@ -415,6 +415,12 @@ def last_run(con):
     return con.execute("SELECT run, wall_ft, awake FROM run_state").fetchone()
 
 
+def last_boot(con):
+    """The start time of PID 4 at the last sample, which tells one start of the PC from another, or None."""
+    row = con.execute("SELECT boot FROM run_state").fetchone()
+    return row and row[0]
+
+
 def last_sample(con):
     """The time of the last run's sample, or None. Not the newest time: the clock can move back."""
     row = con.execute("SELECT ts_ms FROM sample JOIN run_state USING (run) ORDER BY ts_ms DESC LIMIT 1").fetchone()
@@ -516,10 +522,11 @@ def roll_up(con, now, retention_days):
     while True:
         first = con.execute("SELECT MIN(ts_ms) FROM sample WHERE ts_ms < ?", (cutoff,)).fetchone()[0]
         if first is None:
-            # Not part of the hourly averages: the next full sample already covers this time.
+            # Not part of the hourly averages: the next full sample already covers this time. An hour
+            # without any sample has no row to keep them in, so they stay here, where the charts find them.
             with transaction(con):
                 con.execute(_ROLL_TOTALS, (cutoff,))
-                con.execute("DELETE FROM totals WHERE ts_ms < ?", (cutoff,))
+                con.execute("DELETE FROM totals WHERE ts_ms < ? AND ts_ms / 3600000 * 3600000 IN (SELECT hour_ms FROM sample_hour)", (cutoff,))
             return moved
         span = (first, min(first // DAY_MS * DAY_MS + DAY_MS, cutoff))
         with transaction(con):

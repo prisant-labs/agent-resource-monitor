@@ -10,10 +10,16 @@ All notable changes to this project are documented in this file. The format foll
 - Two switches in the same menu. **Record history** pauses and resumes the scheduled task that records, and creates it if there is none. **Start with Windows** starts the tray program when you sign in.
 - The text of the tray icon says when recording is off.
 - A browser that a script runs has a row of its own, such as "Google Chrome, run by a script".
+- The README lists every setting with its default and its range.
 
 ### Changed
 
 - The row of a browser, such as "Google Chrome", no longer counts browsers that a script runs. Samples from before this change keep them together.
+
+### Fixed
+
+- An hour in which every reading failed no longer disappears from the charts once its samples are old enough to be rolled up into hours.
+- The first sample after a restart always stands for the present time between samples. It could stand for a longer one that had been lowered just before the restart.
 
 ## [0.4.0] - 2026-12-24
 

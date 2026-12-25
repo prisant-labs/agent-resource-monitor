@@ -82,6 +82,19 @@ class Steps(unittest.TestCase):
         self.assertAlmostEqual(quarter["cpu_used"], sum(range(18)) / 18)
         self.assertAlmostEqual(quarter["commit"]["claude"], 100 + 23 / 2)
 
+    def test_an_hour_with_failed_readings_only_stays_in_the_charts(self):
+        with database() as con:
+            s, at = owner(con, "session", "s"), 499_950 * HOUR
+            sample(con, at + 10 * MIN, a=(s, 100, None))
+            for minute in (20, 70, 80):  # one beside a sample, and two in an hour of their own
+                con.execute("INSERT INTO totals VALUES (?, 97, 2000, 1900, 900, 880)", (at + minute * MIN,))
+            before = self.period(con, 7)["steps"]
+            for _ in range(2):  # the clean-up runs every day
+                store.roll_up(con, at + 3 * store.DAY_MS, 1)
+                self.assertEqual(self.period(con, 7)["steps"], before)
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM totals").fetchone(), (2,), "the hour with a sample holds its own peak")
+            self.assertEqual([(s["covered"] > 0, s["commit_used"], s["commit_peak"]) for s in before], [(True, 110, 880), (False, 880, 880)])
+
     def test_a_day_shows_each_sample_for_the_time_it_stands_for(self):
         for minutes in (1, 5, 60):
             with self.subTest(minutes=minutes), database() as con:

@@ -346,6 +346,13 @@ class Settings(Case):
         self.send("/api/setting", key="idle_hours", value=2)
         self.assertEqual(self.log(), [("idle_hours", {"from": 24, "to": 2})])
 
+    def test_an_interval_from_before_a_restart_does_not_count(self):
+        with contextlib.closing(store.connect(self.path)) as con:
+            take(con, reading(table(*self.rows), boot=5), self.files)
+            store.set_note(con, "watched_min", 45)
+        self.reads = 40 * 60 - 1
+        self.assertEqual(self.ask("GET", "/api/page?fresh")[1]["recorder"]["interval_min"], 5)
+
     def test_a_shorter_interval_does_not_make_the_recorder_look_late(self):
         self.send("/api/setting", key="interval_min", value=60)
         with contextlib.closing(store.connect(self.path)) as con:

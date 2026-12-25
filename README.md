@@ -128,6 +128,23 @@ If something fails, the command prints the reason, and `collector.log` in `~/.ag
 
 **Settings** changes the time between samples, the limits for warnings and slowdowns, when a session counts as idle for long, and the never-stop list. A word on that list protects everything that has it in its title, folder or program name. How long history is kept can only be changed on the command line, because a lower value deletes history for good.
 
+### All settings
+
+The command line can change each of them too, for example `python -m agent_resource_monitor settings interval_min 10`.
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `interval_min` | 5 | 1 to 60 | Minutes between two samples |
+| `pressure_interval_min` | 1 | 1 to 60 | Minutes between two samples while memory is nearly full, and during a slowdown. It never makes the time longer |
+| `pressure_commit_pct` | 85 | 1 to 100 | Memory counts as nearly full above this percentage of the commit limit |
+| `warn_commit_pct` | 85 | 1 to 100 | Windows shows a warning when committed memory reaches this percentage of the limit. 100 turns it off |
+| `slow_cpu_pct` | 90 | 1 to 100 | A slowdown starts after about two minutes at this processor use. 100 turns it off |
+| `slow_ram_pct` | 95 | 1 to 100 | A slowdown also starts after about two minutes with this much RAM in use. 100 turns it off |
+| `idle_hours` | 24 | 1 to 8760 | Hours after which the page marks an idle session as idle for long. Nothing is stopped by itself |
+| `retention_days` | 90 | 1 to 3650 | Days for which every sample is kept. After that, an average for each hour is left. Command line only |
+| `title_days` | 0 | 0 to 3650 | Days after which session titles, folders and script names are deleted. 0 keeps them. Command line only |
+| `never_stop` | empty | words | What can never be stopped, as described above |
+
 ## What it reads and stores
 
 Everything stays on your PC. The tool makes no network calls. Its page is served on this PC only, and closes by itself 10 minutes after its tab is closed.

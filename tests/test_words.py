@@ -89,6 +89,12 @@ class Lists(unittest.TestCase):
                 found += words(n.value)
         self.same([w for w in found if w is not None], stop.OUTCOMES, "stop.OUTCOMES")
 
+    def test_the_readme_names_every_setting(self):
+        text = (CODE.parent / "README.md").read_text(encoding="utf-8")
+        for key, (default, low, high) in store.NUMBER_SETTINGS.items():
+            self.assertRegex(text, r"\| `%s` \| %d \| %d to %d \|" % (key, default, low, high))
+        self.assertIn("| `never_stop` |", text)
+
     def test_statuses_of_a_session(self):
         found = []
         for name in ("stop.py", "screen.py"):
