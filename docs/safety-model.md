@@ -10,7 +10,7 @@ This page says what the tool may read, store and do. A change that breaks a rule
 - `~/.claude/sessions/*.json`, the small files Claude Code writes for each running session. It never opens the `.key` files beside them.
 - The private memory of the processes in sessions, leftovers and Codex, and of a process that a person asks to stop, to show what stopping them would free.
 - Command lines, in memory only, to tell what kind of program a process is.
-- The list of installed browsers in the Windows registry, by the tray program only.
+- By the tray program only: the list of installed browsers in the Windows registry, the state of the recorder's scheduled task, and whether Windows starts the tray program at sign-in.
 
 ## What it stores
 
@@ -61,6 +61,7 @@ Windows reuses process numbers, so a number alone never identifies a process. Th
 - **The page loads nothing from the internet,** and treats titles as plain text.
 - **It closes by itself** 10 minutes after the page was closed.
 - **The tray program** starts the same command and opens the same address, in the default browser or in one chosen from its menu. When it starts, it reads from the Windows registry which of the four browsers in its menu are installed, and where. It never ends a process, not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. The screen also closes if the tray program is gone.
+- **The tray program changes two things in Windows,** each only when you click its switch. **Record history** turns the recorder's scheduled task on or off, and creates it when there is none. It never changes what an existing task runs. **Start with Windows** adds or removes one shortcut in your Startup folder. Neither deletes history.
 - **It stores no samples.** It writes only to your settings, the activity log and how you arranged the page.
 - **It shows the stored history,** with the titles and folders of sessions that have ended, for up to 90 days back. `forget-titles` removes those names here too.
 - **It cannot delete history.** A lower `retention_days`, or any `title_days` but 0, deletes something for good, so the page shows these two and leaves changing them to the command line.

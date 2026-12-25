@@ -1,5 +1,8 @@
 // The tray icon. It starts the viewer, opens it in the browser, and stops it again.
 //
+// Its menu also turns recording on and off, and whether it starts with Windows itself. Windows holds both
+// states, so they are read anew and never remembered here.
+//
 // It holds no monitor logic and ends no process. The viewer closes by itself when its input closes,
 // so it can finish a stop that is under way, and it also closes when this program is gone.
 //
@@ -50,10 +53,12 @@ static class Program
 class Tray : IDisposable
 {
     const string Name = "Agent Resource Monitor";
+    const string Places = "\n\nPython: " + Config.Python + "\nFolder: " + Config.Folder
+        + "\n\nIf either has moved, run scripts\\build-tray.ps1 again.";
 
     readonly SynchronizationContext ui = SynchronizationContext.Current;
     readonly NotifyIcon icon = new NotifyIcon();
-    readonly ToolStripMenuItem open, toggle;
+    readonly ToolStripMenuItem open, toggle, record, startup;
     readonly Icon on, off;
 
     Process viewer;      // null when it does not run
@@ -70,6 +75,8 @@ class Tray : IDisposable
         open = new ToolStripMenuItem("Open viewer", null, delegate { Open(); });
         open.Font = new Font(open.Font, FontStyle.Bold);
         toggle = new ToolStripMenuItem("", null, delegate { if (viewer == null) Start(); else Stop(); });
+        record = new ToolStripMenuItem("Record history", null, delegate { Record(!record.Checked); });
+        startup = new ToolStripMenuItem("Start with Windows", null, delegate { StartWithWindows(!startup.Checked); });
         var menu = new ContextMenuStrip();
         menu.Items.Add(open);
         foreach (var name in new[] { "Microsoft Edge", "Microsoft Edge Beta", "Google Chrome", "Mozilla Firefox" })
@@ -77,11 +84,12 @@ class Tray : IDisposable
             string path = Find(name);
             if (path != null) menu.Items.Add("Open in " + name.Substring(name.IndexOf(' ') + 1), null, delegate { Open(path); });
         }
-        menu.Items.AddRange(new ToolStripItem[] { new ToolStripSeparator(), toggle,
+        menu.Items.AddRange(new ToolStripItem[] { new ToolStripSeparator(), toggle, record, new ToolStripSeparator(), startup,
             new ToolStripMenuItem("Exit", null, delegate { Application.Exit(); }) });
+        menu.Opening += delegate { ReadSwitches(); };
         icon.ContextMenuStrip = menu;
         icon.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Open(); };
-        Show();
+        ReadSwitches();
         icon.Visible = true;
     }
 
@@ -127,8 +135,7 @@ class Tray : IDisposable
             viewer = null;
             openWhenReady = false;
             Show();
-            Complain(e.Message + "\n\nPython: " + Config.Python + "\nFolder: " + Config.Folder
-                + "\n\nIf either has moved, run scripts\\build-tray.ps1 again.");
+            Complain(e.Message + Places);
             return;
         }
         started.BeginOutputReadLine();
@@ -169,13 +176,74 @@ class Tray : IDisposable
         else if (again) Open(browser);
     }
 
+    /// <summary>Show both switches as Windows has them now. Something else may have changed them.</summary>
+    void ReadSwitches()
+    {
+        try { record.Checked = Recorder.IsOn(); }
+        catch (Exception) { record.Checked = false; }  // a click then says what is wrong
+        try { startup.Checked = Startup.IsOn(); }
+        catch (Exception) { startup.Checked = false; }
+        Show();
+    }
+
+    void Record(bool on)
+    {
+        try
+        {
+            if (!Recorder.Set(on) && on)
+            {
+                Register();
+                return;
+            }
+        }
+        catch (Exception e)
+        {
+            Complain("Recording could not be turned " + (on ? "on. " : "off. ") + e.Message);
+        }
+        ReadSwitches();
+    }
+
+    /// <summary>Create the scheduled task. It takes a few seconds, so the menu does not wait for it.</summary>
+    void Register()
+    {
+        record.Enabled = false;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string error;
+            try { error = Recorder.Register(); }
+            catch (Exception e) { error = e.Message; }
+            ui.Post(delegate
+            {
+                record.Enabled = true;
+                ReadSwitches();
+                if (error != null) Complain("Recording could not be turned on.\n\n" + error + Places);
+            }, null);
+        });
+    }
+
+    void StartWithWindows(bool on)
+    {
+        try
+        {
+            Startup.Set(on);
+            if (on && !Startup.IsOn())
+                Complain("Windows has this program turned off in its own list of startup apps. Turn it on there: Task Manager, Startup apps.");
+        }
+        catch (Exception e)
+        {
+            Complain("This could not be changed. " + e.Message);
+        }
+        ReadSwitches();
+    }
+
     void Show()
     {
         bool running = url != null;
         toggle.Text = viewer == null ? "Start viewer" : "Stop viewer";
         toggle.Enabled = !stopping;
         icon.Icon = running ? on : off;
-        icon.Text = Name + " " + Config.Version + (running ? " - viewer running" : stopping ? " - viewer stopping" : viewer != null ? " - viewer starting" : " - viewer stopped");
+        icon.Text = Name + " " + Config.Version + " - " + (!record.Checked ? "recording off"  // not both: Windows allows 63 characters
+            : running ? "viewer running" : stopping ? "viewer stopping" : viewer != null ? "viewer starting" : "viewer stopped");
     }
 
     /// <summary>Where a browser is, from the list that Windows keeps for its default apps, or null.</summary>
@@ -238,5 +306,98 @@ class Tray : IDisposable
         icon.Visible = false;
         icon.Dispose();
         if (viewer != null && !stopping) viewer.StandardInput.Close();  // it ends by itself, also after this program
+    }
+}
+
+/// <summary>The scheduled task that takes the samples.</summary>
+static class Recorder
+{
+    static string task = "AgentResourceMonitor-Collector";  // the name that scripts/register-task.ps1 gives it
+
+    /// <summary>The task, or null when there is none.</summary>
+    static dynamic Find()
+    {
+        dynamic service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service"));
+        service.Connect();
+        try
+        {
+            return service.GetFolder("\\").GetTask(task);
+        }
+        catch (Exception e)
+        {
+            if (e.HResult != unchecked((int)0x80070002)) throw;  // anything but "not found"
+            return null;
+        }
+    }
+
+    public static bool IsOn()
+    {
+        var found = Find();
+        return found != null && (bool)found.Enabled;
+    }
+
+    /// <summary>Turn the task on or off. False when there is none.</summary>
+    public static bool Set(bool on)
+    {
+        var found = Find();
+        if (found == null) return false;
+        found.Enabled = on;
+        return true;
+    }
+
+    /// <summary>Create the task and wait for it. Returns what went wrong, or null.
+    /// Only for a missing task: the script would point an existing one at this program's own folder.</summary>
+    public static string Register()
+    {
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + Path.Combine(Config.Folder, @"scripts\register-task.ps1")
+            + "\" -Python \"" + Config.Python + "\"")
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true,
+        };
+        using (var script = Process.Start(info))
+        {
+            string said = script.StandardError.ReadToEnd();
+            script.WaitForExit();
+            if (script.ExitCode == 0) return null;
+            int where = said.IndexOf("\nAt ");  // from here on it is about the script's lines
+            return (where < 0 ? said : said.Substring(0, where)).Trim();
+        }
+    }
+}
+
+/// <summary>The shortcut that starts this program when you sign in.</summary>
+static class Startup
+{
+    const string Link = "Agent Resource Monitor.lnk";
+    static string folder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+
+    static dynamic Shortcut()
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        return shell.CreateShortcut(Path.Combine(folder, Link));  // reads the one that is there
+    }
+
+    /// <summary>Whether Windows will start this very program. The shortcut may belong to another version of it.</summary>
+    public static bool IsOn()
+    {
+        if (!File.Exists(Path.Combine(folder, Link))) return false;
+        if (!string.Equals((string)Shortcut().TargetPath, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase)) return false;
+        var own = Registry.GetValue(  // where Task Manager notes what a person turned off there: an odd first byte
+            @"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder", Link, null) as byte[];
+        return own == null || own.Length == 0 || own[0] % 2 == 0;
+    }
+
+    public static void Set(bool on)
+    {
+        if (!on)
+        {
+            File.Delete(Path.Combine(folder, Link));
+            return;
+        }
+        var link = Shortcut();
+        link.TargetPath = Application.ExecutablePath;
+        link.Arguments = "--quiet";
+        link.Save();
     }
 }
