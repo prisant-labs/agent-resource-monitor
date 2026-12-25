@@ -6269,7 +6269,7 @@ async function go() {
   } catch (e) {
     lines = [e.closed ? "The monitor closed before it answered. Open the screen again to see what happened." : e.message];
   }
-  if (asking !== mine) {  // the question was closed meanwhile, and another may be open
+  if (asking !== mine || !$("ask").open) {  // the question was closed meanwhile, and another may be open
     late = target.label + ": " + lines.join(" ");
     notice(recorderNotice());
     return load(false);

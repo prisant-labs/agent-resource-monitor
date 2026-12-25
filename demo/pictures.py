@@ -145,8 +145,10 @@ def check_escape(p):
     for _ in range(4):
         p.keyboard.press("Escape")
     need("The question during a stop, after Escape", p.is_visible("#ask"), True)
-    p.evaluate("document.getElementById('ask').close()")
-    p.evaluate("window.answer({ outcome: 'partly stopped', problems: ['node.exe has not exited yet'], still_there: 2 })")
+    p.evaluate("""() => {  // the answer comes before the browser has told the page that the question is closed
+      document.getElementById("ask").close();
+      window.answer({ outcome: "partly stopped", problems: ["node.exe has not exited yet"], still_there: 2 });
+    }""")
     p.wait_for_function("() => document.getElementById('notice').textContent.includes('node.exe has not exited yet')")
     need("The result names what it was about", "Compare three print layouts" in p.text_content("#notice"), True)
     p.evaluate("() => { api.stop = window.stopNow; }")
