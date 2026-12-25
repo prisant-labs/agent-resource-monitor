@@ -338,7 +338,8 @@ def read_directly():
     data, base, done = _ask(lambda *out: nt.NtQuerySystemInformation(process_table, *out), 4 * MB)
     procs, starts, asleep = parse_table(data, base)
     for pid, row in procs.items():
-        if pid not in (0, 4):
+        # Windows refuses lsass.exe, which holds the secrets of the sign-in, and security software may report the attempt.
+        if pid not in (0, 4) and row["name"] != "lsass.exe":
             row["exe"], row["cmd"] = _path_and_command(api, nt, pid, starts[pid])
     for pid in asleep:
         procs[pid]["exe"] = ""  # the query has none before a program has run, see _path_and_command

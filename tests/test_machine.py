@@ -171,7 +171,7 @@ class DirectRead(unittest.TestCase):
     def setUp(self):
         self.me = os.getpid()
         self.asked = []
-        self.data = table_of((0, "", {}), (4, "System", {}), (self.me, "python.exe", {}),
+        self.data = table_of((0, "", {}), (4, "System", {}), (self.me, "python.exe", {}), (9_000_002, "LSASS.exe", {}),
                              (9_000_001, "new.exe", {"user": 0, "threads": [(5, 5)]}))
         for name, value in (("_is_admin", lambda: False), ("query_processes", lambda: "PowerShell"), ("_reader_api", lambda: (None, mock.Mock())),
                             ("_ask", lambda call, size: (self.data, BASE, 77)), ("_path_and_command", self.describe)):
@@ -185,8 +185,9 @@ class DirectRead(unittest.TestCase):
 
     def test_the_direct_table(self):
         procs, done = M.read_processes()
-        self.assertEqual((done, len(procs)), (77, 4))
+        self.assertEqual((done, len(procs)), (77, 5))
         self.assertEqual(self.asked, [(self.me, 44), (9_000_001, 44)], "Windows itself is not opened")
+        self.assertEqual((procs[9_000_002]["exe"], procs[9_000_002]["cmd"]), ("", ""), "and neither is the sign-in")
         self.assertEqual([(procs[p]["exe"], procs[p]["cmd"]) for p in (4, self.me, 9_000_001)],
                          [("", ""), ("C:\\x.exe", "x"), ("", "x")], "a program that has never run has no path")
 

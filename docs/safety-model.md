@@ -7,7 +7,7 @@ This page says what the tool may read, store and do. A change that breaks a rule
 ## What it reads
 
 - The Windows process table, memory totals and GPU counters.
-- The path and the command line of each program. For these the tool opens each process for a moment, with rights that only read. It gives neither where Windows refuses these rights, even if a lesser right would show the path. The programs of other users therefore stay without a path, which protects them from a stop.
+- The path and the command line of each program. For these the tool opens each process for a moment, with rights that only read. It gives neither where Windows refuses these rights, even if a lesser right would show the path. The programs of other users therefore stay without a path, which protects them from a stop. It never tries to open `lsass.exe`, which holds the secrets of the sign-in.
 - Nothing else from the memory of a program, and never its environment.
 - `~/.claude/sessions/*.json`, the small files Claude Code writes for each running session. It never opens the `.key` files beside them.
 - The private memory of the processes in sessions, leftovers and Codex, and of a process that a person asks to stop, to show what stopping them would free.
