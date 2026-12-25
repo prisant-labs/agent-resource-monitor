@@ -473,7 +473,7 @@ def _log(con, pc):
     session = con.execute("SELECT key FROM owner WHERE label = 'Fix the broken links'").fetchone()[0]
     for days, kind, detail in ((64, "clock-moved-back", "3600 s"), (52, "titles-not-scrubbed", "the database was in use, or the disk is nearly full"),
                                (31, "session-fields-new", "contextUsage"), (30.5, "session-fields-missing", "statusUpdatedAt"),
-                               (30.1, "session-fields-missing", "none"), (20, "samples-missed", "34 min without a sample while the PC was awake"),
+                               (30.1, "session-fields-missing", "none"), (26, "slow-reading", "TimeoutError"), (20, "samples-missed", "34 min without a sample while the PC was awake"),
                                (9.2, "memory-warning", "Memory is 86% committed. 41 of 48 GB in use. Largest: 9 Claude sessions 14.2 GB, Codex 7.7 GB."),
                                (9.2, "warning-not-shown", "Windows is set not to show notifications.")):
         store.add_event(con, at(days), kind, detail)

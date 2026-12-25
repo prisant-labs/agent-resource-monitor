@@ -112,6 +112,14 @@ class SessionFiles(unittest.TestCase):
             self.assertEqual(con.execute("SELECT kind, detail FROM event").fetchall(),
                              [("session-fields-new", "brandNew"), ("session-fields-missing", "status")])
 
+    def test_the_slow_way_of_reading_is_noted_once_a_day(self):
+        with database() as con:
+            for at, error in ((0, ""), (300, "TimeoutError"), (600, "ReadError"), (900, ""), (1200, "ReadError"), (87_000, "ReadError")):
+                r = reading(table(), at_s=at)
+                r.not_direct = error
+                take(con, r)
+            self.assertEqual(con.execute("SELECT detail FROM event WHERE kind = 'slow-reading'").fetchall(), [("TimeoutError",), ("ReadError",)])
+
     def test_malformed_files_are_counted_and_key_files_are_never_opened(self):
         good = {"pid": 5, "procStart": "134", "sessionId": "a", "name": "T", "status": 7}
         with tempfile.TemporaryDirectory() as d:
