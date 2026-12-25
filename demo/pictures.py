@@ -241,6 +241,12 @@ def check_demo(browser, address):
         p.locator("#periods button").nth(i).click()
         p.wait_for_function("document.querySelectorAll('#commitChart svg').length === 1 && !document.querySelector('.waiting')")
     need("Rows of the table of sessions", p.locator("#largest tbody tr").count(), 10)
+    cause = p.locator("#pastCauses tbody tr").first
+    part = int(cause.locator("td").last.text_content())
+    cause.locator("button").click()
+    need("Slowdowns opened by a click on their cause", (part > 1, p.locator("#pastSlow [aria-expanded=true]").count()), (True, part))
+    p.locator("#pastCauses tbody tr").first.locator("button").click()
+    need("Slowdowns still open after a second click", p.locator("#pastSlow [aria-expanded=true]").count(), 0)
     p.click("#tab-activity")
     need("The activity is there", p.locator("#activity tbody tr").count() > 5, True)
     p.reload()

@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- The History tab ranks what slowed this PC most in the chosen period. It adds up the slowdowns by program, wherever it ran, and names sessions, Codex and others below. A click on a program marks its slowdowns in the charts.
+- The README says how to pause the recording without the tray program, and what to do with an error message.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
