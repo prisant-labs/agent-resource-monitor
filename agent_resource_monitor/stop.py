@@ -426,6 +426,8 @@ def run(con, key, then, look, status_now, me, accept=(), only=None, hold=machine
     only: for tests. When given, nothing but these processes and what is below them can ever be stopped.
     """
     accepted = set(accept) & then["risks"]  # nobody can accept what the question did not name
+    # Work that was accepted includes its commands. They get a risk of their own once the session is idle.
+    covered = accepted | ({"commands"} if accepted & {"working", "unknown"} else set())
 
     def note(outcome, **more):
         return log(con, key, outcome, name=then["name"], **more)
@@ -456,13 +458,13 @@ def run(con, key, then, look, status_now, me, accept=(), only=None, hold=machine
     pids = target["pids"]
     there = risks(target, now)
     why = [*problems(target, now, store.settings(con)["never_stop"], me), *changes(then, identity(target, now), accepted),
-           *(r["why"] for r in there if r["code"] not in accepted)]
+           *(r["why"] for r in there if r["code"] not in covered)]
     if only is not None and outside(procs, pids, only):
         why.append("This copy of the monitor may only stop its own test processes.")
     if why:
         return refuse(why, pids=pids)
 
-    said = agreed({r["code"] for r in there})
+    said = agreed({r["code"] for r in there} & accepted)
     held = {}
     try:
         try:

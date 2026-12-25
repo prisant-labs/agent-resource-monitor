@@ -8,12 +8,12 @@ All notable changes to this project are documented in this file. The format foll
 
 - The History tab ranks what slowed this PC most in the chosen period. It adds up the slowdowns by program, wherever it ran, and names sessions, Codex and others below. A click on a program marks its slowdowns in the charts.
 - The README says how to pause the recording without the tray program, and what to do with an error message.
-- What an agent starts through Git Bash now belongs to the row of its session. Windows can lose the parent of such a program. It then appeared as a leftover, a browser run by a script or a plain program. For this, the tool starts `ps.exe` of Git for Windows with each reading. It does so only while Git Bash runs, and only from Program Files.
+- What an agent starts through Git Bash now belongs to the row of its session. Windows can lose the parent of such a program. It then appeared as a leftover, a browser run by a script or a plain program. For this, the tool starts `ps.exe` of Git for Windows with each reading. It does so only while Git Bash runs, and only if Git was installed for the whole PC.
 
 ### Changed
 
-- A stop of a session also ends the programs that Git Bash started for it. When the session is idle, the question asks for a second yes. A leftover with such programs needs it too. A browser of yours that Git Bash opened keeps its own row and goes on.
-- A session that this tool itself was started from through Git Bash can no longer be stopped, as when Windows knows the link.
+- A stop of a session also ends these programs. When the session is idle, the question asks for a second yes. A leftover with such programs needs it too. A browser of yours that was opened this way keeps its own row and goes on.
+- A session can no longer be stopped when it started this tool in this way. Before, that was refused only when Windows knew the parent.
 - The figures of a session can rise with this version, and those of leftovers and programs fall, because the same programs are counted elsewhere. Older samples stay as they are.
 - A stop is refused when it would end a process that was already running but was not in the question, whatever was accepted. It is also refused for one process that moved to another row since.
 - When a process of the question no longer belongs to the target, it goes on, and the result says so.

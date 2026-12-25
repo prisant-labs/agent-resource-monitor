@@ -619,6 +619,14 @@ class GitBash(Case):
             for then, rows in ((self.WITHOUT, self.WITH), (self.WITH, self.WITHOUT)):
                 self.refused(*self.attempt(con, rows, then_rows=then, part=305, accept=list(stop.RISKS)), "belongs to something else")
 
+    def test_a_session_whose_work_ended_after_it_was_accepted(self):
+        with database() as con:
+            for status in ("busy", "compacting"):  # its command in the background goes on
+                code = "working" if status == "busy" else "unknown"
+                result, fake = self.attempt(con, self.WITH, [session(ROOT)], self.WITH, [session(ROOT, status=status)], accept=[code])
+                self.assertEqual((result["outcome"], sorted(fake.ended)), ("stopped", [301, 302, 303, 304, 305, 306]))
+            self.assertEqual({d for (d,) in con.execute("SELECT detail FROM activity")}, {None}, "nobody accepted a risk that is still there")
+
     def test_the_monitor_below_git_bash_protects_its_session(self):
         me = dict(ME, ppid=9998)
         for claimed, inside in (({}, False), ({900: 304}, True)):

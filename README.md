@@ -43,7 +43,7 @@ Each Claude session, Codex, every browser and every other program is one row, wi
   <img src="docs/images/question-light.png" alt="The question before a stop. It names the process, the session it belongs to, the 19 processes that would end and the memory they hold. A box has to be ticked because the session is at work.">
 </picture>
 
-- **A second yes** is needed where work can be lost: for a session that is working or waiting for you, for an idle one with programs that Git Bash started, for Codex, and for browsers and other programs. They end at once, without being asked to save.
+- **A second yes** is needed where work can be lost: for a session that is working or waiting for you, for an idle one that still runs certain commands in Git Bash, for Codex, and for browsers and other programs. They end at once, without being asked to save.
 - **What was started from it goes on** if it has a row of its own. The question names it, because it may still close by itself.
 - **Never stopped** are the monitor itself, Windows' own programs, programs of other users, and whatever is on your never-stop list. Shells such as PowerShell can be stopped, and so can a Windows tool that a session started. A console window, `conhost.exe`, cannot be stopped by itself, because every program in it could end too. Stop the program in it instead.
 - **Everything is checked again** right before a stop, so a process number that Windows has given to another program can never be hit.
@@ -168,7 +168,7 @@ Everything stays on your PC. The tool makes no network calls. Its page is served
 - It knows Claude Code sessions by name. Codex appears as one tree without its tasks, and other agents appear as programs.
 - Claude Code's session files are not documented and may change in any release. A file that cannot be read is skipped, and the page says that the status is unknown.
 - It cannot see whether Codex is working, or whether a program holds unsaved work. It asks you instead.
-- What an agent starts through Git Bash belongs to its session only while the shell that started it runs. The Git has to be below Program Files. Otherwise the program appears as a leftover, a browser run by a script or a plain program.
+- What an agent starts through Git Bash belongs to its session only while the shell that started it runs. Git has to be installed for the whole PC, below Program Files. Otherwise the program appears as a leftover, a browser run by a script or a plain program.
 - Programs that start and end between two samples cannot be named. The page says how much of the processor they used.
 
 ## Upgrading

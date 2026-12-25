@@ -12,6 +12,7 @@ import re
 import subprocess
 import time
 import uuid
+import winreg
 from dataclasses import dataclass, field
 from xml.sax.saxutils import escape
 
@@ -395,7 +396,7 @@ def hold(row):
 
 _BASH_HEADER = "PID PPID PGID WINPID TTY UID STIME COMMAND".split()
 # A state, the four numbers, the terminal, the user, the start, and the path of the program.
-_BASH_ROW = re.compile(r"[ SIO] *(\d+) +(\d+) +\d+ +(\d+) +\S+ +\d+ +(?:\d\d:\d\d:\d\d|[A-Z][a-z]{2} +\d+) (.+)")
+_BASH_ROW = re.compile(r"[ SIO] *(\d+) +(\d+) +\d+ +(\d+) +\S+ +\d+ +(?:\d\d:\d\d:\d\d|[A-Z][a-z]{2} +\d+) (.+)", re.ASCII)
 _PROGRAM_FILES = ("905e63b6-c1bf-494e-b29c-65b732d3d21a", "7c5a40ef-a0fb-4bfc-874a-c0f2e0b9fa8e")  # and the one for 32 bit
 
 
@@ -405,9 +406,10 @@ def parse_bash(text):
     One line that looks different makes the whole list worthless, because then the columns may have
     changed. A program that has ended is called <defunct> there, which matches no process.
     """
-    lines = text.splitlines()
+    # Not splitlines(), which also breaks at characters that a folder name may hold. Such a name could forge a line.
+    lines = text.replace("\r\n", "\n").removesuffix("\n").split("\n")
     found = [_BASH_ROW.fullmatch(line) for line in lines[1:]]
-    if not lines or lines[0].split() != _BASH_HEADER or not all(found):
+    if lines[0].split() != _BASH_HEADER or not all(found):
         return {}
     rows = {int(m[1]): (int(m[2]), int(m[3]), m[4].rsplit("/", 1)[-1].lower()) for m in found}
     if len(rows) != len(found) or len({win for _, win, _ in rows.values()}) != len(found):
@@ -427,24 +429,31 @@ def _program_files():
     return out
 
 
-def _bash_folders(procs):
-    """The usr\\bin folders of the running Git Bash and MSYS2 programs whose ps.exe may be started.
+def _bash_folder(procs):
+    """The usr\\bin folder of Git for Windows whose ps.exe may be started, or None.
 
-    Only those below Program Files, which no project and no other program of the user can change.
+    Only the Git that its installer entered for the whole PC, which takes an administrator, and only
+    below Program Files. A program that merely runs from a folder there does not make it trusted,
+    because some programs leave their folder open for everybody to write.
     """
-    trusted = tuple(os.path.join(f, "").lower() for f in _program_files())
-    # Windows gives some of these paths with a .. in them, which could also lead out of a trusted folder.
-    folders = {os.path.dirname(os.path.normpath(r["exe"])).lower() for r in procs.values() if r["exe"]}
-    return sorted(f for f in folders if f.startswith(trusted) and f.endswith("\\usr\\bin")
-                  and all(os.path.isfile(os.path.join(f, name)) for name in ("ps.exe", "msys-2.0.dll")))
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\GitForWindows", access=winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            folder = os.path.normpath(os.path.join(winreg.QueryValueEx(key, "InstallPath")[0], "usr", "bin")).lower()
+    except OSError:
+        return None
+    if not folder.startswith(tuple(os.path.join(f, "").lower() for f in _program_files())) or os.path.realpath(folder).lower() != folder:
+        return None  # the second one is a folder that leads somewhere else
+    # Windows gives some of these paths with a .. in them.
+    running = any(os.path.dirname(os.path.normpath(r["exe"])).lower() == folder for r in procs.values() if r["exe"])
+    return folder if running and all(os.path.isfile(os.path.join(folder, name)) for name in ("ps.exe", "msys-2.0.dll")) else None
 
 
-def _bash_list(folder, timeout):
-    """What ps.exe of one installation prints, or an empty text when anything about it is odd."""
+def _bash_list(folder):
+    """What ps.exe prints, or an empty text when anything about it is odd."""
     try:
         # Without -a it lists the programs of this user only, and without -f it reads no arguments.
         run = subprocess.run(
-            [os.path.join(folder, "ps.exe"), "-l"], stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+            [os.path.join(folder, "ps.exe"), "-l"], stdin=subprocess.DEVNULL, capture_output=True, timeout=BASH_TIMEOUT_S,
             creationflags=NO_WINDOW, cwd=folder, env={"SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"), "LC_ALL": "C.UTF-8"})
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -471,14 +480,11 @@ def bash_parents(procs):
     """{pid: parent's pid} as Git Bash knows them, for `owners.adopt`. Empty when nothing is certain.
 
     When Git Bash starts one of its own programs, such as timeout.exe or another bash.exe, a process
-    in between exits at once, and Windows then names a parent that is gone. Each installation of Git
-    or MSYS2 has a list of its own.
+    in between exits at once, and Windows then names a parent that is gone.
     """
     try:
-        claims, give_up = {}, time.monotonic() + BASH_TIMEOUT_S
-        for folder in _bash_folders(procs):
-            for pid, claim in parse_bash(_bash_list(folder, max(0, give_up - time.monotonic()))).items():
-                claims[pid] = None if pid in claims else claim  # two lists cannot both be right
+        folder = _bash_folder(procs)
+        claims = parse_bash(_bash_list(folder)) if folder else {}
 
         def same(pid, program):
             # The list keeps a number until Git Bash notices that its program has ended, and Windows may
@@ -489,7 +495,7 @@ def bash_parents(procs):
                 return False
             start = _started(pid)
             return start is not None and abs(start - row["start"]) <= SAME_START
-        return {pid: c[1] for pid, c in claims.items() if c and same(pid, c[0]) and same(c[1], c[2])}
+        return {pid: c[1] for pid, c in claims.items() if same(pid, c[0]) and same(c[1], c[2])}
     except Exception:  # the reading is worth having without it, as it is without the GPU
         return {}
 

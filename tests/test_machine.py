@@ -74,13 +74,21 @@ class GitBash(unittest.TestCase):
                      "\n".join([header, "", second])):
             self.assertEqual(M.parse_bash(text), {}, text)
 
-    def parents(self, text=LIST, started=None, run=None, exe=FOLDER + "\\bash.exe", **names):
+    def test_a_folder_name_cannot_forge_a_line(self):
+        for odd in "\u2028\u2029\x85\x0b\x0c\x1c\r":
+            row = "     1204    1201    1201       7004  ?         197609   Dec 24 /c/a%s     1205    1201    1201       7005  ?         197609   Dec 24 x/tool" % odd
+            self.assertNotIn(7005, M.parse_bash(LIST + row + "\n"), repr(odd))
+        self.assertIn(7002, M.parse_bash(LIST.replace("\n", "\r\n")))
+
+    def parents(self, text=LIST, started=None, run=None, exe=FOLDER + "\\bash.exe", install="C:\\Program Files\\Git", real=None, **names):
         """bash_parents with everything of Windows faked. Gives (parents, the calls that would start a program)."""
         procs = {p: {"pid": p, "name": names.get("p%d" % p, name), "start": start, "exe": exe if p == 15484 else "C:\\x\\node.exe"}
                  for p, name, start in ((15484, "bash.exe", 100_000), (7002, "node.exe", 200_000), (7003, "node.exe", 300_000))}
         now = {p: r["start"] for p, r in procs.items()} | (started or {})
         done = run or {"return_value": subprocess.CompletedProcess([], 0, text.encode(), b"")}
+        entry = {"return_value": (install, 1)} if install else {"side_effect": OSError}
         with mock.patch.object(M, "_program_files", return_value=["C:\\Program Files"]), mock.patch("os.path.isfile", return_value=True), \
+                mock.patch("winreg.OpenKey"), mock.patch("winreg.QueryValueEx", **entry), mock.patch("os.path.realpath", side_effect=lambda p: real or p), \
                 mock.patch.object(M, "_started", side_effect=now.get), mock.patch("subprocess.run", **done) as ran:
             return M.bash_parents(procs), ran
 
@@ -96,23 +104,15 @@ class GitBash(unittest.TestCase):
         for kw in ({"p7002": "excel.exe"}, {"p15484": "excel.exe"}, {"started": {7002: 900_000}}, {"started": {15484: 900_000}}, {"started": {7002: None}}):
             self.assertEqual(self.parents(**kw)[0], {}, kw)
 
-    def test_two_installations_have_a_list_each(self):
-        other = LIST.replace("15484", "25484").replace("7002", "8002").replace("7003", "8003")
-        procs = {p: {"pid": p, "name": name, "start": p, "exe": "C:\\Program Files\\%s\\usr\\bin\\%s" % (folder, name)} for p, name, folder in (
-            (15484, "bash.exe", "Git"), (7002, "node.exe", "Git"), (25484, "bash.exe", "msys64"), (8002, "node.exe", "msys64"))}
-        for lists, want in (((LIST, other), {7002: 15484, 8002: 25484}), ((LIST, ""), {7002: 15484}),
-                            ((LIST, LIST.replace("15484", "25484")), {})):  # both claim 7002, so neither is believed
-            answers = [subprocess.CompletedProcess([], 0, text.encode(), b"") for text in lists]
-            with mock.patch.object(M, "_program_files", return_value=["C:\\Program Files"]), mock.patch("os.path.isfile", return_value=True), \
-                    mock.patch.object(M, "_started", side_effect=lambda pid: pid), mock.patch("subprocess.run", side_effect=answers) as ran:
-                self.assertEqual(M.bash_parents(procs), want)
-            self.assertEqual([c.args[0][0] for c in ran.call_args_list], ["c:\\program files\\%s\\usr\\bin\\ps.exe" % f for f in ("git", "msys64")])
-
     def test_nothing_is_started_from_a_folder_that_others_can_change(self):
         for exe in ("E:\\project\\Git\\usr\\bin\\bash.exe", "C:\\Program Files\\..\\project\\usr\\bin\\bash.exe", "C:\\Program Files Mine\\usr\\bin\\bash.exe",
-                    "C:\\Program Files\\Git\\bin\\bash.exe", "usr\\bin\\bash.exe", ""):
+                    "C:\\Program Files\\Git\\bin\\bash.exe", "usr\\bin\\bash.exe", "C:\\Program Files\\Open to all\\usr\\bin\\bash.exe", ""):
             got, ran = self.parents(exe=exe)
             self.assertEqual((got, ran.call_count), ({}, 0), exe)
+        for kw in ({"install": None}, {"install": "E:\\project\\Git", "exe": "E:\\project\\Git\\usr\\bin\\bash.exe"}, {"real": "e:\\project\\usr\\bin"},
+                   {"install": "C:\\Program Files\\..\\project", "exe": "C:\\project\\usr\\bin\\bash.exe"}):
+            got, ran = self.parents(**kw)
+            self.assertEqual((got, ran.call_count), ({}, 0), kw)
         self.assertEqual(self.parents(exe="C:\\Program Files\\Git\\bin\\..\\usr\\bin\\bash.exe")[0], {7002: 15484}, "how Windows often gives it")
 
     def test_whatever_goes_wrong_the_reading_goes_on_without_it(self):
