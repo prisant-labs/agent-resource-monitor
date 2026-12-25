@@ -6,8 +6,7 @@
   Uses the C# compiler that is part of Windows, so there is nothing to install. The program is made
   for this PC: it holds the path to this folder and to your Python. Build it again if either moves.
 
-  It changes nothing else. It does not start with Windows unless you put a shortcut to it, with
-  --quiet after the path, in the folder that opens with: explorer shell:startup
+  It changes nothing else. The program starts with Windows only if you turn that on in its menu.
 
 .PARAMETER Python
   The python.exe to use. It needs psutil and pywin32. Defaults to the first one on PATH.

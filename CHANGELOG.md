@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- The menu of the tray program can open the page in Edge, Edge Beta, Chrome or Firefox. It offers those that are installed. **Open viewer** and a click on the icon still use the default browser. To get the new menu, build the tray program again.
+- Two switches in the same menu. **Record history** pauses and resumes the scheduled task that records, and creates it if there is none. **Start with Windows** starts the tray program when you sign in.
+- The text of the tray icon says when recording is off.
+
 ## [0.4.0] - 2026-12-24
 
 **Upgrading from 0.2.0 or later:** close the screen, get the new code and start the screen again. The database does not change, and the scheduled task stays as it is.

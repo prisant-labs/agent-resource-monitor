@@ -93,7 +93,14 @@ This builds a small program that puts the page in the Windows tray. It takes a s
 powershell -ExecutionPolicy Bypass -File scripts\build-tray.ps1
 ```
 
-Then start `dist\AgentResourceMonitor.exe`. A click on its icon opens the page. A right click offers **Open viewer**, **Start viewer** or **Stop viewer**, and **Exit**. The program holds the path to your Python and to this folder, so build it again if either moves. Recording does not depend on it.
+Then start `dist\AgentResourceMonitor.exe`. A click on its icon opens the page. A right click offers **Open viewer**, **Open in** Edge, Edge Beta, Chrome or Firefox if they are installed, **Start viewer** or **Stop viewer**, and **Exit**. A click on the icon and **Open viewer** use your default browser. The program holds the path to your Python and to this folder, so build it again if either moves.
+
+Two items of the menu are switches, and a check mark shows what is on:
+
+- **Record history** pauses and resumes the scheduled task that records, and creates it if there is none. While it is off, the history has a gap, nothing warns about memory, and after about 20 minutes the page has no CPU and GPU figures.
+- **Start with Windows** starts the tray program when you sign in, without opening the page.
+
+Recording does not depend on the tray program. It goes on after **Exit**.
 
 ### Other commands
 
