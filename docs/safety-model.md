@@ -88,7 +88,7 @@ The screen can stop any row of its list, or one process of a row, one at a time.
 - The monitor itself, and anything it runs inside.
 - Anything on the never-stop list, whose words are looked for in titles, folders and the names of all programs in the target. A session's own `claude.exe` and the helper servers it starts from it do not count. A word such as `node` protects nearly every session. A target is also protected when something that was started from it is on the list. For one process, the title and folder of its session count too. The list is read once more right before the first process ends, so a word added while a stop is under way still counts.
 - A row by name, or one of its processes, whose program is in the Windows folder, except shells such as `cmd.exe`. A tool from there that a session, a leftover or Codex started, such as `robocopy.exe`, belongs to them and can be stopped.
-- A row by name, or one of its processes, whose path this tool may not read. Most programs of other users are like that. A program that was started but has not run yet has no path either.
+- A row by name, or one of its processes, whose path this tool may not read. Most programs of other users are like that. A program that is suspended and has used no measurable processor time has no path either. The path is the place of the file now. A link that the program was started through does not count.
 - `conhost.exe` and `OpenConsole.exe` when they are chosen themselves, because every program in their window could end too. The same goes for a leftover with `conhost.exe` at its top.
 - A process of another user, or one that Windows protects or marks as critical. If that cannot be found out, it counts as critical.
 - A process whose start time is not known, and a session, leftover or Codex tree that is not one clear tree.
@@ -122,5 +122,5 @@ An idle session can still have background work under it. The question names what
 - The recorder works at normal priority. Below normal, Windows gives it no time at all while other programs use the whole processor.
 - Samples that are missing although the PC was awake are noted as an event.
 - Missing GPU counters leave the GPU figures empty. An empty figure means "not known" and is never shown as zero.
-- If the direct reading of the process table fails, or its result looks wrong, PowerShell reads the table instead. That takes seconds and not a tenth of one. The same happens when the tool runs as administrator, because there the two ways may see different things.
+- If the direct reading of the process table fails, takes longer than 20 seconds, or gives a result that looks wrong, PowerShell reads the table instead. That takes seconds and not a fraction of one. The recorder notes the kind of error as an event, at most once a day. PowerShell also reads it when the tool runs as administrator, because there the two ways may see different things. This is not noted.
 - If the process table cannot be read completely, or the reading takes too long, no sample is stored. The PC's totals from just before are kept instead, and the page says so. An error goes to `collector.log` beside the database.

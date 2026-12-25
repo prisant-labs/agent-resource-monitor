@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import time
+import threading
 import unittest
 from unittest import mock
 
@@ -172,7 +173,7 @@ class DirectRead(unittest.TestCase):
         self.me = os.getpid()
         self.asked = []
         self.data = table_of((0, "", {}), (4, "System", {}), (self.me, "python.exe", {}), (9_000_002, "LSASS.exe", {}),
-                             (9_000_001, "new.exe", {"user": 0, "threads": [(5, 5)]}))
+                             (9_000_001, "new.exe", {"user": 0, "threads": [(5, 5)]}), *((n, "a.exe", {}) for n in range(9_000_003, 9_000_006)))
         for name, value in (("_is_admin", lambda: False), ("query_processes", lambda: "PowerShell"), ("_reader_api", lambda: (None, mock.Mock())),
                             ("_ask", lambda call, size: (self.data, BASE, 77)), ("_path_and_command", self.describe)):
             patch = mock.patch.object(M, name, value)
@@ -185,8 +186,8 @@ class DirectRead(unittest.TestCase):
 
     def test_the_direct_table(self):
         procs, done = M.read_processes()
-        self.assertEqual((done, len(procs)), (77, 5))
-        self.assertEqual(self.asked, [(self.me, 44), (9_000_001, 44)], "Windows itself is not opened")
+        self.assertEqual((done, len(procs)), (77, 8))
+        self.assertEqual(self.asked[:2], [(self.me, 44), (9_000_001, 44)], "Windows itself is not opened")
         self.assertEqual((procs[9_000_002]["exe"], procs[9_000_002]["cmd"]), ("", ""), "and neither is the sign-in")
         self.assertEqual([(procs[p]["exe"], procs[p]["cmd"]) for p in (4, self.me, 9_000_001)],
                          [("", ""), ("C:\\x.exe", "x"), ("", "x")], "a program that has never run has no path")
@@ -203,12 +204,28 @@ class DirectRead(unittest.TestCase):
             "this program is missing": {"_ask": lambda call, size: (table_of((4, "System", {})), BASE, 77)},
             "Windows is missing": {"_ask": lambda call, size: (table_of((me, "python.exe", {})), BASE, 77)},
             "not even this program could be read": {"_path_and_command": lambda *a: ("", "")},
+            "only this program could be read": {"_path_and_command": lambda api, nt, pid, start: ("C:\\x.exe", "x") if pid == me else ("", "")},
             "no memory figure for this program": {"_ask": lambda call, size: (table_of((4, "System", {}), (me, "python.exe", {"priv": 0})), BASE, 77)},
         }.items():
             with self.subTest(why), mock.patch.multiple(M, **patch):
-                self.assertEqual(M.read_processes(), "PowerShell")
+                failed = []
+                self.assertEqual(M.read_processes(failed), "PowerShell")
+                self.assertEqual(len(failed), why != "an administrator", "for whom the slow way is meant")
         with mock.patch("ctypes.sizeof", return_value=4):
             self.assertEqual(M.read_processes(), "PowerShell")
+
+    def test_a_drive_that_never_answers(self):
+        answers = threading.Event()
+        self.addCleanup(answers.set)
+        asked = mock.Mock(side_effect=lambda *a: answers.wait(30) and ("C:\\x.exe", "x"))
+        with mock.patch.multiple(M, _path_and_command=asked, DIRECT_TIMEOUT_S=0.05):
+            for _ in range(3):
+                failed = []
+                self.assertEqual((M.read_processes(failed), failed), ("PowerShell", ["TimeoutError"]))
+            self.assertEqual(asked.call_count, 1, "no second thread waits beside the first one")
+            answers.set()
+            M._reader.join(5)
+        self.assertEqual(M.read_processes()[1], 77, "the direct way works again")
 
 
 class GpuRead(unittest.TestCase):

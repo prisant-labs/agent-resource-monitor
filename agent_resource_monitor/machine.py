@@ -1,7 +1,7 @@
 """Reads this PC, shows a notification and, for stop.py only, ends a process.
 
-The process table comes from one call to Windows, which takes a tenth of a second for 1,900
-processes. When that fails, one CIM query through PowerShell gives the same table in seconds.
+The process table comes from one call to Windows and a short look at each process, which takes
+about 0.2 seconds for 1,900 processes. When that fails, one CIM query through PowerShell gives the same table in seconds.
 psutil would read each process on its own, which took about three minutes.
 """
 
@@ -12,6 +12,7 @@ import os
 import re
 import struct
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from xml.sax.saxutils import escape
@@ -21,6 +22,8 @@ from .owners import SAME_START
 MB = 1024 * 1024
 FILETIME_EPOCH_S = 11644473600
 QUERY_TIMEOUT_S = 60
+DIRECT_TIMEOUT_S = 20
+FEWEST_READABLE = 5
 NOTIFY_TIMEOUT_S = 20
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -97,6 +100,7 @@ class Reading:
     cpus: int
     memory: dict
     gpu: Gpu
+    not_direct: str = ""  # the kind of error that made PowerShell read the process table
 
 
 @dataclass
@@ -252,7 +256,7 @@ def parse_table(data, base):
     """(procs, starts, asleep) from the bytes of Windows' process table, which was at the address `base`.
 
     The rows have no path and no command line yet. starts: {pid: start time, not cut}. asleep: the
-    processes that were started suspended and have never run.
+    processes that are suspended and have used no measurable time, such as one that has never run.
     """
     procs, starts, asleep, at, more = {}, {}, set(), 0, True
     while more:
@@ -343,19 +347,55 @@ def read_directly():
             row["exe"], row["cmd"] = _path_and_command(api, nt, pid, starts[pid])
     for pid in asleep:
         procs[pid]["exe"] = ""  # the query has none before a program has run, see _path_and_command
+    if sum(1 for row in procs.values() if row["cmd"]) < FEWEST_READABLE:
+        raise ReadError("hardly any process could be read")
     me = procs.get(os.getpid())
     if 4 not in procs or not me or not all(me[f] for f in ("ppid", "name", "ws", "priv", "exe", "cmd")):
         raise ReadError("the process table is incomplete (%d rows)" % len(procs))
     return procs, done
 
 
-def read_processes():
-    """(procs, done): every process of this PC, and the moment when the table was read."""
+_reader = None  # the thread of the last direct reading
+
+
+def _within(seconds):
+    """read_directly, but not for longer than this.
+
+    To give a path, Windows asks the drive that the program is on. If that never answers, the thread
+    stays behind, and no other one is started as long as it waits.
+    """
+    global _reader
+    if _reader is not None and _reader.is_alive():
+        raise TimeoutError
+    out = []
+
+    def work():
+        try:
+            out.append((read_directly(), None))
+        except Exception as e:
+            out.append((None, e))
+    _reader = threading.Thread(target=work, daemon=True)
+    _reader.start()
+    _reader.join(seconds)
+    if not out:
+        raise TimeoutError
+    result, error = out[0]
+    if error is not None:
+        raise error
+    return result
+
+
+def read_processes(failed=None):
+    """(procs, done): every process of this PC, and the moment when the table was read.
+
+    failed: a list that takes the kind of error when the direct way did not work.
+    """
     try:
         if not _is_admin():  # for an administrator, nobody has compared what the two ways may see
-            return read_directly()
-    except Exception:  # a table that takes seconds is better than none
-        pass
+            return _within(DIRECT_TIMEOUT_S)
+    except Exception as e:  # a table that takes seconds is better than none
+        if failed is not None:
+            failed.append(type(e).__name__)
     return query_processes()
 
 
@@ -521,7 +561,8 @@ def hold(row):
 
 def read():
     """One reading of the whole machine."""
-    procs, done = read_processes()
+    failed = []
+    procs, done = read_processes(failed)
     awake, now = awake_clock(), wall_ft()
     idle, total = cpu_totals()
     memory = memory_totals()
@@ -529,4 +570,5 @@ def read():
     lag = min(max(now - done, 0), QUERY_TIMEOUT_S * 10_000_000)
     return Reading(
         procs=procs, wall_ft=now - lag, awake=awake - lag, boot=procs.get(4, {}).get("start", 0),
-        idle=idle, total=total, cpus=os.cpu_count() or 1, memory=memory, gpu=read_gpu())
+        idle=idle, total=total, cpus=os.cpu_count() or 1, memory=memory, gpu=read_gpu(),
+        not_direct="".join(failed))

@@ -238,6 +238,13 @@ def _note_format(con, ts, unreadable, fields):
         store.add_event(con, ts, "session-files-unreadable", str(unreadable))
 
 
+def _note_way(con, ts, error):
+    """Record, at most once a day, that PowerShell had to read the process table. Otherwise nobody would notice."""
+    if error and not 0 <= ts - store.note(con, "slow_reading_ms", 0) < store.DAY_MS:
+        store.set_note(con, "slow_reading_ms", ts)
+        store.add_event(con, ts, "slow-reading", error)
+
+
 def _note_missing(con, ts, gap, minutes):
     """Record an event when at least one sample is missing although the PC was awake."""
     if gap > 1.8 * minutes * usage.MINUTE:
@@ -356,6 +363,7 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
         _write(con, ts, run, reading, rows, use, uss, minutes, prev, round((time.perf_counter() - began) * 1000))
         _add_causes(con, ts, reading, rows, use, usage.elapsed(reading, prev, minutes))
         _note_format(con, ts, unreadable, fields)
+        _note_way(con, ts, reading.not_direct)
         if prev and prev.boot == reading.boot:
             _note_missing(con, ts, reading.awake - prev.awake, minutes)
         if prev and reading.wall_ft < prev.wall_ft:
