@@ -807,7 +807,7 @@ const api = sample({"version":"0.5.0.dev0",
 "part_of":"Ask Codex for a second opinion",
 "folder":"C:\\work\\field-guide\\api",
 "problems":["This is the session itself. Use the button of its row."],
-"risks":[{"code":"working","text":"The session it belongs to is at work. That work may fail, or start it again."},{"code":"unknown","text":"A Claude session without a readable session file may be running here. It would end too.","of":[6064]}],
+"risks":[{"code":"working","text":"The session it belongs to is at work. That work may fail, or start it again."},{"code":"unknown","text":"A Claude session without a readable session file may be running here. It would end too.","of":[6064]},{"code":"codex","text":"Codex is running here. A task may be using it, and this tool cannot see that.","of":[6068]}],
 "cautions":[]},
 "6068":{"kind":"process",
 "key":"6068-134419041800000000",
@@ -819,7 +819,7 @@ const api = sample({"version":"0.5.0.dev0",
 "part_of":"Ask Codex for a second opinion",
 "folder":"C:\\work\\field-guide\\api",
 "problems":[],
-"risks":[{"code":"working","text":"The session it belongs to is at work. That work may fail, or start it again."}],
+"risks":[{"code":"working","text":"The session it belongs to is at work. That work may fail, or start it again."},{"code":"codex","text":"Codex is running here. A task may be using it, and this tool cannot see that.","of":[6068]}],
 "cautions":[]},
 "3748":{"kind":"process",
 "key":"3748-134418969800000000",
@@ -1335,7 +1335,7 @@ const api = sample({"version":"0.5.0.dev0",
 "part_of":"Preview the landing page",
 "folder":"C:\\work\\storefront\\web",
 "problems":[],
-"risks":[],
+"risks":[{"code":"unsaved","text":"It is part of a browser window or of the Claude app. Unsaved work in it is lost, and this tool cannot see whether there is any."}],
 "cautions":["An idle session started it. The session may miss it, or start it again."]},
 "4460":{"kind":"process",
 "key":"4460-134418732560000000",
@@ -4549,7 +4549,7 @@ const api = sample({"version":"0.5.0.dev0",
 "used":"It used {}% of this PC's processor since the last sample.",
 "apps":["session","codex","browser","claude-desktop"],
 "consoles":["conhost.exe","openconsole.exe"],
-"texts":["This monitor","pythonw.exe","C:\\work\\tools","Check the links","Ask Codex for a second opinion","C:\\work\\field-guide\\api","codex.exe","C:\\work\\storefront\\docs","Write the release notes","cmd.exe","node.exe","C:\\work\\field-guide\\app","Choose a chart library","Audit the image sizes","C:\\work\\storefront\\web","Fix the checkout flow","chrome-headless-shell.exe","C:\\work\\garden-sensor","Port the build script","Preview the landing page","chrome.exe","C:\\work\\workshop","Draft the workshop plan","Sketch the garden sensor","Session with no file","claude.exe","Speed up the search page","esbuild.exe","Rename the export settings","C:\\work\\back-office","Close the payroll month","Review the open pull requests","bash.exe","C:\\work\\storefront\\api","Clean up old test data","Import last year's orders","Add dark mode to the reader","Compare three print layouts","cmd.exe  @modelcontextprotocol/server-memory","cmd.exe  @playwright/mcp","node.exe  @modelcontextprotocol/server-memory","Google Chrome (headless)","node.exe  broker.js","python.exe","node.exe  watch.mjs","bash.exe running python.exe","Codex","conhost.exe","Claude desktop app","Google Chrome, run by a script","system","explorer.exe","services.exe","svchost.exe","csrss.exe","dwm.exe","msmpeng.exe","searchindexer.exe","vmmem","runtimebroker.exe","taskhostw.exe","sihost.exe","ctfmon.exe","spoolsv.exe","audiodg.exe","fontdrvhost.exe","code.exe","slack.exe","ms-teams.exe","msedgewebview2.exe","outlook.exe","excel.exe","onedrive.exe","spotify.exe","obsidian.exe","docker desktop.exe","com.docker.backend.exe","postgres.exe","everything.exe","snippingtool.exe","notepad.exe","chatgpt.exe","agentresourcemonitor.exe","windowsterminal.exe","powershell.exe","codex-app.exe","Google Chrome","Microsoft Edge","msedge.exe","Firefox","firefox.exe"],
+"texts":["This monitor","pythonw.exe","C:\\work\\tools","Check the links","Ask Codex for a second opinion","C:\\work\\field-guide\\api","codex.exe","C:\\work\\storefront\\docs","Write the release notes","cmd.exe","node.exe","C:\\work\\field-guide\\app","Choose a chart library","Audit the image sizes","C:\\work\\storefront\\web","Fix the checkout flow","chrome-headless-shell.exe","C:\\work\\garden-sensor","Port the build script","Preview the landing page","chrome.exe","C:\\work\\workshop","Draft the workshop plan","claude.exe","Sketch the garden sensor","Session with no file","Speed up the search page","esbuild.exe","Rename the export settings","C:\\work\\back-office","Close the payroll month","Review the open pull requests","bash.exe","C:\\work\\storefront\\api","Clean up old test data","Import last year's orders","Add dark mode to the reader","Compare three print layouts","cmd.exe  @modelcontextprotocol/server-memory","cmd.exe  @playwright/mcp","node.exe  @modelcontextprotocol/server-memory","Google Chrome (headless)","node.exe  broker.js","python.exe","node.exe  watch.mjs","bash.exe running python.exe","Codex","conhost.exe","Claude desktop app","Google Chrome, run by a script","system","explorer.exe","services.exe","svchost.exe","csrss.exe","dwm.exe","msmpeng.exe","searchindexer.exe","vmmem","runtimebroker.exe","taskhostw.exe","sihost.exe","ctfmon.exe","spoolsv.exe","audiodg.exe","fontdrvhost.exe","code.exe","slack.exe","ms-teams.exe","msedgewebview2.exe","outlook.exe","excel.exe","onedrive.exe","spotify.exe","obsidian.exe","docker desktop.exe","com.docker.backend.exe","postgres.exe","everything.exe","snippingtool.exe","notepad.exe","chatgpt.exe","agentresourcemonitor.exe","windowsterminal.exe","powershell.exe","codex-app.exe","Google Chrome","Microsoft Edge","msedge.exe","Firefox","firefox.exe"],
 "says":{"3164":[0,1],
 "4996":[2,3],
 "6064":[4,5],
@@ -4600,11 +4600,11 @@ const api = sample({"version":"0.5.0.dev0",
 "4460":[14,19,9],
 "4496":[14,19,10],
 "4792":[21,22],
-"4764":[21,22],
-"4388":[17,23],
-"4424":[17,23,9],
-"4428":[17,23,10],
-"4744":[24,25],
+"4764":[21,22,23],
+"4388":[17,24],
+"4424":[17,24,9],
+"4428":[17,24,10],
+"4744":[25,23],
 "4260":[14,26],
 "4344":[14,26,10],
 "4368":[14,26,27],
@@ -4706,11 +4706,11 @@ const api = sample({"version":"0.5.0.dev0",
 "5220":[46,9],
 "5248":[46,10],
 "5188":[46,47],
-"3176":[48,25],
-"3260":[48,25],
-"3248":[48,25],
-"3216":[48,25],
-"3188":[48,25],
+"3176":[48,23],
+"3260":[48,23],
+"3248":[48,23],
+"3216":[48,23],
+"3188":[48,23],
 "7028":[49,20],
 "6988":[49,20],
 "7024":[49,20],
@@ -6064,7 +6064,9 @@ function activityDetail(a) {
 }
 
 function redraw() {
-  const pointed = $("list").querySelector("tr:hover [data-focus]"), was = pointed && pointed.getBoundingClientRect().top;
+  // The innermost row that has a button. In an open row, the row around its processes is under the pointer too.
+  const pointed = [...$("list").querySelectorAll("tr:hover")].reverse().map((r) => r.querySelector("[data-focus]")).find(Boolean);
+  const was = pointed && pointed.getBoundingClientRect().top;
   drawSlow();
   drawTop();
   drawBlocks();
@@ -6091,9 +6093,12 @@ function redraw() {
 
 // ---------- reading and freshness ----------
 
+let late = "";  // the result of a stop whose question was closed before the answer came
+
 function notice(text) {
-  $("notice").textContent = text || "";
-  $("notice").hidden = !text;
+  const all = [late, text].filter(Boolean).join(" ");
+  $("notice").textContent = all;
+  $("notice").hidden = !all;
 }
 
 function gone() {
@@ -6264,7 +6269,11 @@ async function go() {
   } catch (e) {
     lines = [e.closed ? "The monitor closed before it answered. Open the screen again to see what happened." : e.message];
   }
-  if (asking !== mine) return load(false);  // the question was closed meanwhile, and another may be open
+  if (asking !== mine || !$("ask").open) {  // the question was closed meanwhile, and another may be open
+    late = target.label + ": " + lines.join(" ");
+    notice(recorderNotice());
+    return load(false);
+  }
   $("askResult").replaceChildren(...lines.map((text, i) => el("p", { class: (bad ? "bad" : "good") + (i ? " more" : "") }, text)));
   $("askGo").hidden = true;
   $("askTree").hidden = $("askOthers").hidden = $("askGoesOn").hidden = $("askRisks").hidden = true;
@@ -6288,8 +6297,12 @@ $("askGo").addEventListener("click", go);
 $("askSure").addEventListener("change", (e) => { $("askGo").disabled = !e.target.checked; });
 $("askCancel").addEventListener("click", () => $("ask").close());
 $("ask").addEventListener("cancel", (e) => { if ($("askCancel").disabled) e.preventDefault(); });
+// A browser closes a dialog when Escape is pressed again, whatever the line above says. The key goes to
+// the document, because nothing in the question can have the focus while its buttons are disabled.
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("ask").open && $("askCancel").disabled) e.preventDefault(); }, true);
 $("ask").addEventListener("close", closed_question);
 $("refresh").addEventListener("click", () => {
+  late = "";
   pastAt = linesAt = 0;
   load(true);
 });

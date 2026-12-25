@@ -23,6 +23,7 @@ FRESH_S = 3               # two requests within this time share one reading
 QUIET_MIN = 10            # close after this long without a request, not counting sleep
 CLOSING_S = 90            # how long closing may wait for a stop that is under way
 KEPT = 10                 # how many drawn pages can still be acted on, over all open windows
+REMEMBERED = 200          # of how many older pages and questions it is still known what they showed, for the log
 MAX_BODY = 4096
 BUSIEST = 3
 SLOW_DAYS = 7
@@ -52,6 +53,7 @@ class Monitor:
         self.lock = threading.Lock()  # one reading or stop at a time
         self.last = None  # (awake clock, page)
         self.asked = collections.OrderedDict()  # {question id: {(kind, key): identity}}
+        self.dropped = collections.OrderedDict()  # {id of a page or question that is gone: {(kind, key): name}}
         self.starts = {}  # {page id: {pid: start}}, for questions about one process
         self.latest = None  # (stop.Now, usage, time) of the newest page
         self.changes = 0  # how often a setting was changed here
@@ -86,7 +88,7 @@ class Monitor:
         page_id, there = self.new_id(), stop.Now(procs, rows)
         self.drawn[page_id] = {stop.ident(r): stop.identity(r, there) for r in rows if r["kind"] != "monitor"}
         while len(self.drawn) > KEPT:
-            self.starts.pop(self.drawn.popitem(last=False)[0])
+            self.starts.pop(self._drop(self.drawn))
         self.starts[page_id] = {p: r["start"] for p, r in procs.items()}
         self.latest = there, use, now
 
@@ -169,7 +171,7 @@ class Monitor:
             if not why:
                 self.asked[question] = {stop.ident(target): stop.identity(target, there)}
                 while len(self.asked) > KEPT:
-                    self.asked.popitem(last=False)
+                    self._drop(self.asked)
             freed = [self.uss_of(there.procs[p]) for p in target["pids"]]
             cpu = use.cpu(target["pids"])
             row = {**target, "ram": sum(there.procs[p]["ws"] for p in target["pids"]), "cpu": cpu,
@@ -185,7 +187,10 @@ class Monitor:
         with self.lock, contextlib.closing(self.connect()) as con:
             then = self._confirmed(page_id, target)
             if then is None:
-                return {"outcome": "refused", "problems": ["This page is too old. Refresh it and try again."]}
+                why, name = ["This page is too old. Refresh it and try again."], self._name(page_id, target)
+                if name:
+                    stop.log(con, target, "refused", name=name, problems=why)
+                return {"outcome": "refused", "problems": why}
             seen = {}
 
             def look():
@@ -208,6 +213,19 @@ class Monitor:
         """What a person saw of a target, on a drawn page or in a question about one process."""
         return (self.drawn.get(page_id) or self.asked.get(page_id) or {}).get(target)
 
+    def _drop(self, shown):
+        """Let the oldest page or question go, and keep only the names of what it showed. Gives its number."""
+        old, targets = shown.popitem(last=False)
+        self.dropped[old] = {target: identity["name"] for target, identity in targets.items()}
+        while len(self.dropped) > REMEMBERED:
+            self.dropped.popitem(last=False)
+        return old
+
+    def _name(self, page_id, target):
+        """The program of a target that a page or question showed, also when it is too old to act on. None for anything else."""
+        then = self._confirmed(page_id, target)
+        return then["name"] if then else self.dropped.get(page_id, {}).get(target)
+
     def _status_now(self, root):
         """By process and not by session ID, because a session that was ended leaves its old file behind."""
         pid, start = root
@@ -219,9 +237,9 @@ class Monitor:
     def cancel(self, page_id, kind, key):
         """Record that a person opened the question and said no."""
         with contextlib.closing(self.connect()) as con:
-            then = self._confirmed(page_id, (kind, key))
-            if then:
-                stop.log(con, (kind, key), "cancelled", name=then["name"])
+            name = self._name(page_id, (kind, key))
+            if name:
+                stop.log(con, (kind, key), "cancelled", name=name)
         return {}
 
     def keep_view(self, choices):

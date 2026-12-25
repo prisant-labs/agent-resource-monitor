@@ -399,7 +399,9 @@ function activityDetail(a) {
 }
 
 function redraw() {
-  const pointed = $("list").querySelector("tr:hover [data-focus]"), was = pointed && pointed.getBoundingClientRect().top;
+  // The innermost row that has a button. In an open row, the row around its processes is under the pointer too.
+  const pointed = [...$("list").querySelectorAll("tr:hover")].reverse().map((r) => r.querySelector("[data-focus]")).find(Boolean);
+  const was = pointed && pointed.getBoundingClientRect().top;
   drawSlow();
   drawTop();
   drawBlocks();
@@ -426,9 +428,12 @@ function redraw() {
 
 // ---------- reading and freshness ----------
 
+let late = "";  // the result of a stop whose question was closed before the answer came
+
 function notice(text) {
-  $("notice").textContent = text || "";
-  $("notice").hidden = !text;
+  const all = [late, text].filter(Boolean).join(" ");
+  $("notice").textContent = all;
+  $("notice").hidden = !all;
 }
 
 function gone() {
@@ -599,7 +604,11 @@ async function go() {
   } catch (e) {
     lines = [e.closed ? "The monitor closed before it answered. Open the screen again to see what happened." : e.message];
   }
-  if (asking !== mine) return load(false);  // the question was closed meanwhile, and another may be open
+  if (asking !== mine || !$("ask").open) {  // the question was closed meanwhile, and another may be open
+    late = target.label + ": " + lines.join(" ");
+    notice(recorderNotice());
+    return load(false);
+  }
   $("askResult").replaceChildren(...lines.map((text, i) => el("p", { class: (bad ? "bad" : "good") + (i ? " more" : "") }, text)));
   $("askGo").hidden = true;
   $("askTree").hidden = $("askOthers").hidden = $("askGoesOn").hidden = $("askRisks").hidden = true;
@@ -623,8 +632,12 @@ $("askGo").addEventListener("click", go);
 $("askSure").addEventListener("change", (e) => { $("askGo").disabled = !e.target.checked; });
 $("askCancel").addEventListener("click", () => $("ask").close());
 $("ask").addEventListener("cancel", (e) => { if ($("askCancel").disabled) e.preventDefault(); });
+// A browser closes a dialog when Escape is pressed again, whatever the line above says. The key goes to
+// the document, because nothing in the question can have the focus while its buttons are disabled.
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("ask").open && $("askCancel").disabled) e.preventDefault(); }, true);
 $("ask").addEventListener("close", closed_question);
 $("refresh").addEventListener("click", () => {
+  late = "";
   pastAt = linesAt = 0;
   load(true);
 });

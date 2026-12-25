@@ -106,6 +106,13 @@ class Leftovers(unittest.TestCase):
         self.assertEqual(of_kind(found, "leftover"), [])
 
 
+    def test_a_browser_that_the_screen_opened_is_not_the_monitor(self):
+        rows = [proc(601, 100, "python.exe", 0.01), proc(602, 601, "chrome.exe", 0.01, "chrome.exe http://127.0.0.1"),
+                proc(603, 602, "chrome.exe", 0.01, "chrome.exe --type=renderer"), proc(604, 601, "powershell.exe", 0.01)]
+        found, _ = assign(rows, monitor_pid=601)
+        self.assertEqual((sorted(found["monitor", ""]["pids"]), sorted(found["browser", "chrome.exe"]["pids"])), ([601, 604], [602, 603]))
+
+
 class OtherOwners(unittest.TestCase):
 
     def test_codex_desktop_browser_and_programs(self):
@@ -174,6 +181,11 @@ class Labels(unittest.TestCase):
     def test_a_headless_browser_label_has_nothing_from_its_command_line(self):
         found, _ = assign([proc(200, 999, "msedge.exe", cmd=HEADLESS + " http://localhost/tree?token=FAKE")])
         self.assertEqual(of_kind(found, "leftover")[0]["label"], "Microsoft Edge (headless)")
+
+    def test_a_leftover_browser_with_a_window_is_not_called_headless(self):
+        cmd = "chrome.exe --remote-debugging-port=1 --user-data-dir=C:\\Users\\x\\AppData\\Local\\Temp\\p"
+        self.assertEqual(of_kind(assign([proc(200, 999, "chrome.exe", cmd=cmd)])[0], "leftover")[0]["label"], "Google Chrome (started by a script)")
+        self.assertEqual(of_kind(assign([proc(200, 999, "chrome-headless-shell.exe")])[0], "leftover")[0]["label"], "chrome-headless-shell.exe (headless)")
 
 
 class Order(unittest.TestCase):
