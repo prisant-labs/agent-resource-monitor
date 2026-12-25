@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from agent_resource_monitor import machine, owners, stop, store
@@ -549,6 +550,105 @@ class Part(Case):
         self.assertEqual(codes(stop.Now(procs, owned).part(row["pids"][-1]), owned, procs), ["codex"])
 
 
+class GitBash(Case):
+    """Programs that only Git Bash's list ties to a session, and two readings that do not agree about them."""
+
+    SHELL = proc(304, 301, "bash.exe", 3, priv=5)
+    LOST = proc(305, 9999, "node.exe", 2, cmd="node watch.js", priv=50)
+    BELOW = proc(306, 305, "esbuild.exe", 2, priv=5)
+    LINKED = dict(LOST, bash_parent=304)
+    WITH, WITHOUT = (*TREE, SHELL, LINKED, BELOW), (*TREE, SHELL, LOST, BELOW)
+    BUSY = [session(ROOT, status="busy")]
+
+    def test_it_ends_with_an_idle_session_after_a_second_yes_and_parents_first(self):
+        with database() as con:
+            self.refused(*self.attempt(con, self.WITH), "Git Bash started programs for it")
+            result, fake = self.attempt(con, self.WITH, accept=["commands"])
+            self.assertEqual((result["outcome"], result["problems"]), ("stopped", []))
+            self.assertEqual(sorted(fake.ended), [301, 302, 303, 304, 305, 306])
+            order = [fake.ended.index(p) for p in (301, 304, 305, 306)]
+            self.assertEqual(order, sorted(order), "a loop in the shell would start its command again")
+
+    def test_the_question_speaks_of_it(self):
+        procs, owned = owned_by(self.WITH, [session(ROOT)])
+        now = stop.Now(procs, owned)
+        self.assertIn("node.exe", stop.cautions(find(owned, "session"), now, 0)[0])
+        self.assertEqual({p: [r["code"] for r in stop.risks(now.part(p), now)] for p in (302, 304, 305)}, {302: [], 304: ["commands"], 305: []})
+        self.assertEqual(stop.roots(procs, find(owned, "session")["pids"]), [301])
+        procs, owned = owned_by(self.WITH, self.BUSY)
+        self.assertEqual(codes(find(owned, "session"), owned, procs), ["working"], "a session at work starts commands all the time")
+
+    def test_a_loop_in_the_background_does_not_prevent_every_stop(self):
+        again = proc(307, 9998, "sleep.exe", 0, start=NOW + 1, bash=304)
+        with database() as con:
+            self.assertIn(307, self.attempt(con, (*self.WITH, again), then_rows=self.WITH, accept=["commands"])[1].ended)
+            self.refused(*self.attempt(con, (*self.WITH, again), then_rows=self.WITHOUT, accept=["commands"]), "belongs to it only since")
+            for parent in (301, 302):  # nobody agreed to these
+                self.refused(*self.attempt(con, (*self.WITH, proc(308, parent, "node.exe", 0, start=NOW + 1)), then_rows=self.WITH, accept=["commands"]),
+                             "It started something")
+            below = proc(308, 305, "node.exe", 0, start=NOW + 1)
+            self.assertIn(308, self.attempt(con, (*self.WITH, below), then_rows=self.WITH, accept=["commands"])[1].ended)
+
+    def test_a_link_that_is_lost_until_the_stop_ends_less(self):
+        with database() as con:
+            result, fake = self.attempt(con, self.WITHOUT, then_rows=self.WITH, accept=["commands"])
+            self.assertEqual((result["outcome"], sorted(fake.ended)), ("stopped", [301, 302, 303, 304]))
+            self.assertEqual(result["problems"], ["2 of the processes in the question no longer belonged to it and went on."])
+            self.assertIn("went on", one(con, "SELECT detail FROM activity")[0])
+
+    def test_a_link_that_appears_until_the_stop_prevents_it_whatever_was_accepted(self):
+        with database() as con:
+            self.refused(*self.attempt(con, self.WITH, then_rows=self.WITHOUT), "belongs to it only since")
+            result = self.attempt(con, self.WITH, self.BUSY, then_rows=self.WITHOUT, accept=list(stop.RISKS))
+            self.refused(*result, "belongs to it only since")
+            new = proc(308, 304, "git.exe", 0, start=NOW + 1)
+            self.assertEqual(self.attempt(con, (*self.WITH, new), self.BUSY, then_rows=self.WITH, accept=["working"])[0]["outcome"], "stopped",
+                             "what a working session starts meanwhile may end, as before")
+
+    def test_a_link_that_appears_takes_a_leftover_or_a_program_out_of_reach(self):
+        with database() as con:
+            self.refused(*self.attempt(con, self.WITH, then_rows=self.WITHOUT, target="leftover"), "in use again")
+            young = [dict(r, start=NOW - 60 * 10_000_000) for r in (self.LOST, self.LINKED)]
+            other = proc(309, 100, "node.exe", 1, exe="C:\\x\\node.exe")
+            then, rows = [(*TREE, self.SHELL, dict(r, exe="C:\\x\\node.exe"), other) for r in young]
+            result, fake = self.attempt(con, rows, then_rows=then, target="node", accept=list(stop.RISKS))
+            self.assertEqual((result["outcome"], fake.ended), ("stopped", [309]), "the one that belongs to a session now goes on")
+
+    def test_one_process_that_changed_its_row_is_refused(self):
+        with database() as con:
+            for then, rows in ((self.WITHOUT, self.WITH), (self.WITH, self.WITHOUT)):
+                self.refused(*self.attempt(con, rows, then_rows=then, part=305, accept=list(stop.RISKS)), "belongs to something else")
+
+    def test_the_monitor_below_git_bash_protects_its_session(self):
+        me = dict(ME, ppid=9998)
+        for claimed, inside in (({}, False), ({900: 304}, True)):
+            procs = table(*(dict(r) for r in (me, *TREE, self.SHELL)))
+            owners.adopt(procs, claimed)
+            owned = owners.assign(procs, [session(ROOT)], NOW, monitor_pid=900)[0]
+            now = stop.Now(procs, owned)
+            self.assertEqual(find(owned, "monitor")["pids"], [900])
+            for target in (find(owned, "session"), now.part(304)):
+                self.assertEqual(stop.LIMITS["monitor-inside"] in stop.problems(target, now, [], 900), inside)
+
+    def test_the_browser_of_a_person_goes_on_and_is_named(self):
+        window = proc(310, 9998, "chrome.exe", 1, cmd="chrome.exe https://x", bash=304)
+        tab = proc(311, 310, "chrome.exe", 1, cmd="chrome.exe --type=renderer")
+        rows = (*TREE, self.SHELL, window, tab)
+        procs, owned = owned_by(rows, [session(ROOT)])
+        target, now = find(owned, "session"), stop.Now(procs, owned)
+        self.assertEqual((codes(target, owned, procs), stop.left_out(target, now)), (["below"], ["Google Chrome"]))
+        with database() as con:
+            self.refused(*self.attempt(con, rows), "started from it")
+            self.assertEqual(sorted(self.attempt(con, rows, accept=["below"])[1].ended), [301, 302, 303, 304])
+            self.refused(*self.attempt(con, rows, then_rows=(*TREE, self.SHELL, dict(window, bash_parent=None), tab), accept=list(stop.RISKS)),
+                         "Another session or app")
+
+    def test_the_never_stop_list_reaches_through_git_bash(self):
+        for rows, word, protected in ((self.WITH, "esbuild", True), (self.WITHOUT, "esbuild", False)):
+            procs, owned = owned_by(rows, [session(ROOT)])
+            self.assertEqual(stop.problems(find(owned, "session"), stop.Now(procs, owned), [word], 900) == [stop.LIMITS["never-stop"]], protected)
+
+
 class Cautions(Case):
 
     def of(self, kind, rows, files=(), cpu=0):
@@ -686,6 +786,7 @@ class LastMoment(unittest.TestCase):
         self.assertEqual(stop.still_there(before, seen, table(late, older_than_its_parent_number, known, dict(KID))), 1)
 
 
+BASH = Path(os.environ.get("ProgramFiles", "C:\\Program Files")) / "Git" / "usr" / "bin" / "bash.exe"
 SLEEPER = "import time; time.sleep(60)"
 PYTHON = sys._base_executable  # in a virtual environment, sys.executable only starts this one
 FAMILY = "import subprocess, sys, time; subprocess.Popen([sys._base_executable, '-c', %r]); print('up', flush=True); time.sleep(60)" % SLEEPER
@@ -725,6 +826,41 @@ class RealProcesses(unittest.TestCase):
             self.assertEqual((result["outcome"], result["problems"]), ("stopped", []))
             self.assertEqual({p.is_running() for p in tree}, {False})
             self.assertEqual({p.is_running() for p in neighbour}, {True})
+
+    @unittest.skipUnless(BASH.is_file(), "needs Git for Windows")
+    def test_what_git_bash_started_ends_with_its_session(self):
+        import psutil
+        script = '"$BASH" -c \'"$0" -u -c "$1"; true\' "$0" "$1" & wait'  # Windows loses the inner bash
+        root = subprocess.Popen([str(BASH), "-c", script, PYTHON, "import os; print(os.getpid()); " + SLEEPER], stdout=subprocess.PIPE,
+                                creationflags=machine.NO_WINDOW)
+        started = [psutil.Process(root.pid)]
+        try:
+            pid = int(root.stdout.readline())
+            started.append(psutil.Process(pid))
+
+            def look():
+                procs, now = machine.read_processes()
+                names = machine.bash_parents(procs)
+                self.assertNotIn(root.pid, owners.ancestry(procs, pid), "Windows does not know who started it")
+                owners.adopt(procs, names)
+                self.assertIn(root.pid, owners.ancestry(procs, pid))
+                return procs, owners.assign(procs, [{**session(procs[root.pid]), "status_at_ms": 1}], now, monitor_pid=-1)[0]
+            procs, owned = look()
+            owner, = [o for o in owned if o["key"] == "s1"]
+            self.assertLessEqual({procs[p]["name"] for p in owner["pids"]}, {"bash.exe", procs[pid]["name"], "conhost.exe"})
+            started = [psutil.Process(p) for p in owner["pids"]]
+            then = stop.identity(owner, stop.Now(procs, owned))
+            self.assertEqual(then["risks"], {"commands"})
+            with database() as con:
+                result = stop.run(con, ("session", "s1"), then, look, lambda sid: ("idle", 1), me=-1, accept=["commands"], only={root.pid})
+            self.assertEqual((result["outcome"], result["problems"]), ("stopped", []))
+            self.assertEqual({p.is_running() for p in started}, {False})
+        finally:
+            for p in started:
+                with contextlib.suppress(psutil.Error):
+                    p.kill()
+            root.wait()
+            root.stdout.close()
 
     def test_a_program_that_starts_its_helper_again_and_the_guard(self):
         import psutil

@@ -1,7 +1,8 @@
 """Decides which owner each process belongs to. Pure functions on a process table.
 
 A process table is {pid: row}, where a row has pid, ppid, name (lower case), start (creation
-time as an integer Windows FILETIME), ws and priv (MB), cpu (100 ns units), cmd and exe.
+time as an integer Windows FILETIME), ws and priv (MB), cpu (100 ns units), cmd and exe. A row that
+`adopt` has given a parent from Git Bash's list has bash_parent too.
 Command lines are used here to classify and to derive short labels, and go no further.
 """
 
@@ -216,12 +217,42 @@ def app_of(kind, key):
 # ---------- the tree ----------
 
 def linked(procs, pid):
-    """The live parent of pid, or None when it exited or its number was reused."""
+    """The live parent of pid, or None when it exited or its number was reused.
+
+    Windows' parent comes first. Where it has none, the one that `adopt` took from Git Bash's list counts.
+    """
     row = procs[pid]
     parent = procs.get(row["ppid"])
     if parent is None or row["ppid"] == pid or parent["start"] > row["start"] + PARENT_SLACK:
-        return None
+        return procs.get(row.get("bash_parent"))
     return parent
+
+
+def adopt(procs, claimed):
+    """Give processes the parent that Git Bash names, where Windows has none that is alive.
+
+    claimed: {pid: parent's pid}. Everything that follows parents goes through `linked`, so the
+    owners, the tree on the page and the stop all see the same link.
+    """
+    for pid, above in claimed.items():
+        row, parent = procs.get(pid), procs.get(above)
+        # Windows is right wherever it names a live parent, so the list may only fill a gap.
+        if row is None or parent is None or linked(procs, pid) is not None:
+            continue
+        # A number that was given to another program since belongs to a younger process, which cannot be
+        # the parent. No slack here: a missing link costs a name, a wrong one could end a stranger.
+        if not 0 < parent["start"] < row["start"]:
+            continue
+        # Windows' links allow a second of slack, so together with them a circle is possible. It would
+        # leave a tree without a top.
+        if pid in ancestry(procs, above):
+            continue
+        row["bash_parent"] = above
+
+
+def by_bash(procs, pid):
+    """Whether the parent of pid is known from Git Bash's list only."""
+    return procs[pid].get("bash_parent") in procs
 
 
 def children_map(procs):
@@ -256,6 +287,30 @@ def ancestry(procs, pid):
             break
         pid = parent["pid"]
     return seen
+
+
+def through_bash(procs, tree):
+    """The processes of a tree that Git Bash started from inside it, with everything below them.
+
+    tree must list each parent before its children, as `subtree` does.
+    """
+    inside, out = set(tree), set()
+    for pid in tree:
+        above = (linked(procs, pid) or {"pid": None})["pid"]
+        if above in out or above in inside and by_bash(procs, pid):
+            out.add(pid)
+    return out
+
+
+def tree_of(procs, kids, root, stop=()):
+    """What ends with root: its subtree, without any app of a person that Git Bash opened in it.
+
+    Such a browser had a row of its own before Git Bash's list was read, and a stop of the session
+    left it open. It still does. The question names it as something that goes on.
+    """
+    tree = subtree(kids, root, stop)
+    apps = {p for p in through_bash(procs, tree) if is_own_app(procs[p])}
+    return subtree(kids, root, {*stop, *apps}) if apps else tree
 
 
 def _has_option(row, option):
@@ -399,7 +454,7 @@ def assign(procs, session_files, now, monitor_pid=None):
             roots[pid] = None
     # Newest first: when one session ID is live twice, the newer process describes it.
     for pid, s in sorted(roots.items(), key=lambda r: -procs[r[0]]["start"]):
-        tree = subtree(kids, pid, stop=roots.keys() | claimed)  # not through the monitor to the browser it opened
+        tree = tree_of(procs, kids, pid, stop=roots.keys() | claimed)  # not through the monitor to the browser it opened
         if s is not None:
             claim("session", s["session_id"], (s["title"] or "").strip() or "Untitled session", tree, session=s)
         else:
@@ -415,7 +470,7 @@ def assign(procs, session_files, now, monitor_pid=None):
         kind = leftover_kind(procs, kids, pid)
         if kind is None:
             continue
-        tree = subtree(kids, pid)
+        tree = tree_of(procs, kids, pid)
         if protect.isdisjoint(tree):
             claim("leftover", _pid_key(row), leftover_label(procs, kids, pid, kind), tree, detail=kind)
 
@@ -427,12 +482,12 @@ def assign(procs, session_files, now, monitor_pid=None):
         if any(procs[a]["name"] == "codex.exe" and a not in claimed for a in above):
             continue
         parent = linked(procs, pid)
-        claim("codex", _pid_key(row), "Codex", subtree(kids, pid, stop=claimed),
+        claim("codex", _pid_key(row), "Codex", tree_of(procs, kids, pid, stop=claimed),
               detail=parent["name"] if parent else None)
 
     for pid, row in procs.items():
         if row["name"] == "claude.exe" and pid not in claimed and any(f in row["exe"].lower() for f in DESKTOP_FOLDERS):
-            claim("claude-desktop", "", "Claude desktop app", subtree(kids, pid, stop=claimed))
+            claim("claude-desktop", "", "Claude desktop app", tree_of(procs, kids, pid, stop=claimed))
 
     # Browsers that a script runs, apart from the browser of a person. Only parts of the browser itself
     # go with it, because the row gathers processes of one name.

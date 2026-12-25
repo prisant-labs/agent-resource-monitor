@@ -276,6 +276,64 @@ class Rejections(unittest.TestCase):
         self.assertEqual(found["claude-desktop", ""]["pids"], [301])
 
 
+class GitBash(unittest.TestCase):
+    """Parents that only Git Bash's list knows."""
+
+    ROOT = proc(301, 100, "claude.exe", 5, cmd=SESSION_CMD)
+    SHELL = proc(302, 301, "bash.exe", 4)
+    LOST = proc(303, 9999, "node.exe", 3, cmd="node watch.js")  # Windows names a parent that is gone
+
+    def rows(self, claimed, *more):
+        procs = table(*(dict(r) for r in (self.ROOT, self.SHELL, self.LOST, *more)))
+        O.adopt(procs, claimed)
+        return procs
+
+    def owned(self, procs, **kw):
+        return {(o["kind"], o["key"]): sorted(o["pids"]) for o in O.assign(procs, [session(self.ROOT)], NOW, **kw)[0]}
+
+    def test_a_program_that_windows_lost_belongs_to_its_session(self):
+        below = proc(304, 303, "esbuild.exe", 2)
+        before = self.owned(self.rows({}, below))
+        self.assertEqual((before["session", "s1"], [p for (k, _), p in before.items() if k == "leftover"]), ([301, 302], [[303, 304]]))
+        after = self.rows({303: 302}, below)
+        self.assertEqual(self.owned(after)["session", "s1"], [301, 302, 303, 304])
+        self.assertNotIn("leftover", {k for k, _ in self.owned(after)})
+        self.assertEqual((O.linked(after, 303)["pid"], O.ancestry(after, 304)), (302, {304, 303, 302, 301, 100}))
+
+    def test_a_live_parent_of_windows_is_never_replaced(self):
+        procs = self.rows({302: 100}, proc(305, 100, "bash.exe", 4.5))
+        self.assertEqual((O.linked(procs, 302)["pid"], O.by_bash(procs, 302)), (301, False))
+        O.adopt(procs, {302: 305})
+        self.assertEqual(O.linked(procs, 302)["pid"], 301)
+
+    def test_a_claim_that_cannot_be_right_is_left_out(self):
+        for claimed, why in (({303: 777}, "the parent is not running"), ({777: 302}, "the child is not running"), ({303: 303}, "itself"),
+                             ({303: 306}, "the parent is younger"), ({303: 307}, "it started at the same moment"), ({303: 308}, "nobody knows when it started")):
+            procs = self.rows(claimed, proc(306, 301, "bash.exe", 1), proc(307, 301, "bash.exe", 3), proc(308, 301, "bash.exe", start=0))
+            self.assertIsNone(O.linked(procs, 303), why)
+
+    def test_a_circle_is_never_closed(self):
+        # Windows takes 311 as the parent of 310 although it is half a second younger.
+        old, young = proc(310, 311, "bash.exe", start=NOW - HOUR), proc(311, 9998, "bash.exe", start=NOW - HOUR + SECOND // 2)
+        procs = self.rows({311: 310}, old, young)
+        self.assertEqual((O.linked(procs, 310)["pid"], O.linked(procs, 311)), (311, None))
+        self.assertEqual(O.subtree(O.children_map(procs), 311), [311, 310])
+
+    def test_the_browser_of_a_person_keeps_its_own_row(self):
+        app = "C:\\Program Files\\WindowsApps\\Claude_1\\claude.exe"
+        rows = (proc(320, 9998, "chrome.exe", 2, cmd="chrome.exe https://x"), proc(321, 320, "chrome.exe", 2, cmd="chrome.exe --type=renderer"),
+                proc(322, 303, "chrome.exe", 2, cmd="chrome.exe https://y"), proc(323, 9997, "claude.exe", 2, exe=app),
+                proc(324, 9996, "chrome.exe", 2, cmd=HEADLESS), proc(325, 302, "chrome.exe", 2, cmd="chrome.exe https://z"))
+        got = self.owned(self.rows({303: 302, 320: 302, 323: 302, 324: 302}, *rows))
+        self.assertEqual(got["session", "s1"], [301, 302, 303, 324, 325], "one that a script runs belongs to it, and one that Windows ties to it as before")
+        self.assertEqual((got["browser", "chrome.exe"], got["claude-desktop", ""]), ([320, 321, 322], [323]))
+
+    def test_the_shell_of_an_open_window_is_no_leftover(self):
+        window, shell = proc(330, 100, "mintty.exe", 6), proc(331, 9998, "bash.exe", 5)
+        self.assertIn([331], [p for (k, _), p in self.owned(self.rows({}, window, shell)).items() if k == "leftover"])
+        self.assertEqual(self.owned(self.rows({331: 330}, window, shell))["program", "bash.exe"], [331])
+
+
 class Apps(unittest.TestCase):
 
     def test_every_owner_is_in_one_app(self):

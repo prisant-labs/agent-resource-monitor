@@ -69,11 +69,12 @@ class PC:
 
     # ---------- the building blocks ----------
 
-    def add(self, parent, name, priv, cmd="", exe="", hours=30.0, load=0.0, until=0.0, ram=0.62, bursts=(), grows=0.0, start=None):
+    def add(self, parent, name, priv, cmd="", exe="", hours=30.0, load=0.0, until=0.0, ram=0.62, bursts=(), grows=0.0, start=None, bash=None):
         """One process. hours: how long ago it started. until: how long ago it ended, 0 when it still runs.
 
         load: percent of the whole PC. bursts: (from, to, load) in hours before now. grows: the part of
-        its memory that it did not have yet when it started, or a day ago.
+        its memory that it did not have yet when it started, or a day ago. bash: the shell of Git Bash that
+        started it. Windows names a parent that is gone then, so `parent` stays None.
         """
         self.pid += 4 * self.rnd.randint(1, 9)
         exe = exe or "C:\\Program Files\\%s\\%s" % (name.rsplit(".", 1)[0], name)
@@ -81,7 +82,7 @@ class PC:
             "pid": self.pid, "ppid": parent["pid"] if parent else 900, "name": name,
             "start": int(self.now - hours * HOUR) if start is None else start, "end": self.now - until * HOUR if until else None,
             "priv": priv, "ram": ram, "cmd": cmd or '"%s"' % exe, "exe": "" if exe == "-" else exe,
-            "load": load, "bursts": bursts, "grows": grows})
+            "load": load, "bursts": bursts, "grows": grows, "bash": bash and bash["pid"]})
         return self.rows[-1]
 
     def helper(self, parent, package, priv, copies=1, hours=30.0, load=0.0):
@@ -129,6 +130,7 @@ class PC:
         self._browsers(explorer)
         self._leftovers()
         self._scripted()
+        self._git_bash()
 
     def _programs(self, explorer, services, up):
         add, rnd = self.add, self.rnd
@@ -265,6 +267,13 @@ class PC:
         for kind, mb in (("gpu-process", 74), ("renderer", 205)):
             self.add(first, "chrome.exe", mb, '"%s" --type=%s' % (CHROME, kind), CHROME, 0.24, 0.5)
 
+    def _git_bash(self):
+        """A command that an idle session left running through Git Bash. Only Git Bash's list ties it to the session."""
+        session = next(r for s in self.sessions if s["title"] == "Import last year's orders" for r in self.rows if r["pid"] == s["pid"])
+        shell = self.add(session, "bash.exe", 8, "bash.exe -c \"timeout 90000 python import_orders.py & wait\"", "C:\\Program Files\\Git\\usr\\bin\\bash.exe", 31.2)
+        limit = self.add(None, "timeout.exe", 5, "timeout.exe 90000 python import_orders.py", "C:\\Program Files\\Git\\usr\\bin\\timeout.exe", 31.1, bash=shell)
+        self.add(limit, "python.exe", 34, "python.exe import_orders.py", "C:\\Python312\\python.exe", 31.1, 0.1)
+
     # ---------- what it says about itself at a moment ----------
 
     def _load(self, r, ago):
@@ -305,6 +314,7 @@ class PC:
                 priv = self._memory(r, ft)
                 out[r["pid"]] = {"pid": r["pid"], "ppid": r["ppid"], "name": r["name"], "start": r["start"], "ws": priv * r["ram"], "priv": priv,
                                  "cpu": self.used.get(r["pid"], 0), "cmd": r["cmd"], "exe": r["exe"]}
+        owners.adopt(out, {r["pid"]: r["bash"] for r in self.rows if r.get("bash")})
         return out
 
     def _awake(self, ft):

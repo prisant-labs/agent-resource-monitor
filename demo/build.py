@@ -115,7 +115,8 @@ def apart(answer, target, there):
     if "risks" not in answer:
         return
     inside = {stop.CLAUDE_INSIDE: lambda r: stop._other_claude(r) and (target["kind"] != "session" or r["pid"] != target["pids"][0]),
-              stop.CODEX_INSIDE: lambda r: r["name"] == "codex.exe", stop.WINDOW_INSIDE: owners.is_own_app, stop.WINDOW_OF_APP: lambda r: owners.is_own_app(r) and r["name"] != "claude.exe"}
+              stop.CODEX_INSIDE: lambda r: r["name"] == "codex.exe", stop.WINDOW_INSIDE: owners.is_own_app, stop.WINDOW_OF_APP: lambda r: owners.is_own_app(r) and r["name"] != "claude.exe",
+              stop.BASH_STARTED: lambda r: r["pid"] in owners.through_bash(there.procs, target["pids"])}
     answer["risks"] = [{"code": "below"} if r["code"] == "below"
                        else {**r, "of": [p for p in target["pids"] if inside[r["text"]](there.procs[p])]} if r["text"] in inside else r
                        for r in answer["risks"]]
