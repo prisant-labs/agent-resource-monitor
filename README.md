@@ -93,7 +93,7 @@ This builds a small program that puts the page in the Windows tray. It takes a s
 powershell -ExecutionPolicy Bypass -File scripts\build-tray.ps1
 ```
 
-Then start `dist\AgentResourceMonitor.exe`. A click on its icon opens the page. A right click offers **Open viewer**, **Start viewer** or **Stop viewer**, and **Exit**. The program holds the path to your Python and to this folder, so build it again if either moves. Recording does not depend on it.
+Then start `dist\AgentResourceMonitor.exe`. A click on its icon opens the page. A right click offers **Open viewer**, **Open in** Edge, Edge Beta, Chrome or Firefox if they are installed, **Start viewer** or **Stop viewer**, and **Exit**. A click on the icon and **Open viewer** use your default browser. The program holds the path to your Python and to this folder, so build it again if either moves. Recording does not depend on it.
 
 ### Other commands
 

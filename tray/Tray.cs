@@ -13,6 +13,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 static class Program
 {
@@ -57,6 +58,7 @@ class Tray : IDisposable
 
     Process viewer;      // null when it does not run
     string url;          // null until the viewer has said where it is
+    string browser;      // the program chosen for the page, null for the default browser
     bool openWhenReady, stopping, openAfterStop;
     readonly List<string> errors = new List<string>();
 
@@ -69,7 +71,13 @@ class Tray : IDisposable
         open.Font = new Font(open.Font, FontStyle.Bold);
         toggle = new ToolStripMenuItem("", null, delegate { if (viewer == null) Start(); else Stop(); });
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange(new ToolStripItem[] { open, toggle, new ToolStripSeparator(),
+        menu.Items.Add(open);
+        foreach (var name in new[] { "Microsoft Edge", "Microsoft Edge Beta", "Google Chrome", "Mozilla Firefox" })
+        {
+            string path = Find(name);
+            if (path != null) menu.Items.Add("Open in " + name.Substring(name.IndexOf(' ') + 1), null, delegate { Open(path); });
+        }
+        menu.Items.AddRange(new ToolStripItem[] { new ToolStripSeparator(), toggle,
             new ToolStripMenuItem("Exit", null, delegate { Application.Exit(); }) });
         icon.ContextMenuStrip = menu;
         icon.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Open(); };
@@ -77,11 +85,12 @@ class Tray : IDisposable
         icon.Visible = true;
     }
 
-    /// <summary>Open the page, and start the viewer first if needed.</summary>
-    public void Open()
+    /// <summary>Open the page, and start the viewer first if needed. Without a path it opens in the default browser.</summary>
+    public void Open(string path = null)
     {
+        browser = path;  // kept, because the page may open only after the viewer has started
         if (stopping) openAfterStop = true;
-        else if (url != null) Browse(url);
+        else if (url != null) Browse();
         else
         {
             openWhenReady = true;
@@ -133,7 +142,7 @@ class Tray : IDisposable
         if (who != viewer || line == null || !line.StartsWith(before + "http://127.0.0.1:")) return;
         url = line.Substring(before.Length).Trim();
         Show();
-        if (openWhenReady && !stopping) Browse(url);
+        if (openWhenReady && !stopping) Browse();
         openWhenReady = false;
     }
 
@@ -157,7 +166,7 @@ class Tray : IDisposable
         who.Dispose();
         Show();
         if (failed) Complain("The viewer closed with an error." + (errors.Count > 0 ? "\n\n" + errors[errors.Count - 1] : ""));
-        else if (again) Open();
+        else if (again) Open(browser);
     }
 
     void Show()
@@ -169,11 +178,29 @@ class Tray : IDisposable
         icon.Text = Name + " " + Config.Version + (running ? " - viewer running" : stopping ? " - viewer stopping" : viewer != null ? " - viewer starting" : " - viewer stopped");
     }
 
-    static void Browse(string address)
+    /// <summary>Where a browser is, from the list that Windows keeps for its default apps, or null.</summary>
+    static string Find(string name)
+    {
+        // The list has a name for each. The file name would not do, because Edge and Edge Beta are both msedge.exe.
+        foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            using (var list = hive.OpenSubKey(@"SOFTWARE\Clients\StartMenuInternet"))
+                foreach (var key in list == null ? new string[0] : list.GetSubKeyNames())
+                {
+                    string entry = list.Name + "\\" + key;
+                    if (Registry.GetValue(entry, "", null) as string != name) continue;
+                    var path = (Registry.GetValue(entry + @"\shell\open\command", "", null) as string ?? "").Trim('"');
+                    if (File.Exists(path)) return path;
+                }
+        return null;
+    }
+
+    void Browse()
     {
         try
         {
-            Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
+            var info = browser == null ? new ProcessStartInfo(url) : new ProcessStartInfo(browser, '"' + url + '"');
+            info.UseShellExecute = true;
+            Process.Start(info);
         }
         catch (Exception e)
         {
