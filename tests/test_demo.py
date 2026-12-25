@@ -117,8 +117,11 @@ class UpToDate(unittest.TestCase):
             "%d helpers that it started. %s" % (sum(h["copies"] for h in codex["helpers"] if h["name"] != owners.CODEX_ITSELF), gb(codex["commit"])),
             "Your own windows. %s" % gb(rows["Google Chrome"]["commit"]),
             "and they still run. %s" % gb(real["groups"]["leftovers"]),
-            "a few of the %d processes" % sum(len(r["tree"]) for r in real["rows"])}
-        self.assertEqual({w for w in wanted if w not in text}, set(), "site/index.html shows other figures than the sample PC")
+            "a few of the %d processes" % sum(len(r["tree"]) for r in real["rows"]),
+            "%s, %.0f%% of CPU" % (gb(checkout["commit"]), checkout["cpu"])}  # the drawing for a narrow window
+        picture = "Below, %.1f of %.0f GB are committed" % (real["memory"]["commit_used"] / 1024, real["memory"]["commit_limit"] / 1024)
+        self.assertEqual({w for w in wanted | {picture} if w not in text}, set(), "site/index.html shows other figures than the sample PC")
+        self.assertIn(picture, (ROOT / "README.md").read_text(encoding="utf-8"), "the README describes another picture")
         self.assertIn("Fifty processes are called node.exe", text)
         self.assertIn(sum(p["name"] == "node.exe" for r in real["rows"] for p in r["tree"]), range(45, 56))
 

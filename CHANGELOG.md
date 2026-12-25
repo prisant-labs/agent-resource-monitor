@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 
 - The menu of the tray program can open the page in Edge, Edge Beta, Chrome or Firefox. It offers those that are installed. **Open viewer** and a click on the icon still use the default browser. To get the new menu, build the tray program again.

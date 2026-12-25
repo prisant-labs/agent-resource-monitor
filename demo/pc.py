@@ -252,6 +252,10 @@ class PC:
         add(None, "node.exe", 205, '"%s" "%s\\field-guide\\app\\watch.mjs"' % (NODE, WORK), NODE, 37, 0.2)
         shell = add(None, "bash.exe", 9, "bash.exe -l", "C:\\Program Files\\Git\\bin\\bash.exe", 16)
         add(shell, "python.exe", 118, "python.exe resize.py", "C:\\Python312\\python.exe", 16)
+        # A browser that a script left behind with its window open, so it is not called headless.
+        window = add(None, "chrome.exe", 96, '"%s" --remote-debugging-port=9222 --user-data-dir=%s\\AppData\\Local\\Temp\\preview' % (CHROME, USER), CHROME, 14)
+        add(window, "chrome.exe", 140, '"%s" --type=renderer' % CHROME, CHROME, 14)
+        add(None, "conhost.exe", 8, exe=SYSTEM32 + "conhost.exe", hours=21)  # a console window that nobody can stop
 
     def _scripted(self):
         """A browser that a script runs, and that no session started."""
