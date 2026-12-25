@@ -188,6 +188,31 @@ function pick(some) {
   drawPast();
 }
 
+const CAUSES = 8;  // rows of the ranking
+// Where a program ran, for each kind of owner. The two kinds of browser have names of their own.
+const RAN_IN = {
+  session: "Claude sessions", leftover: "leftovers", codex: "Codex", "claude-desktop": "the Claude app",
+  program: "outside any agent", small: "outside any agent", monitor: "this monitor",
+};
+
+function drawCauses() {
+  const all = charts.causes(past.slowdowns, past.from), unknown = past.slowdowns.filter((s) => !s.causes.length).length;
+  $("pastCausesNote").textContent = "A slowdown keeps up to three causes, and the first one is its main cause." +
+    (unknown ? " For " + unknown + " of " + many(past.slowdowns.length, "slowdown") + " no cause is known." : "") +
+    (all.length > CAUSES ? " " + many(all.length - CAUSES, "more program") + " took part." : "");
+  $("pastCausesNote").hidden = !all.length;
+  table("pastCauses", [head("Program, and where it ran"), head("Main cause of", true), head("For", true), head("Share then", true), head("Took part in", true)],
+    all.slice(0, CAUSES).map((c) => {
+      const starts = c.slowdowns.map((s) => s.start_ms), on = Boolean(picked && starts.length === picked.length && starts.every((t) => picked.includes(t)));
+      return el("tr", {}, el("td", { class: "name" },
+        el("button", { type: "button", class: "arrowed plain", "data-focus": "cause" + c.of + c.program, "aria-pressed": String(on),
+          title: "Mark its slowdowns in the charts, and open them below", onclick: () => pick(c.slowdowns) }, c.program + (c.of === "ram" ? ", by RAM" : "")),
+        el("div", { class: "sub" }, c.owners.map((o) => (o.name || RAN_IN[o.kind]) + " (" + o.times + ")").join(", "))),
+      cell(c.led ? many(c.led, "slowdown") : "–", true), cell(c.led ? span(c.ms) : "–", true),
+      cell(c.led ? causeShare(c) : "–", true), cell(String(c.slowdowns.length), true));
+    }), "Nothing slowed it in this period.");
+}
+
 function drawPast() {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   $("pastNote").textContent = past.first === null ? "The recorder has not stored anything yet."
@@ -197,6 +222,7 @@ function drawPast() {
     drawChart(kind);
     drawTable(kind);
   }
+  drawCauses();
   $("pastSlow").replaceChildren(...(past.slowdowns.length ? past.slowdowns.map((s) => {
     const on = Boolean(picked && picked.includes(s.start_ms));
     return el("li", {}, el("button", { type: "button", class: "arrowed", "data-focus": "slow" + s.start_ms, "aria-expanded": String(on), onclick: () => pick([s]) },

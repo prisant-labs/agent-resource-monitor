@@ -105,7 +105,7 @@ class Lists(unittest.TestCase):
         self.same(found, sessions.STATUSES, "sessions.STATUSES")
 
     def test_the_page_has_words_for_each(self):
-        page = "\n".join((CODE / "web" / name).read_text(encoding="utf-8") for name in ("page.js", "list.js"))
+        page = "\n".join((CODE / "web" / name).read_text(encoding="utf-8") for name in ("page.js", "list.js", "history.js"))
 
         def names(start):
             return set(re.findall(r'"?([\w-][\w -]*?)"?: ["\[]', re.search(r"const %s = \{(.*?)\n?  ?\};|const %s = \{(.*?)\};" % (start, start), page, re.S).group(0)))
@@ -114,6 +114,7 @@ class Lists(unittest.TestCase):
         self.assertLessEqual(set(owners.LEFTOVER_KINDS), names("KIND"))
         self.assertLessEqual(set(sessions.STATUSES), names("STATUS"))
         self.assertLessEqual(set(owners.KINDS) - {"small", "monitor"} | {"process"}, names("TARGET"))
+        self.assertLessEqual(set(owners.KINDS) - {"browser", "scripted-browser"}, names("RAN_IN"))
 
 
 if __name__ == "__main__":

@@ -75,6 +75,40 @@ const charts = (() => {
     return out;
   }
 
+  // The programs behind the slowdowns of a period, those that led for the longest time first.
+  // A program counts once for each slowdown, whoever ran it, because the same test browser can
+  // belong to a session, to a leftover or to nobody. Processor and RAM are apart: their shares do not add up.
+  function causes(slowdowns, from) {
+    const found = new Map();
+    for (const s of slowdowns) {
+      const seen = new Set();
+      s.causes.forEach((c, i) => {
+        const key = c.of + "|" + c.program;
+        if (!found.has(key)) found.set(key, { program: c.program, of: c.of, led: 0, ms: 0, shares: 0, slowdowns: [], owners: new Map() });
+        const one = found.get(key);
+        if (i === 0) {
+          one.led += 1;
+          one.ms += Math.max(0, s.last_ms - Math.max(s.start_ms, from));
+          one.shares += c.share;
+        }
+        const named = c.kind === "browser" || c.kind === "scripted-browser" ? c.owner : null;  // the others count by kind
+        const owner = c.kind + "|" + (named || "");
+        if (!seen.has(key + "|" + owner)) {
+          seen.add(key + "|" + owner);
+          const was = one.owners.get(owner);
+          one.owners.set(owner, { kind: c.kind, name: named, times: (was ? was.times : 0) + 1 });
+        }
+        if (!seen.has(key)) {
+          seen.add(key);
+          one.slowdowns.push(s);
+        }
+      });
+    }
+    return [...found.values()].map(({ shares, owners, ...one }) => ({ ...one, share: one.led ? shares / one.led : null,
+      owners: [...owners.values()].sort((a, b) => b.times - a.times) }))
+      .sort((a, b) => b.ms - a.ms || b.led - a.led || b.slowdowns.length - a.slowdowns.length || (a.program < b.program ? -1 : 1));
+  }
+
   // Local clock times to label. Days are counted by the calendar, because not every day has 24 hours.
   function times(from, to, days) {
     const out = [], at = new Date(from);
@@ -103,7 +137,7 @@ const charts = (() => {
   const toSteps = (values, from, step) =>
     values.map((value, i) => ({ from: from + i * step, to: from + (i + 1) * step, value }));
 
-  return { DAY, scaleX, scaleY, ticks, runs, area, line, gaps, marks, times, nearest, toSteps };
+  return { DAY, scaleX, scaleY, ticks, runs, area, line, gaps, marks, causes, times, nearest, toSteps };
 })();
 
 if (typeof module !== "undefined") module.exports = charts;

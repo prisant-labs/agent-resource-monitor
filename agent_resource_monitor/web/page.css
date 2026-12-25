@@ -122,6 +122,8 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .figures .scroll { margin-top: 8px; }
 .slowlist { list-style: none; margin: 0; padding: 4px 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; max-height: 340px; overflow-y: auto; }
 .arrowed { display: flex; gap: 8px; width: 100%; padding: 5px 12px; background: none; border: 0; text-align: left; font-size: 14px; cursor: pointer; }
+.arrowed.plain { display: inline; width: auto; padding: 0; font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
+.arrowed.plain[aria-pressed="true"] { color: var(--focus); text-decoration-style: solid; }
 .causes { padding: 0 14px 10px 42px; font-size: 14px; overflow-wrap: anywhere; }
 
 .spark { display: block; }

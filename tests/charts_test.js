@@ -49,6 +49,22 @@ const tests = {
     assert.deepEqual(marks(slow(506, 507), slow(500, 501), slow(700, 701)), [[496.5, 14, 2], [696.5, 8, 1]]);
     assert.deepEqual(marks(slow(-50, 40)), [[0, 40, 1]], "one that began before the period");
   },
+  "causes are added up by program, whoever ran it, and the one that led longest comes first"() {
+    const cause = (program, kind, share, of = "cpu", owner = kind + " x") => ({ program, kind, share, of, owner });
+    const slowdowns = [
+      { ...slow(0, 100), causes: [cause("scan.exe", "program", 20), cause("shell.exe", "session", 9), cause("shell.exe", "session", 8)] },
+      { ...slow(1000, 1400), causes: [cause("shell.exe", "program", 30), cause("scan.exe", "program", 10)] },
+      { ...slow(2000, 2050), causes: [cause("shell.exe", "session", 50), cause("chrome.exe", "browser", 5, "cpu", "Google Chrome")] },
+      { ...slow(3000, 3500), causes: [cause("shell.exe", "session", 60, "ram")] },
+      { ...slow(4000, 4100), causes: [] }];
+    const got = charts.causes(slowdowns, 1100);
+    assert.deepEqual(got.map((c) => [c.program, c.of, c.led, c.ms, c.share, c.slowdowns.length]),
+      [["shell.exe", "ram", 1, 500, 60, 1], ["shell.exe", "cpu", 2, 350, 40, 3], ["scan.exe", "cpu", 1, 0, 20, 2], ["chrome.exe", "cpu", 0, 0, null, 1]],
+      "time before the period does not count");
+    assert.deepEqual(got[1].owners, [{ kind: "session", name: null, times: 2 }, { kind: "program", name: null, times: 1 }], "two sessions in one slowdown count once");
+    assert.deepEqual(got[3].owners, [{ kind: "browser", name: "Google Chrome", times: 1 }]);
+    assert.deepEqual(charts.causes([], 0), []);
+  },
   "labels fall on local clock times, also when the clocks change"() {
     const at = (...parts) => new Date(...parts).getTime();
     const day = charts.times(at(2026, 11, 23, 9, 33), at(2026, 11, 24, 9, 33), 1).map((t) => new Date(t).getHours());

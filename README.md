@@ -83,7 +83,14 @@ The history, the warnings and the slowdowns need the recorder. This adds a sched
 powershell -ExecutionPolicy Bypass -File scripts\register-task.ps1
 ```
 
-The task starts every minute and takes a sample when one is due, normally every five minutes. The same command with `-Unregister` at its end removes the task again. The history stays. The option lets Windows run this one script, because it blocks scripts by default.
+The task starts every minute and takes a sample when one is due, normally every five minutes. The same command with `-Unregister` at its end removes the task again. The history stays.
+
+To pause it for a while, use the switch in the tray program below, or these two commands:
+
+```powershell
+Disable-ScheduledTask AgentResourceMonitor-Collector   # pause
+Enable-ScheduledTask AgentResourceMonitor-Collector    # go on
+``` The option lets Windows run this one script, because it blocks scripts by default.
 
 ### Open it from the tray
 
@@ -111,7 +118,7 @@ python -m agent_resource_monitor test-warning      # check that notifications ap
 python -m agent_resource_monitor forget-titles 30  # count sessions not seen for 30 days; --yes deletes their titles
 ```
 
-If something fails, the command prints the reason, and `collector.log` in `~/.agent-resource-monitor/` keeps it.
+If something fails, the command prints the reason, and `collector.log` in `~/.agent-resource-monitor/` keeps it. If the reason does not help you, [open an issue](https://github.com/prisant-labs/agent-resource-monitor/issues) with it. Issues are public, so take out session titles and folder names first.
 
 ## The page in detail
 
@@ -122,7 +129,7 @@ If something fails, the command prints the reason, and `collector.log` in `~/.ag
 - **Groups** gather the rows by app, folder, parent folder or state.
 - **One block for each session** and **memory by folder** show where the memory of your sessions goes. A click leads to the rows.
 
-**History** shows memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit, every slowdown, and the ten sessions that held the most memory. Point at a chart to read its figures, or select it and use the arrow keys. A time without samples, such as sleep, stays empty.
+**History** shows memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit, every slowdown, and the ten sessions that held the most memory. **What slowed this PC most** ranks the programs behind the slowdowns of that time, and says where they ran. A click on one marks its slowdowns. Slowdowns from before version 0.5.0 count browsers that a script ran under the browser itself. Point at a chart to read its figures, or select it and use the arrow keys. A time without samples, such as sleep, stays empty.
 
 **Activity** lists the slowdowns of the last 7 days with their causes, and each stop, warning and changed setting.
 

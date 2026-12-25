@@ -87,7 +87,7 @@ The screen can stop any row of its list, or one process of a row, one at a time.
 - Anything on the never-stop list, whose words are looked for in titles, folders and the names of all programs in the target. A session's own `claude.exe` and the helper servers it starts from it do not count. A word such as `node` protects nearly every session. A target is also protected when something that was started from it is on the list. For one process, the title and folder of its session count too. The list is read once more right before the first process ends, so a word added while a stop is under way still counts.
 - A row by name, or one of its processes, whose program is in the Windows folder, except shells such as `cmd.exe`. A tool from there that a session, a leftover or Codex started, such as `robocopy.exe`, belongs to them and can be stopped.
 - A row by name, or one of its processes, whose path Windows does not give. That is how it shows most programs of other users.
-- `conhost.exe` and `OpenConsole.exe` when they are chosen themselves or are the top of a leftover, because every program in their window could end too.
+- `conhost.exe` and `OpenConsole.exe` when they are chosen themselves, because every program in their window could end too. The same goes for a leftover with `conhost.exe` at its top.
 - A process of another user, or one that Windows protects or marks as critical. If that cannot be found out, it counts as critical.
 - A process whose start time is not known, and a session, leftover or Codex tree that is not one clear tree.
 

@@ -131,6 +131,8 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .figures .scroll { margin-top: 8px; }
 .slowlist { list-style: none; margin: 0; padding: 4px 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; max-height: 340px; overflow-y: auto; }
 .arrowed { display: flex; gap: 8px; width: 100%; padding: 5px 12px; background: none; border: 0; text-align: left; font-size: 14px; cursor: pointer; }
+.arrowed.plain { display: inline; width: auto; padding: 0; font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
+.arrowed.plain[aria-pressed="true"] { color: var(--focus); text-decoration-style: solid; }
 .causes { padding: 0 14px 10px 42px; font-size: 14px; overflow-wrap: anywhere; }
 
 .spark { display: block; }
@@ -375,6 +377,9 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
       <h3>Processor use by app</h3>
       <div class="chart" id="cpuChart" data-focus="cpuChart" tabindex="0" role="group" aria-label="Processor use by app. Left and right arrow keys read the figures."></div>
       <details class="figures" id="cpuTable"><summary>Show as a table</summary><div class="scroll tall"></div></details>
+      <h3>What slowed this PC most</h3>
+      <p class="note" id="pastCausesNote"></p>
+      <div class="scroll" id="pastCauses"></div>
       <h3>Slowdowns in this period</h3>
       <ul class="slowlist" id="pastSlow"></ul>
       <h3>Sessions that held the most memory</h3>
@@ -5169,6 +5174,40 @@ const charts = (() => {
     return out;
   }
 
+  // The programs behind the slowdowns of a period, those that led for the longest time first.
+  // A program counts once for each slowdown, whoever ran it, because the same test browser can
+  // belong to a session, to a leftover or to nobody. Processor and RAM are apart: their shares do not add up.
+  function causes(slowdowns, from) {
+    const found = new Map();
+    for (const s of slowdowns) {
+      const seen = new Set();
+      s.causes.forEach((c, i) => {
+        const key = c.of + "|" + c.program;
+        if (!found.has(key)) found.set(key, { program: c.program, of: c.of, led: 0, ms: 0, shares: 0, slowdowns: [], owners: new Map() });
+        const one = found.get(key);
+        if (i === 0) {
+          one.led += 1;
+          one.ms += Math.max(0, s.last_ms - Math.max(s.start_ms, from));
+          one.shares += c.share;
+        }
+        const named = c.kind === "browser" || c.kind === "scripted-browser" ? c.owner : null;  // the others count by kind
+        const owner = c.kind + "|" + (named || "");
+        if (!seen.has(key + "|" + owner)) {
+          seen.add(key + "|" + owner);
+          const was = one.owners.get(owner);
+          one.owners.set(owner, { kind: c.kind, name: named, times: (was ? was.times : 0) + 1 });
+        }
+        if (!seen.has(key)) {
+          seen.add(key);
+          one.slowdowns.push(s);
+        }
+      });
+    }
+    return [...found.values()].map(({ shares, owners, ...one }) => ({ ...one, share: one.led ? shares / one.led : null,
+      owners: [...owners.values()].sort((a, b) => b.times - a.times) }))
+      .sort((a, b) => b.ms - a.ms || b.led - a.led || b.slowdowns.length - a.slowdowns.length || (a.program < b.program ? -1 : 1));
+  }
+
   // Local clock times to label. Days are counted by the calendar, because not every day has 24 hours.
   function times(from, to, days) {
     const out = [], at = new Date(from);
@@ -5197,7 +5236,7 @@ const charts = (() => {
   const toSteps = (values, from, step) =>
     values.map((value, i) => ({ from: from + i * step, to: from + (i + 1) * step, value }));
 
-  return { DAY, scaleX, scaleY, ticks, runs, area, line, gaps, marks, times, nearest, toSteps };
+  return { DAY, scaleX, scaleY, ticks, runs, area, line, gaps, marks, causes, times, nearest, toSteps };
 })();
 
 if (typeof module !== "undefined") module.exports = charts;
@@ -5394,6 +5433,31 @@ function pick(some) {
   drawPast();
 }
 
+const CAUSES = 8;  // rows of the ranking
+// Where a program ran, for each kind of owner. The two kinds of browser have names of their own.
+const RAN_IN = {
+  session: "Claude sessions", leftover: "leftovers", codex: "Codex", "claude-desktop": "the Claude app",
+  program: "outside any agent", small: "outside any agent", monitor: "this monitor",
+};
+
+function drawCauses() {
+  const all = charts.causes(past.slowdowns, past.from), unknown = past.slowdowns.filter((s) => !s.causes.length).length;
+  $("pastCausesNote").textContent = "A slowdown keeps up to three causes, and the first one is its main cause." +
+    (unknown ? " For " + unknown + " of " + many(past.slowdowns.length, "slowdown") + " no cause is known." : "") +
+    (all.length > CAUSES ? " " + many(all.length - CAUSES, "more program") + " took part." : "");
+  $("pastCausesNote").hidden = !all.length;
+  table("pastCauses", [head("Program, and where it ran"), head("Main cause of", true), head("For", true), head("Share then", true), head("Took part in", true)],
+    all.slice(0, CAUSES).map((c) => {
+      const starts = c.slowdowns.map((s) => s.start_ms), on = Boolean(picked && starts.length === picked.length && starts.every((t) => picked.includes(t)));
+      return el("tr", {}, el("td", { class: "name" },
+        el("button", { type: "button", class: "arrowed plain", "data-focus": "cause" + c.of + c.program, "aria-pressed": String(on),
+          title: "Mark its slowdowns in the charts, and open them below", onclick: () => pick(c.slowdowns) }, c.program + (c.of === "ram" ? ", by RAM" : "")),
+        el("div", { class: "sub" }, c.owners.map((o) => (o.name || RAN_IN[o.kind]) + " (" + o.times + ")").join(", "))),
+      cell(c.led ? many(c.led, "slowdown") : "–", true), cell(c.led ? span(c.ms) : "–", true),
+      cell(c.led ? causeShare(c) : "–", true), cell(String(c.slowdowns.length), true));
+    }), "Nothing slowed it in this period.");
+}
+
 function drawPast() {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   $("pastNote").textContent = past.first === null ? "The recorder has not stored anything yet."
@@ -5403,6 +5467,7 @@ function drawPast() {
     drawChart(kind);
     drawTable(kind);
   }
+  drawCauses();
   $("pastSlow").replaceChildren(...(past.slowdowns.length ? past.slowdowns.map((s) => {
     const on = Boolean(picked && picked.includes(s.start_ms));
     return el("li", {}, el("button", { type: "button", class: "arrowed", "data-focus": "slow" + s.start_ms, "aria-expanded": String(on), onclick: () => pick([s]) },
