@@ -5,7 +5,8 @@
 .DESCRIPTION
   The tray program only starts the Python code, so each version gets its own copy of the code from
   its tag, in _local\_exe\code. An older version then really runs the older code. All versions share
-  one database, and the scheduled recorder keeps running the code in this repository's folder.
+  one database. An existing recorder task keeps the code it was registered with. If there is none and you
+  turn on "Record history" in the menu of such a version, the new task runs that version's code.
 
 .EXAMPLE
   .\scripts\build-version.ps1 -Tag v0.1.0 -Python C:\Python312\python.exe

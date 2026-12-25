@@ -97,7 +97,7 @@ Then start `dist\AgentResourceMonitor.exe`. A click on its icon opens the page. 
 
 Two items of the menu are switches, and a check mark shows what is on:
 
-- **Record history** pauses and resumes the scheduled task that records, and creates it if there is none. While it is off, the history has a gap, nothing warns about memory, and after 20 minutes the page has no CPU and GPU figures.
+- **Record history** pauses and resumes the scheduled task that records, and creates it if there is none. While it is off, the history has a gap, nothing warns about memory, and after about 20 minutes the page has no CPU and GPU figures.
 - **Start with Windows** starts the tray program when you sign in, without opening the page.
 
 Recording does not depend on the tray program. It goes on after **Exit**.
