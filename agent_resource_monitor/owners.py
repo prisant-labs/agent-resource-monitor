@@ -28,7 +28,7 @@ DEV_TOOLS = SHELLS | {
 }
 DESKTOP_FOLDERS = ("\\windowsapps\\", "\\anthropicclaude\\")
 # Every kind of row and of leftover. tests/test_words.py fails when the code uses one that is not here.
-KINDS = ("session", "leftover", "codex", "claude-desktop", "browser", "program", "small", "monitor")
+KINDS = ("session", "leftover", "codex", "claude-desktop", "browser", "scripted-browser", "program", "small", "monitor")
 LEFTOVER_KINDS = ("headless-browser", "codex-runtime", "mcp-server", "dev-tool", "shell")
 
 
@@ -202,7 +202,8 @@ def script_from_cmdline(cmd):
 # ---------- apps ----------
 
 APPS = ("claude", "codex", "chatgpt", "browsers", "leftovers", "other")
-_KIND_APP = {"session": "claude", "claude-desktop": "claude", "codex": "codex", "browser": "browsers", "leftover": "leftovers"}
+_KIND_APP = {"session": "claude", "claude-desktop": "claude", "codex": "codex", "browser": "browsers",
+             "scripted-browser": "browsers", "leftover": "leftovers"}
 
 
 def app_of(kind, key):
@@ -268,6 +269,13 @@ def is_automated(row):
     temp_profile = _has_option(row, "--user-data-dir=") and ("\\temp\\" in low or "/tmp/" in low)
     remote = _has_option(row, "--remote-debugging") or _has_option(row, "--enable-automation")
     return _has_option(row, "--headless") or "headless" in row["name"] or (remote and temp_profile)
+
+
+def is_scripted(row):
+    """Whether this is the main process of a browser that a script runs, in any of the browsers known here."""
+    if row["name"] == "firefox.exe":
+        return re.search(r"\s--?headless\b", row["cmd"]) is not None and not re.search(r"\s-contentproc\b", row["cmd"])
+    return row["name"] in CHROMIUM and not _has_option(row, "--type=") and is_automated(row)
 
 
 def is_own_app(row):
@@ -422,6 +430,14 @@ def assign(procs, session_files, now, monitor_pid=None):
     for pid, row in procs.items():
         if row["name"] == "claude.exe" and pid not in claimed and any(f in row["exe"].lower() for f in DESKTOP_FOLDERS):
             claim("claude-desktop", "", "Claude desktop app", subtree(kids, pid, stop=claimed))
+
+    # Browsers that a script runs, apart from the browser of a person. Only parts of the browser itself
+    # go with it, because the row gathers processes of one name.
+    for pid, row in procs.items():
+        if pid not in claimed and is_scripted(row):
+            name = row["name"]
+            claim("scripted-browser", name, BROWSERS.get(name, name) + ", run by a script",
+                  [p for p in subtree(kids, pid, stop=claimed) if procs[p]["name"] == name])
 
     for pid, row in procs.items():
         if pid not in claimed:

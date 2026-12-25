@@ -93,13 +93,15 @@ function stopCell(t) {
     "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, page.id) }, "Stop…"), true);
 }
 
+// Rows that gather processes of one name, which are no tree.
+const byName = (kind) => ["program", "browser", "scripted-browser"].includes(kind);
+
 // One process of an open row. Where it is all there is to the row, the row's own button does the same.
 // A search can open rows with a thousand processes, so the buttons are copies, and one listener serves them all.
 const PART = cell(el("button", { class: "btn small", type: "button", "data-stop": true }, "Stop…"), true);
 
 function stopPart(r, p) {
-  const byName = r.kind === "program" || r.kind === "browser";
-  const whole = r.tree.length === 1 || (!byName && !p.depth && r.tree.filter((q) => !q.depth).length === 1);
+  const whole = r.tree.length === 1 || (!byName(r.kind) && !p.depth && r.tree.filter((q) => !q.depth).length === 1);
   if (whole || r.kind === "monitor") return cell("", true);
   const out = PART.cloneNode(true), button = out.firstChild;
   button.disabled = closed;
@@ -287,7 +289,7 @@ const whole = (v) => Math.round(v) + "%";
 // What an owner is called beside the name of its program. A plain program has nothing to add.
 function ownerText(kind, name) {
   if (kind === "session" || kind === "leftover") return OWNER[kind] + ": " + name;
-  return OWNER[kind] || (kind === "browser" ? name : "");
+  return OWNER[kind] || (kind === "browser" || kind === "scripted-browser" ? name : "");
 }
 
 function clock(ms, day) {
@@ -502,6 +504,7 @@ const TARGET = {
   leftover: ["this leftover", "Stop leftover", "This cannot be undone. The program that started it has exited, but another one may still be using it."],
   codex: ["Codex", "Stop Codex", "This cannot be undone. Whatever still needs Codex may start it again."],
   browser: ["this browser", "Stop browser", "This cannot be undone. You can start it again as usual."],
+  "scripted-browser": ["this browser", "Stop browser", "This cannot be undone. The script that runs it may fail, or start it again."],
   "claude-desktop": ["the Claude app", "Stop the app", "This cannot be undone. You can start it again as usual."],
   program: ["this program", "Stop program", "This cannot be undone. You can start it again as usual, and some programs start again by themselves."],
   process: ["this process", "Stop process", "This cannot be undone. Whatever started it may fail, or start it again."],
@@ -550,7 +553,7 @@ function ask(t, drawn) {
   const [summary, tree] = $("askTree").children;
   summary.textContent = "Show the " + many(t.tree.length, "process", "processes") + " that will end" +
     (risky && t.risks.some((r) => r.code !== "below") ? ", with whatever they start " +
-      (t.kind === "program" || t.kind === "browser" ? "under the same name" : "in this row") + " until then" : "");
+      (byName(t.kind) ? "under the same name" : "in this row") + " until then" : "");
   tree.replaceChildren(...t.tree.map((p) => {
     const row = el("div", {}, el("span", {}, p.name + (p.what ? "  " + p.what : "") + ", number " + p.pid), el("span", { class: "num" }, gb(p.commit)));
     row.firstChild.style.paddingLeft = Math.min(p.depth, 8) * 14 + "px";

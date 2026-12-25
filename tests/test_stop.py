@@ -412,6 +412,7 @@ class Risks(Case):
         for rows, files, kind, expected in (
                 (TREE, [session(ROOT)], "session", []), ([ORPHAN], [], "leftover", []),
                 ([proc(401, 100, "codex.exe")], [], "codex", ["codex"]), ([proc(402, 100, "msedge.exe", exe=PAGE)], [], "browser", ["unsaved"]),
+                ([proc(405, 100, "chrome.exe", exe=PAGE, cmd=HEADLESS)], [], "scripted-browser", ["unsaved"]),
                 ([proc(403, 100, "a.exe", exe=PAGE)], [], "program", ["unsaved"]), ([app], [], "claude-desktop", ["unsaved"]),
                 ([app, under], [session(under)], "claude-desktop", ["unsaved", "below"]),
                 ([proc(404, 100, "claude.exe", exe=PAGE)], [], "program", ["unknown", "unsaved"])):
@@ -581,6 +582,18 @@ class Cautions(unittest.TestCase):
                 "headless-browser": [proc(500, 999, "msedge.exe", cmd=HEADLESS)], "codex-runtime": codex}
         self.assertEqual(set(rows), set(owners.LEFTOVER_KINDS))
         self.assertEqual({k: len(self.of("leftover", r)) for k, r in rows.items()}, dict.fromkeys(rows, 1))
+
+    def test_browsers_that_scripts_run_are_no_app_of_a_person(self):
+        rows = [proc(500, 100, "python.exe", exe=PAGE), proc(501, 500, "chrome.exe", exe=PAGE, cmd=HEADLESS),
+                proc(502, 501, "chrome.exe", exe=PAGE, cmd="chrome.exe --type=renderer"), proc(510, 100, "chrome.exe", exe=PAGE, cmd=HEADLESS)]
+        procs, owned = owned_by(rows, [])
+        now, row = stop.Now(procs, owned), find(owned, "scripted-browser")
+        self.assertEqual(stop.problems(row, now, [], 1), [], "two browsers are not one tree, and can still be stopped")
+        self.assertIn(stop.SCRIPT_USES_IT, stop.cautions(row, now, 0))
+        self.assertEqual(sorted(now.part(501)["pids"]), [501, 502])
+        script = next(o for o in owned if o["key"] == "python.exe")
+        self.assertEqual(now.apps_below(script), set())
+        self.assertEqual(stop.left_out(script, now), ["Google Chrome, run by a script"])
 
     def test_codex_at_work_inside_another_kind_of_leftover(self):
         got = self.of("leftover", [proc(500, 999, "node.exe", cmd="node codex.js"), proc(501, 500, "codex.exe", cmd="codex.exe exec x")])

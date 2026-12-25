@@ -128,6 +128,7 @@ class PC:
         self._codex(explorer)
         self._browsers(explorer)
         self._leftovers()
+        self._scripted()
 
     def _programs(self, explorer, services, up):
         add, rnd = self.add, self.rnd
@@ -203,6 +204,7 @@ class PC:
         for hours in (60, 29):
             shell = add(terminal, "powershell.exe", 74, exe=SYSTEM32 + "WindowsPowerShell\\v1.0\\powershell.exe", hours=hours)
             add(shell, "conhost.exe", 9, exe=SYSTEM32 + "conhost.exe", hours=hours)
+        self.shell = shell
         parent = session("Review the open pull requests", "tools", "idle", 28.5, 410, idle=2.6, parent=shell, started_by="cli", helpers=(github,))
         bash = add(parent, "bash.exe", 8, "bash.exe -c \"claude -p 'Check the links'\"", "C:\\Program Files\\Git\\bin\\bash.exe", 0.6)
         session("Check the links", "tools", "busy", 0.6, 260, idle=0.01, parent=bash, started_by="sdk-cli", load=0.7)
@@ -250,6 +252,14 @@ class PC:
         add(None, "node.exe", 205, '"%s" "%s\\field-guide\\app\\watch.mjs"' % (NODE, WORK), NODE, 37, 0.2)
         shell = add(None, "bash.exe", 9, "bash.exe -l", "C:\\Program Files\\Git\\bin\\bash.exe", 16)
         add(shell, "python.exe", 118, "python.exe resize.py", "C:\\Python312\\python.exe", 16)
+
+    def _scripted(self):
+        """A browser that a script runs, and that no session started."""
+        script = self.add(self.shell, "python.exe", 71, "python.exe check_prices.py", "C:\\Python312\\python.exe", 0.25)
+        first = self.add(script, "chrome.exe", 118, '"%s" --headless=new --remote-debugging-pipe --user-data-dir=%s\\AppData\\Local\\Temp\\prices' % (
+            CHROME, USER), CHROME, 0.24, 0.4)
+        for kind, mb in (("gpu-process", 74), ("renderer", 205)):
+            self.add(first, "chrome.exe", mb, '"%s" --type=%s' % (CHROME, kind), CHROME, 0.24, 0.5)
 
     # ---------- what it says about itself at a moment ----------
 

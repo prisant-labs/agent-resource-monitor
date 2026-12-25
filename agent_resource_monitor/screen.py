@@ -120,7 +120,7 @@ class Monitor:
     @staticmethod
     def _row(r, procs, now, use):
         """What the list shows about any owner."""
-        by_name = r["kind"] in ("program", "browser")  # every process of that name, which is no tree
+        by_name = r["kind"] in stop.BY_NAME
         pids = sorted(r["pids"], key=lambda p: -procs[p]["priv"]) if by_name else r["pids"]
         depth = {}
         tree = []

@@ -9,6 +9,11 @@ All notable changes to this project are documented in this file. The format foll
 - The menu of the tray program can open the page in Edge, Edge Beta, Chrome or Firefox. It offers those that are installed. **Open viewer** and a click on the icon still use the default browser. To get the new menu, build the tray program again.
 - Two switches in the same menu. **Record history** pauses and resumes the scheduled task that records, and creates it if there is none. **Start with Windows** starts the tray program when you sign in.
 - The text of the tray icon says when recording is off.
+- A browser that a script runs has a row of its own, such as "Google Chrome, run by a script".
+
+### Changed
+
+- The row of a browser, such as "Google Chrome", no longer counts browsers that a script runs. Samples from before this change keep them together.
 
 ## [0.4.0] - 2026-12-24
 
