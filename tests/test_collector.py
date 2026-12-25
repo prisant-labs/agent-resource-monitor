@@ -203,7 +203,7 @@ class RollUp(unittest.TestCase):
             self.assertEqual(con.execute("SELECT commit_limit_mb, commit_used_max, ram_used_max, cpu_max FROM sample_hour ORDER BY hour_ms").fetchall(),
                              [(150, 140, 70, 70), (200, 140, 70, 90)])
             self.assertEqual(one(con, weights), (2000, 1000, 2000), "no average changes")
-            self.assertEqual(one(con, "SELECT COUNT(*) FROM totals"), (0,))
+            self.assertEqual(con.execute("SELECT ts_ms FROM totals").fetchall(), [(5 * store.HOUR_MS,)], "its hour has no sample to keep it")
 
     def test_only_whole_old_hours_move_and_the_activity_log_stays(self):
         with database() as con:
