@@ -545,6 +545,12 @@ def _older(con, pc):
     with store.transaction(con):
         con.executemany("INSERT INTO sample VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", samples)
         con.executemany("INSERT INTO owner_sample VALUES (?,?,?,?,?,?,?,?,?,?)", parts)
+    # The recorder has kept these figures for 40 days only, so the longest period begins without them.
+    of_codex = [(ts, origin, procs, copies, mb, c) for ts, o, _, _, mb_all, *_, c_all, _, _ in parts if o == codex and pc.at_ms - ts < 40 * store.DAY_MS
+                for origin, procs, copies, mb, c in (("desktop", 40, 18, mb_all + 1_100, c_all), ("claude", 5, 2, 260.0, 0.2), ("standalone", 0, 0, 0.0, 0.0),
+                                                     ("unknown", 9, 3, 0.12 * mb_all, 0.1))]
+    with store.transaction(con):
+        con.executemany("INSERT INTO origin_sample VALUES (?,?,?,?,?,?)", of_codex)
     for days, minutes, why, cpu, ram, main in ((28.2, 95, ["cpu"], 99.0, 78.0, 11), (60.1, 42, ["cpu", "ram"], 97.0, 97.0, 5), (9.2, 24, ["ram"], 71.0, 98.0, 14)):
         at = int(pc.at_ms - days * store.DAY_MS)
         state = {"start_ms": at, "end_ms": at + minutes * 60_000, "why": why, "cpu": cpu, "ram": ram}

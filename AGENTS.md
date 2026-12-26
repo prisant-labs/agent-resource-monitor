@@ -81,6 +81,7 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - `owners.script_from_cmdline` must return nothing when it is unsure. A wrong word could be an argument.
 - Tests of `collect` must pass `read_totals`, as `take` does. Otherwise they depend on how busy this PC is.
 - A schema change needs a new `SCHEMA_VERSION` and a step in `MIGRATIONS`. People's history cannot be recreated.
+- A sample without rows in `origin_sample` is from before version 4 of the schema, so nobody looked. It is not a sample without Codex, and must not count as one.
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
 - To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Only these and what is below them can then be stopped. A row such as `python.exe` also holds programs of the user, and is then refused.
 - `origins.py` never changes an owner, its label or its processes. A stop, the never-stop list and the history hang on them.

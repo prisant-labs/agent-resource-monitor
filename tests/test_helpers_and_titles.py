@@ -17,6 +17,7 @@ from .test_records import CommandLineOutput, one, take
 
 SCHEMA_V1 = Path(__file__).with_name("schema_v1.sql")
 SCHEMA_V2 = Path(__file__).with_name("schema_v2.sql")
+SCHEMA_V3 = Path(__file__).with_name("schema_v3.sql")
 NPX = "cmd.exe /d /s /c \"npx -y @playwright/mcp@latest\""
 APP = proc(600, 100, "chatgpt.exe", 9)
 CODEX = proc(601, 600, "codex.exe", 8, cmd="codex.exe app-server", priv=100, ws=10)
@@ -369,11 +370,16 @@ class Upgrade(unittest.TestCase):
                 self.assertEqual(store.settings(con)["interval_min"], 10)
                 self.assertIsNotNone(take(con, reading(table(*TREE))))
 
-    def test_an_upgrade_from_version_2_keeps_every_row(self):
+    def test_an_upgrade_from_versions_2_and_3_keeps_every_row(self):
+        for version, schema in ((2, SCHEMA_V2), (3, SCHEMA_V3)):
+            with self.subTest(version):
+                self.upgrade(version, schema)
+
+    def upgrade(self, version, schema):
         with tempfile.TemporaryDirectory() as d, database() as new:
             path = Path(d) / "monitor.db"
             with contextlib.closing(sqlite3.connect(path)) as con:
-                con.executescript(SCHEMA_V2.read_text(encoding="utf-8") + "PRAGMA user_version = 2;")
+                con.executescript(schema.read_text(encoding="utf-8") + "PRAGMA user_version = %d;" % version)
                 tables = [name for name, in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
                 for name in tables:
                     columns = con.execute("SELECT COUNT(*) FROM pragma_table_info(?)", (name,)).fetchone()[0]
@@ -382,6 +388,8 @@ class Upgrade(unittest.TestCase):
                 before = {name: con.execute("SELECT * FROM " + name).fetchall() for name in tables}
             with contextlib.closing(store.connect(path)) as con:
                 self.assertEqual({name: con.execute("SELECT * FROM " + name).fetchall() for name in tables}, before)
+                self.assertEqual(con.execute("SELECT (SELECT COUNT(*) FROM origin_sample), (SELECT COUNT(*) FROM origin_hour)").fetchone(), (0, 0),
+                                 "nothing is made up about the time before")
                 self.assertEqual(self.shape(con), self.shape(new))
 
     def test_an_upgrade_done_by_another_run_meanwhile_is_not_done_twice(self):

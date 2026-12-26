@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file. The format foll
 - With the new setting `codex_jobs`, that part also says which Claude sessions gave jobs to the Codex plugin since its server for that project started. It is off by default, because the file that says so also holds a piece of each task.
 - **Record 30 seconds:** a short recording, started by a person, of the processor, paging, the disks and what programs read and write, once a second. It shows bursts that a sample every few minutes averages away. It can be cancelled, and nothing of it is stored.
 - An open row of a session or a leftover lists the tools that Codex started in it, as the row of Codex did. The recorder stores them too, from this version on.
+- The History tab has a chart of ChatGPT and Codex together, by what started them. It begins with the first sample of this version, and shows the time before as not recorded.
 - The History tab shows how many copies of each tool Codex ran in a period and how much memory they held. It says how much of the period this covers.
 - The table of these tools shows their private RAM, with a "~" when a part of it is estimated.
 - The History tab ranks what slowed this PC most in the chosen period. It adds up the slowdowns by program, wherever it ran, and names sessions, Codex and others below. A click on a program marks its slowdowns in the charts.
@@ -18,6 +19,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- The first start of this version upgrades the history file, and an older version cannot open it afterwards. To be able to go back, turn off **Record history**, close the screen, and copy the folder `~/.agent-resource-monitor` first.
 - An open row calls the sum of its working sets by that name, because shared pages count in each process. It was called RAM.
 - Processor use that no program was seen to use is called unattributed CPU, and the page names more reasons for it than programs that ended early.
 - A leftover with a Codex server is called "Detached Codex server, launcher not known". It was called a Codex plugin runtime, which its shape alone does not prove.

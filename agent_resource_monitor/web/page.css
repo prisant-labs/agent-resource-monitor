@@ -95,6 +95,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .chart .over { stroke: var(--surface); stroke-width: 4px; paint-order: stroke; pointer-events: none; }
 .grid { stroke: var(--line); stroke-width: 1; }
 .layer { stroke: var(--surface); stroke-width: 1; }
+.f-desktop { fill: var(--s3); } .f-standalone { fill: var(--s4); } .f-unknown { fill: var(--s5); }
 .f-claude { fill: var(--s1); } .f-codex { fill: var(--s2); } .f-chatgpt { fill: var(--s3); }
 .f-browsers { fill: var(--s4); } .f-leftovers { fill: var(--s5); } .f-other { fill: var(--other); } .f-paper { fill: var(--surface); }
 .gapped { fill: var(--gap); }
@@ -112,6 +113,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .readout dt { color: var(--ink-2); }
 .readout dd { margin: 0; text-align: right; font-weight: 600; }
 .readout i { display: inline-block; width: 12px; height: 3px; margin-right: 7px; vertical-align: 4px; }
+.k-desktop { background: var(--s3); } .k-standalone { background: var(--s4); } .k-unknown { background: var(--s5); }
 .k-claude { background: var(--s1); } .k-codex { background: var(--s2); } .k-chatgpt { background: var(--s3); }
 .k-browsers { background: var(--s4); } .k-leftovers { background: var(--s5); } .k-other { background: var(--other); }
 .k-none { background: repeating-linear-gradient(90deg, var(--other) 0 3px, transparent 3px 5px); }

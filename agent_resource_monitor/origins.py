@@ -282,6 +282,17 @@ def helper_figures(name, copies, procs, use, uss, ms, found):
     }
 
 
+def stored(found, procs, use):
+    """(origin, processes, copies of tools, committed memory, processor use) for every origin, also for those without a process."""
+    out = []
+    for origin in ORIGINS:
+        pids = [p for p, m in found.members.items() if m.origin == origin]
+        tops = {found.members[p].copy for p in pids if found.members[p].role == "helper"}
+        out.append((origin, len(pids), sum(bool(found.package(procs[top]["cmd"])) for top in tops),
+                    sum(procs[p]["priv"] for p in pids), use.cpu(pids)))
+    return out
+
+
 def view(found, procs, use, uss, ms, jobs=None):
     """What the page shows: one total, and what it consists of. For reading only.
 
