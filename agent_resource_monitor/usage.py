@@ -83,6 +83,8 @@ class Usage:
     _gpu: dict | None = None
     _cpu_whole: int = 1
     _gpu_whole: int = 1
+    window_ms: int | None = None                 # the awake time that all of this covers
+    _both: frozenset = frozenset()               # processes whose counter was read at both ends of it
 
     def cpu(self, pids):
         """Percent of the whole machine, 0 to 100."""
@@ -93,6 +95,20 @@ class Usage:
     def cpu_of(self, pid):
         """The same for one process, and None when only this process has no baseline."""
         return self.cpu([pid]) if self._cpu and pid in self._cpu else None
+
+    def known(self, pids):
+        """For how many of these processes the processor time is known."""
+        return sum(p in self._cpu for p in pids) if self._cpu is not None else 0
+
+    def activity(self, pids):
+        """Whether some processes used the processor in this time: active, quiet or unknown.
+
+        Quiet needs a counter from both ends for every one of them. It says nothing about what they read
+        or wrote, and a program that waits for its next task is just as quiet as one that nobody needs.
+        """
+        if any((self._cpu or {}).get(p) for p in pids):
+            return "active"
+        return "quiet" if pids and all(p in self._both for p in pids) else "unknown"
 
     def gpu(self, pids):
         """Percent of the busiest engine, as Task Manager shows it. Owners do not add up."""
@@ -110,11 +126,13 @@ def measure(reading, prev, interval_min):
     gap = elapsed(reading, prev, interval_min)
     if gap is None:
         return Usage()
-    u = Usage(_cpu=cpu_change(reading, prev), _cpu_whole=gap * reading.cpus, _gpu_whole=gap)
+    u = Usage(_cpu=cpu_change(reading, prev), _cpu_whole=gap * reading.cpus, _gpu_whole=gap, window_ms=gap // 10_000,
+              _both=frozenset(p for p, r in reading.procs.items() if p in prev.cpu and abs(prev.cpu[p][0] - r["start"]) <= SAME_START
+                              and r["cpu"] >= prev.cpu[p][1]))  # a counter that fell says nothing
     total = reading.total - prev.total
     if total > 0:
         u.machine_cpu = _percent(total - (reading.idle - prev.idle), total)
-        # Time used by processes that came and went between two runs belongs to no owner.
+        # What is left belongs to no owner: programs that ended in between, those without a baseline, and the moments between two readings.
         u.unowned_cpu = max(0.0, u.machine_cpu - _percent(sum(u._cpu.values()), u._cpu_whole))
     if reading.gpu.ok and prev.gpu_ok:
         u._gpu = defaultdict(list)

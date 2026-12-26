@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from importlib import resources
 
-from . import collector, history, machine, owners, sessions, stop, store, usage
+from . import collector, history, machine, origins, owners, sessions, stop, store, usage
 
 FRESH_S = 3               # two requests within this time share one reading
 QUIET_MIN = 10            # close after this long without a request, not counting sleep
@@ -30,7 +30,7 @@ SLOW_DAYS = 7
 RECENT = 12
 FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
          **{"/" + name: (name, "text/javascript") for name in (
-             "api.js", "ui.js", "list.js", "charts.js", "history.js", "settings.js", "page.js")}}
+             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "settings.js", "page.js")}}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -95,11 +95,12 @@ class Monitor:
         groups = dict.fromkeys(owners.APPS, 0.0)
         for r in rows:
             groups[owners.app_of(r["kind"], r["key"])] += r["commit"]
+        found = origins.find(procs, rows, there.kids)
         listed = []
         for r in rows:
             row = self._row(r, procs, now, use) | self._target(r, there, now, settings["never_stop"])
-            if r["kind"] == "codex":
-                row["helpers"] = collector.helper_rows(procs, r, use, uss)
+            if r["kind"] in collector.USS_KINDS and (helpers := collector.helper_rows(procs, r, use, uss, found)):
+                row["helpers"] = helpers
             listed.append(row)
         busiest = sorted((r for r in rows if r["cpu"]), key=lambda r: -r["cpu"])[:BUSIEST]
         last = store.last_sample(con)
@@ -114,6 +115,7 @@ class Monitor:
                          "program": _busiest_program(r["pids"], procs, use)} for r in busiest],
             "slowdowns": store.slowdowns(con, now - SLOW_DAYS * store.DAY_MS, now),
             "rows": listed,
+            "combined": origins.view(found, procs, use, uss, machine.ft_to_ms),  # for reading only: a stop knows rows
             "activity": recent(con),
         }
         self.last = (machine.awake_clock(), page) if changes == self.changes else None

@@ -29,7 +29,7 @@ const CHARTS = {
     parts: (s) => s.commit, total: (s) => s.commit_used, peak: (s) => s.commit_peak, limit: (s) => s.limit,
   },
   cpu: {
-    title: "Processor use", unit: 1, show: pct, rest: "unowned", restName: "Too short-lived to name",
+    title: "Processor use", unit: 1, show: pct, rest: "unowned", restName: "Unattributed CPU",
     parts: (s) => s.cpu, total: (s) => s.cpu_used, peak: (s) => s.cpu_peak, limit: null,
   },
 };
@@ -217,7 +217,8 @@ function drawPast() {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   $("pastNote").textContent = past.first === null ? "The recorder has not stored anything yet."
     : (past.step ? "Each step is an average over " + (past.step === 3_600_000 ? "one hour" : "6 hours") + ", and the thin line above it is the highest value in that time."
-      : "Each step is one sample.") + " A helper whose session has ended counts under Other for its first 30 minutes, and then under Leftovers.";
+      : "Each step is one sample.") + " A helper whose session has ended counts under Other for its first 30 minutes, and then under Leftovers." +
+      " Unattributed CPU is what no program was seen to use: programs that ended between two samples, those that a sample saw for the first time, and the moments between two readings.";
   for (const kind of Object.keys(CHARTS)) {
     drawChart(kind);
     drawTable(kind);
@@ -388,7 +389,7 @@ function startHistory() {
     } }, name)));
   choosePeriod(pastDays);
   $("pastLegend").replaceChildren(...list.APPS.map(([app, name]) => el("li", {}, el("i", { class: "g-" + app }), name)),
-    el("li", {}, el("i", { class: "g-none" }), "Not in any program, or too short-lived to name"), el("li", {}, el("i", { class: "k-slow" }), "Slowdown"),
+    el("li", {}, el("i", { class: "g-none" }), "Memory in no program, or unattributed CPU"), el("li", {}, el("i", { class: "k-slow" }), "Slowdown"),
     el("li", {}, el("i", { class: "k-gap" }), "No figures, as while the PC sleeps"));
   for (const kind of Object.keys(CHARTS)) $(kind + "Table").addEventListener("toggle", () => { if (past) drawTable(kind); });
   let width = 0;

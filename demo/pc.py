@@ -131,6 +131,7 @@ class PC:
         self._leftovers()
         self._scripted()
         self._git_bash()
+        self._more_codex()
 
     def _programs(self, explorer, services, up):
         add, rnd = self.add, self.rnd
@@ -273,6 +274,32 @@ class PC:
         shell = self.add(session, "bash.exe", 8, "bash.exe -c \"timeout 90000 python import_orders.py & wait\"", "C:\\Program Files\\Git\\usr\\bin\\bash.exe", 31.2)
         limit = self.add(None, "timeout.exe", 5, "timeout.exe 90000 python import_orders.py", "C:\\Program Files\\Git\\usr\\bin\\timeout.exe", 31.1, bash=shell)
         self.add(limit, "python.exe", 34, "python.exe import_orders.py", "C:\\Python312\\python.exe", 31.1, 0.1)
+
+    def _more_codex(self):
+        """Codex and ChatGPT in the rows of others: what one page shows together, and the list in many places."""
+        add = self.add
+
+        def tool(parent, starter, package, program, priv, hours):
+            """A helper that is not started with npx: these have a small starter of their own."""
+            first = add(parent, starter, 6, '"%s\\tools\\%s" %s' % (USER, starter, package), USER + "\\tools\\" + starter, hours)
+            return add(first, program, priv, '"%s\\tools\\%s" server' % (USER, program), USER + "\\tools\\" + program, hours)
+
+        # The desktop app: one of its small helpers, and a program that it opened for the person.
+        chatgpt = next(r for r in self.rows if r["name"] == "chatgpt.exe")
+        add(add(chatgpt, "node.exe", 44, '"%s" local-bridge.js' % NODE, NODE, 0.4), "conhost.exe", 6, exe=SYSTEM32 + "conhost.exe", hours=0.4)
+        add(chatgpt, "notepad.exe", 27, exe=SYSTEM32 + "notepad.exe", hours=3)
+        # What the plugin of Claude Code keeps after its work. A shell stands between the two.
+        broker = add(None, "node.exe", 61, '"%s" "%s\\.claude\\plugins\\codex\\scripts\\app-server-broker.mjs" serve' % (NODE, USER), NODE, 6.5)
+        shell = add(broker, "cmd.exe", 4, SYSTEM32 + 'cmd.exe /d /s /c "codex app-server"', SYSTEM32 + "cmd.exe", 6.4)
+        server = add(shell, "codex.exe", 190, '"%s" app-server' % CODEX, CODEX, 6.4, 0.1)
+        tool(server, "bunx.exe", "@playwright/mcp", "bun.exe", 84, 6)
+        add(tool(server, "bunx.exe", "@playwright/mcp", "bun.exe", 86, 5), "chrome-headless-shell.exe", 132, '"%s" --headless --remote-debugging-pipe' % SHELL, SHELL, 0.4, 0.4)
+        # Below a session, and one of its tools started only a moment ago.
+        asked = next(r for s in self.sessions if s["title"] == "Ask Codex for a second opinion" for r in self.rows if r["ppid"] == s["pid"] and r["name"] == "codex.exe")
+        tool(asked, "bunx.exe", "@playwright/mcp", "bun.exe", 81, 0.39)
+        tool(asked, "uvx.exe", "mcp-server-git", "python.exe", 47, 10 / 3600)
+        # One that a person started in a terminal.
+        tool(add(self.shell, "codex.exe", 240, '"%s"' % CODEX, CODEX, 2.2, 0.3), "uvx.exe", "mcp-server-git", "python.exe", 52, 2.1)
 
     # ---------- what it says about itself at a moment ----------
 

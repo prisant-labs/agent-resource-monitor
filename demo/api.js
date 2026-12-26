@@ -5,9 +5,10 @@
 
 const sample = (data, clock) => {
   const copy = (value) => JSON.parse(JSON.stringify(value));
-  const procs = new Map(data.procs.map(([pid, parent, ram, free, estimated]) => [pid, { pid, parent, ram, free, estimated }]));
+  const procs = new Map(data.procs.map(([pid, parent, ram, free, estimated, start, state]) => [pid, { pid, parent, ram, free, estimated, start, state }]));
   const id = (r) => r.kind + "|" + r.key;
   let rows = copy(data.page.rows);
+  let together = data.page.combined;
   const memory = { ...data.page.memory }, view = { ...data.page.view }, settings = copy(data.settings);
   const number = (key) => settings.numbers.find((s) => s.key === key).value;
   const sum = (items, of) => items.reduce((all, item) => all + (of(item) || 0), 0);
@@ -123,19 +124,54 @@ const sample = (data, clock) => {
 
   // ---------- after a stop ----------
 
-  function helpersLeft(row, gone) {
-    const of = new Map(data.helpers[id(row)].map(([pid, name, top]) => [pid, { name, top }]));
-    for (const p of row.tree) {
-      const h = gone.has(p.pid) && of.has(p.pid) && row.helpers.find((x) => x.name === of.get(p.pid).name);
-      if (!h) continue;
-      h.copies -= of.get(p.pid).top === p.pid ? 1 : 0;
-      h.procs -= 1;
-      h.commit -= p.commit;
-      h.cpu = Math.max(0, h.cpu - (p.cpu || 0));
-      h.ram -= procs.get(p.pid).ram;
-      h.uss -= procs.get(p.pid).free;
-    }
-    return row.helpers.filter((h) => h.procs > 0);
+  // The kinds of helpers among some processes, as origins.py adds them up. `some` holds
+  // [pid, name, first process of its copy, what it does there, whether the name is a package].
+  function helperRows(some, tree) {
+    const names = new Map();
+    for (const one of some) if (tree.has(one[0])) names.set(one[1], [...(names.get(one[1]) || []), one]);
+    return [...names].map(([name, of]) => {
+      const all = of.map(([pid]) => tree.get(pid)), info = of.map(([pid]) => procs.get(pid)), copies = new Map();
+      for (const [pid, , top] of of) copies.set(top, [...(copies.get(top) || []), pid]);
+      const starts = [...copies].map(([top, pids]) => procs.get(top || pids[0]).start).filter(Boolean);
+      const states = [...copies.values()].map((pids) => pids.map((pid) => procs.get(pid).state))
+        .map((s) => (s.includes("active") ? "active" : s.every((x) => x === "quiet") ? "quiet" : "unknown"));
+      const part = (what) => of.filter((one) => one[3] === what).map(([pid]) => tree.get(pid));
+      return { name, copies: copies.size, procs: of.length, ram: sum(info, (p) => p.ram), commit: sum(all, (p) => p.commit), uss: sum(info, (p) => p.free),
+        uss_estimated: sum(info, (p) => p.estimated), cpu: Math.min(100, sum(all, (p) => p.cpu)), oldest: Math.min(...starts), newest: Math.max(...starts),
+        package: of[0][4] === 1, launchers: part("launcher").length, browsers: part("browser").length,
+        launcher_commit: sum(part("launcher"), (p) => p.commit), browser_commit: sum(part("browser"), (p) => p.commit),
+        active: states.filter((s) => s === "active").length, quiet: states.filter((s) => s === "quiet").length, unknown: states.filter((s) => s === "unknown").length };
+    });
+  }
+
+  // ChatGPT and Codex together, from what is running now.
+  function combined() {
+    const tree = new Map(rows.flatMap((r) => r.tree.map((p) => [p.pid, p])));
+    const members = data.together.filter(([pid, , , , , , , runtime]) => tree.has(pid) && tree.has(runtime));
+    const asked = (pid) => "free" in rowOf.get(pid);  // private RAM is read for these rows only
+    const add = (some) => {
+      const all = some.map(([pid]) => tree.get(pid)), known = some.filter(([pid]) => asked(pid)).map(([pid]) => procs.get(pid));
+      return { procs: some.length, commit: sum(all, (p) => p.commit), ws: sum(some, ([pid]) => procs.get(pid).ram),
+        private: sum(known.filter((p) => !p.estimated), (p) => p.free), private_estimated: sum(known.filter((p) => p.estimated), (p) => p.free),
+        measured: known.filter((p) => !p.estimated).length, estimated: known.filter((p) => p.estimated).length,
+        cpu: Math.min(100, sum(all, (p) => p.cpu)), cpu_known: all.filter((p) => p.cpu !== null).length };
+    };
+    const named = (some) => new Set(some.filter((one) => one[4]).map((one) => one[2])).size;
+    const by = (some, key) => some.reduce((all, one) => all.set(key(one), [...(all.get(key(one)) || []), one]), new Map());
+    const runtimes = data.runtimes.filter(([pid]) => tree.has(pid));
+    const origins = data.origins.filter((o) => members.some((one) => one[5] === o)).map((origin) => {
+      const some = members.filter((one) => one[5] === origin), mine = runtimes.filter((r) => r[1] === origin);
+      return { origin, ...add(some), copies: named(some), runtimes: mine.length, servers: mine.filter((r) => tree.has(r[2])).length,
+        parts: data.roles.map((role) => [role, some.filter((one) => one[6] === role)]).filter(([, of]) => of.length)
+          .map(([role, of]) => ({ role, procs: of.length, commit: sum(of, ([pid]) => tree.get(pid).commit) })),
+        rows: [...by(some, ([pid]) => rowOf.get(pid))].map(([row, of]) => ({ kind: row.kind, key: row.key, of: row.tree.length, copies: named(of), ...add(of) }))
+          .sort((a, b) => b.commit - a.commit),
+        opened: [...new Set(Object.keys(data.opened).filter((pid) => data.opened[pid] === origin && tree.has(Number(pid)) && tree.has(procs.get(Number(pid)).parent)).map((pid) => tree.get(Number(pid)).name))].sort() };
+    });
+    const helpers = members.filter((one) => one[6] === "helper"), tops = new Map(helpers.map((one) => [one[2], one]));
+    return { ...add(members), copies: named(members), roots: tops.size, runtimes: runtimes.length, window_ms: data.page.combined.window_ms, origins,
+      helpers: helperRows(helpers, tree).map((h) => ({ ...h, origins: Object.fromEntries([...by([...tops.values()].filter((one) => one[1] === h.name), (one) => one[5])]
+        .map(([o, of]) => [o, of.length])) })).sort((a, b) => b.commit - a.commit) };
   }
 
   function end(tree) {
@@ -145,9 +181,15 @@ const sample = (data, clock) => {
       if (left.length === row.tree.length) return [row];
       if (!left.length) return [];
       const { free, free_estimated, ...now } = figures(left);
-      return [{ ...row, ...now, ...("free" in row ? { free, free_estimated } : {}), ...(row.helpers ? { helpers: helpersLeft(row, gone) } : {}), tree: left }];
+      return [{ ...row, ...now, ...("free" in row ? { free, free_estimated } : {}), tree: left }];
     });
     look();
+    for (const row of rows) {
+      const some = row.helpers && helperRows(data.helpers[id(row)], new Map(row.tree.map((p) => [p.pid, p])));
+      if (some && some.length) row.helpers = some;
+      else delete row.helpers;
+    }
+    together = combined();
     memory.commit_used -= was.commit;
     memory.ram_used -= was.ram;
     return { outcome: "stopped", problems: [], ended: tree.length, free_mb: was.free, commit_mb: was.commit, still_there: 0 };
@@ -164,7 +206,7 @@ const sample = (data, clock) => {
     const busiest = rows.filter((r) => r.cpu).sort((a, b) => b.cpu - a.cpu).slice(0, data.page.busiest.length)
       .map((r) => ({ kind: r.kind, name: r.label, cpu: r.cpu, program: program(r.tree) }));
     const at_ms = Math.round(clock()), out = present({ ...data.page, memory, groups, busiest, view, warn_pct: number("warn_commit_pct"),
-      idle_hours: number("idle_hours"), rows: rows.map(shown) });
+      idle_hours: number("idle_hours"), rows: rows.map(shown), combined: together });
     return { ...out, at_ms, recorder: { ...out.recorder, last_ms: at_ms - (data.page.at_ms - data.page.recorder.last_ms) } };
   }
 

@@ -159,7 +159,7 @@ function drawRow({ row: r, hits }, number) {
 
 // The inside of an open row. `only` limits it to what a search found.
 function drawInside(r, only, hits, key) {
-  const facts = [gb(r.ram) + " of RAM", r.age_ms === null ? "" : "running for " + span(r.age_ms), where(r)].filter(Boolean);
+  const facts = ["Working sets " + gb(r.ram) + ", with shared pages counted in each process", r.age_ms === null ? "" : "running for " + span(r.age_ms), where(r)].filter(Boolean);
   const out = [el("p", { class: "note" }, facts.join(" · "))];
   if (!only) out.push(rowCharts(r, key));  // a search can open many rows at once, and those show only what it found
   if (r.helpers) out.push(drawHelpers(r.helpers));
@@ -182,13 +182,12 @@ function drawInside(r, only, hits, key) {
 }
 
 function drawHelpers(helpers) {
-  const ago = (ms) => (ms === null ? "–" : span(page.at_ms - ms));
   return el("table", { class: "procs", "aria-label": "Helpers that Codex started" },
     el("thead", {}, el("tr", {}, head("Helper"), head("Copies", true), head("Processes", true), head("Committed", true),
-      head("CPU", true), head("Newest", true), head("Oldest", true))),
+      head("Private RAM", true), head("CPU", true), head("Newest", true), head("Oldest", true))),
     el("tbody", {}, ...[...helpers].sort((a, b) => b.commit - a.commit).map((h) => el("tr", {},
-      el("td", {}, h.name), cell(plain(h.copies), true), cell(plain(h.procs), true), cell(gb(h.commit), true), cell(pct(h.cpu), true),
-      cell(ago(h.newest), true), cell(ago(h.oldest), true)))));
+      el("td", {}, h.name), cell(plain(h.copies), true), cell(plain(h.procs), true), cell(gb(h.commit), true), cell(helperRam(h), true),
+      cell(pct(h.cpu), true), cell(lastTime(h.newest), true), cell(lastTime(h.oldest), true)))));
 }
 
 const groupId = (g) => view.group + "|" + g.key;
@@ -309,9 +308,9 @@ function peakText(s) {
   return parts.join(", ");
 }
 
-// Processes that start and end between two samples belong to nobody, and can be most of the load.
+// Programs that start and end between two samples are the usual reason, but not the only one.
 const unseen = (s) => (s.why !== "ram" && s.unowned >= 10
-  ? "Another " + whole(s.unowned) + " of the processor went to programs too short-lived to name." : "");
+  ? "Another " + whole(s.unowned) + " of the processor could not be attributed. Programs that ended between two samples are the usual reason." : "");
 
 function drawSlow() {
   const s = page.slowdowns.find((x) => x.running);
@@ -406,6 +405,7 @@ function redraw() {
   drawSlow();
   drawTop();
   drawBlocks();
+  drawCombined();
   if (folder && !list.folders(page.rows).some((f) => f.key === folder)) folder = "";  // its last session is gone
   const focused = document.activeElement && document.activeElement.dataset.focus;
   drawFolders();

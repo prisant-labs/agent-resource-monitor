@@ -8,7 +8,7 @@ import os
 import sqlite3
 import time
 
-from . import machine, owners, sessions, slowdown, store, usage, warning
+from . import machine, origins, owners, sessions, slowdown, store, usage, warning
 
 # A program gets its own row at any of these, and keeps it for a day after it drops below.
 BIG_COMMIT_MB = 50
@@ -90,20 +90,13 @@ def owner_rows(owned, reading, use, uss):
     return rows
 
 
-def helper_rows(procs, owner, use, uss):
-    """One dict of figures per kind of helper inside a Codex tree."""
-    rows = []
-    for name, copies in owners.helpers(procs, owner["pids"]).items():
-        pids = [p for tree in copies.values() for p in tree]
-        # Codex itself has no copies to date, so its age is that of its first process.
-        starts = [procs[top or tree[0]]["start"] for top, tree in copies.items()]
-        known = [machine.ft_to_ms(s) for s in starts if s]
-        rows.append({
-            "name": name, "copies": len(copies), "procs": len(pids), "ram": sum(procs[p]["ws"] for p in pids),
-            "commit": sum(procs[p]["priv"] for p in pids), "uss": sum(uss[p][0] for p in pids), "cpu": use.cpu(pids),
-            "oldest": min(known, default=None), "newest": max(known, default=None),
-        })
-    return rows
+def helper_rows(procs, owner, use, uss, found):
+    """One dict of figures per kind of helper that Codex started inside an owner. Copies of one name are one row.
+
+    found: what origins.find gave. A session or a leftover can hold more than one Codex, or none.
+    """
+    return [origins.helper_figures(name, copies, procs, use, uss, machine.ft_to_ms)
+            for name, copies in found.helpers(procs, owner).items()]
 
 
 def fold_small(rows, recently_big, use):
@@ -126,7 +119,7 @@ def fold_small(rows, recently_big, use):
     return out
 
 
-def _write(con, ts, run, reading, rows, use, uss, minutes, prev, took_ms):
+def _write(con, ts, run, reading, rows, use, uss, found, minutes, prev, took_ms):
     gap = usage.elapsed(reading, prev, minutes)
     interval_ms = minutes * 60_000
     # A sample stands for the time since the last one, but never for a gap nobody watched.
@@ -148,10 +141,10 @@ def _write(con, ts, run, reading, rows, use, uss, minutes, prev, took_ms):
         con.execute("INSERT INTO owner_sample VALUES (?,?,?,?,?,?,?,?,?,?)", (
             ts, owner_id, r["procs"], r["ram"], r["commit"], r["uss"], r["uss_estimated"],
             r["cpu"], r["gpu"], r["gpu_mb"]))
-        if r["kind"] == "codex":
+        if r["kind"] in USS_KINDS:
             con.executemany("INSERT INTO helper_sample VALUES (?,?,?,?,?,?,?,?,?,?,?)", [
                 (ts, owner_id, h["name"], h["copies"], h["procs"], h["ram"], h["commit"], h["uss"], h["cpu"],
-                 h["oldest"], h["newest"]) for h in helper_rows(reading.procs, r, use, uss)])
+                 h["oldest"], h["newest"]) for h in helper_rows(reading.procs, r, use, uss, found)])
         s = r["session"]
         if s:
             con.execute(
@@ -358,9 +351,10 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
         use = usage.measure(reading, prev, minutes)
         recent = {k for k, in con.execute(
             "SELECT key FROM owner WHERE kind = 'program' AND last_big_ms > ?", (ts - STAYS_BIG_MS,))}
+        found_codex = origins.find(reading.procs, owned)
         rows = fold_small(owner_rows(owned, reading, use, uss), recent, use)
         run = prev.run + 1 if prev else 1
-        _write(con, ts, run, reading, rows, use, uss, minutes, prev, round((time.perf_counter() - began) * 1000))
+        _write(con, ts, run, reading, rows, use, uss, found_codex, minutes, prev, round((time.perf_counter() - began) * 1000))
         _add_causes(con, ts, reading, rows, use, usage.elapsed(reading, prev, minutes))
         _note_format(con, ts, unreadable, fields)
         _note_way(con, ts, reading.not_direct)

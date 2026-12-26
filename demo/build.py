@@ -25,7 +25,7 @@ ROOT = HERE.parent
 sys.path[:0] = [str(ROOT), str(HERE)]
 
 import pc as sample  # noqa: E402
-from agent_resource_monitor import __version__, history, machine, owners, screen, stop, store  # noqa: E402
+from agent_resource_monitor import __version__, history, machine, origins, owners, screen, stop, store  # noqa: E402
 
 PAGE = HERE / "index.html"
 SITE = "https://projects.prisantlabs.com/agent-resource-monitor/"
@@ -63,13 +63,16 @@ def tool(at_ms=sample.AT_MS, present=None):
 
 
 def tidy(value):
-    """Figures as exact as the page shows them. Ties go up, whatever the last digits of a sum were."""
+    """Figures as exact as the page shows them. Ties go up, whatever the last digits of a sum were.
+
+    Processor use keeps more digits, because api.js adds it up and rounds the sum once more.
+    """
     if isinstance(value, float):
         digits = 0 if abs(value) >= 1000 else 1 if abs(value) >= 10 else 2
         out = math.floor(value * 10 ** digits + 0.5 + 1e-6) / 10 ** digits
         return int(out) if out == int(out) else out
     if isinstance(value, dict):
-        return {k: tidy(v) for k, v in value.items()}
+        return {k: round(v, 4) if k == "cpu" and isinstance(v, float) else tidy(v) for k, v in value.items()}
     return [tidy(v) for v in value] if isinstance(value, (list, tuple)) else value
 
 
@@ -91,14 +94,24 @@ def answers(m, con):
     for pid in asked:
         one = {**there.of[pid], "pids": [pid]}
         says[pid] = [texts.setdefault(t, len(texts)) for t in sorted(stop.texts(one, there, alone=True))]
-    procs, helpers = [], {}
+    procs, helpers, found, use = [], {}, origins.find(there.procs, there.owned), m.latest[1]
     for pid, r in sorted(there.procs.items()):
         parent, (free, estimated) = owners.linked(there.procs, pid), m.uss_of(r)
-        procs.append([pid, parent["pid"] if parent else None, r["ws"], free, int(estimated)])
+        procs.append([pid, parent["pid"] if parent else None, r["ws"], free, int(estimated), machine.ft_to_ms(r["start"]) if r["start"] else None,
+                      use.activity([pid])])
+
+    def split(copies_of):
+        """[pid, name of its helper, first process of its copy, what it does there, whether the name is a package]"""
+        return [[p, name, top, part, int(bool(top) and bool(owners.package_from_cmdline(there.procs[top]["cmd"])))]
+                for name, copies in copies_of.items() for top, pids in copies.items()
+                for p, part in (origins.part_of(there.procs, pids) if top else dict.fromkeys(pids, "")).items()]
     for row in there.owned:
-        if row["kind"] == "codex":
-            helpers["%s|%s" % stop.ident(row)] = [[p, name, top] for name, copies in owners.helpers(there.procs, row["pids"]).items()
-                                                 for top, pids in copies.items() for p in pids]
+        if split(found.helpers(there.procs, row)):
+            helpers["%s|%s" % stop.ident(row)] = split(found.helpers(there.procs, row))
+    together = {}  # the same for all of ChatGPT and Codex, with where each process belongs
+    for p, member in found.members.items():
+        together.setdefault(member.name, {}).setdefault(member.copy, []).append(p)
+    together = [[*one, *(getattr(found.members[one[0]], of) for of in ("origin", "role", "runtime"))] for one in split(together)]
     return tidy({
         "version": __version__, "page": {**page, "id": "demo"}, "settings": settings,
         "ask": {pid: {k: v for k, v in a.items() if k not in WORKED_OUT} for pid, a in asked.items()},
@@ -106,7 +119,8 @@ def answers(m, con):
         "limits": {"own": stop.LIMITS["never-stop"], "below": stop.LIMITS["never-stop-below"], "word": store.MAX_WORD,
                    "alone": [stop.LIMITS["monitor"], stop.LIMITS["session-itself"]]},
         "used": stop.USED.replace("%.0f%%", "{}%"), "apps": stop.APPS, "consoles": sorted(stop.CONSOLES),
-        "texts": list(texts), "says": says, "procs": procs, "helpers": helpers})
+        "texts": list(texts), "says": says, "procs": procs, "helpers": helpers, "together": together,
+        "runtimes": [[r.pid, r.origin, r.broker] for r in found.runtimes], "opened": found.opened, "roles": origins.ROLES, "origins": origins.ORIGINS})
 
 
 def apart(answer, target, there):

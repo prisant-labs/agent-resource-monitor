@@ -6,12 +6,18 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **ChatGPT and Codex together:** one part of the page adds up all their processes, also those in the rows of Claude sessions and leftovers. It says what started them, and how many copies of each tool Codex runs. Each process counts once. Nothing can be stopped there.
+- An open row of a session or a leftover lists the tools that Codex started in it, as the row of Codex did. The recorder stores them too, from this version on.
+- The table of these tools shows their private RAM, with a "~" when a part of it is estimated.
 - The History tab ranks what slowed this PC most in the chosen period. It adds up the slowdowns by program, wherever it ran, and names sessions, Codex and others below. A click on a program marks its slowdowns in the charts.
 - The README says how to pause the recording without the tray program, and what to do with an error message.
 - What an agent starts through Git Bash now belongs to the row of its session. Windows can lose the parent of such a program. It then appeared as a leftover, a browser run by a script or a plain program. For this, the tool starts `ps.exe` of Git for Windows with each reading. It does so only while Git Bash runs, and only if Git was installed for the whole PC.
 
 ### Changed
 
+- An open row calls the sum of its working sets by that name, because shared pages count in each process. It was called RAM.
+- Processor use that no program was seen to use is called unattributed CPU, and the page names more reasons for it than programs that ended early.
+- A leftover with a Codex server is called "Detached Codex server, launcher not known". It was called a Codex plugin runtime, which its shape alone does not prove.
 - A stop of a session also ends these programs. When the session is idle, the question asks for a second yes. A leftover with such programs needs it too. A browser of yours that was opened this way keeps its own row and goes on.
 - A session can no longer be stopped when it started this tool in this way. Before, that was refused only when Windows knew the parent.
 - The figures of a session can rise with this version, and those of leftovers and programs fall, because the same programs are counted elsewhere. Older samples stay as they are.

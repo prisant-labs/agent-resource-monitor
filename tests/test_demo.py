@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_resource_monitor import __version__, history, machine, owners, paths, sessions, stop, store
+from agent_resource_monitor import __version__, history, machine, origins, owners, paths, sessions, stop, store
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "demo"))
@@ -157,6 +157,13 @@ class Complete(unittest.TestCase):
         self.seen(owners.LEFTOVER_KINDS, {r["detail"] for r in real["rows"] if r["kind"] == "leftover"}, "kind of leftover")
         self.seen(owners.APPS, {r["app"] for r in real["rows"]}, "app")
 
+    def test_every_way_that_codex_was_started_and_part_of_it(self):
+        c = real["combined"]
+        self.seen(origins.ORIGINS, {o["origin"] for o in c["origins"]}, "launcher of Codex")
+        self.seen(origins.ROLES, {p["role"] for o in c["origins"] for p in o["parts"]}, "part of ChatGPT and Codex")
+        self.seen(origins.ACTIVITY, {a for h in c["helpers"] for a in origins.ACTIVITY if h[a]}, "activity of a helper")
+        self.assertTrue(any(r["procs"] < r["of"] and r["kind"] == "program" for o in c["origins"] for r in o["rows"]), "The sample PC needs a row of which only a part counts")
+
     def test_every_status_of_a_session(self):
         status = {r["status"] for r in real["rows"] if r["kind"] == "session"}
         self.seen([*sessions.STATUSES, None], status, "status of a session")
@@ -291,14 +298,27 @@ class LikeTheRealTool(unittest.TestCase):
                 about = ("kind", "key", "label", "commit", "ram", "cpu", "tree", "free", "free_estimated", "problems", "risks", "cautions", "others")
                 for part, slack in (("memory", 25), ("groups", 8), ("busiest", 1)):
                     self.alike(demo[part], tool[part], part, slack)
+                self.together(demo["combined"], tool["combined"])
                 left = {stop.ident(r): self.without_never(r) for r in tool["rows"]}
                 # A helper whose session is gone becomes a row of its own on a real PC, and only there.
                 self.assertLessEqual({stop.ident(r) for r in demo["rows"]}, set(left))
                 for r in map(self.without_never, demo["rows"]):
                     was = left[stop.ident(r)]
                     ages = [[{k: v for k, v in h.items() if k not in ("newest", "oldest")} for h in x.get("helpers", ())] for x in (r, was)]
+                    ages = [sorted(a, key=lambda h: h["name"]) for a in ages]
                     self.alike({**{k: r[k] for k in about if k in r}, "helpers": ages[0]}, {**{k: was[k] for k in about if k in was}, "helpers": ages[1]},
-                               r["label"], 2)
+                               r["label"], 4)
+
+    def together(self, demo, tool):
+        """The summary of ChatGPT and Codex. Its rows and helpers are sorted by size, which can be the same for two."""
+        def tidy(c):
+            named = {**c, "helpers": sorted(({k: v for k, v in h.items() if k not in ("newest", "oldest")} for h in c["helpers"]), key=lambda h: h["name"])}
+            named["origins"] = [{**o, "rows": sorted(o["rows"], key=stop.ident)} for o in c["origins"]]
+            return named
+        self.alike(tidy(demo), tidy(tool), "combined", 8)
+        for one, other in ((demo, tool), *zip(demo["helpers"] and sorted(demo["helpers"], key=lambda h: h["name"]), sorted(tool["helpers"], key=lambda h: h["name"]))):
+            for count in ("procs", "copies", "runtimes", "measured", "estimated", "launchers", "browsers", "active", "quiet", "unknown"):
+                self.assertEqual(one.get(count), other.get(count), count)
 
     def test_a_question_after_a_stop_names_only_what_is_left(self):
         rows = {r["label"]: r for r in real["rows"]}

@@ -149,6 +149,27 @@ def check_pointer(p):
     p.locator(".owners > tbody > tr").filter(has_text="Speed up the search page").first.locator(".arrow").click()
 
 
+def check_combined(p):
+    """ChatGPT and Codex together: it leads to a row of the list, keeps the focus, and stops nothing."""
+    need("Buttons to stop something in the summary", p.locator("#combinedPart [data-stop], #combinedPart [data-pid]").count(), 0)
+    arrow = p.locator("[data-focus='originclaude']")
+    arrow.focus()
+    p.keyboard.press("Enter")
+    need("The part that was opened with a key", (arrow.get_attribute("aria-expanded"), p.locator("#origin-claude tbody tr").count()), ("true", 1))
+    p.evaluate("() => load(true)")
+    p.wait_for_function("!document.getElementById('fresh').textContent.startsWith('Reading')")
+    need("The focus after a refresh", p.evaluate("document.activeElement.dataset.focus"), "originclaude")
+    need("Only a part of the row counts", "The row also holds 1 other process" in p.text_content("#origin-claude"), True)
+    p.locator("#origin-claude button").click()
+    need("Where the row leads", p.evaluate("document.activeElement.closest('tr').textContent.includes('Ask Codex for a second opinion')"), True)
+    p.keyboard.press("Enter")  # close it again
+    arrow.click()
+    p.click("#repeatedName")
+    first = p.locator("#repeated tbody tr").first.text_content()
+    need("The tool with the most copies", ("@playwright/mcp" in first, "for a browser it drives" in first), (True, True))
+    p.click("#repeatedName")
+
+
 def check_escape(p):
     """Escape does not close the question during a stop, and the result appears even if something else closes it."""
     p.evaluate("""() => {
@@ -224,6 +245,7 @@ def check_demo(browser, address):
     p.click("#clear")
     need("Rows after stopping a part", state()[1], rows - 1)
 
+    check_combined(p)
     check_pointer(p)
     check_escape(p)
 

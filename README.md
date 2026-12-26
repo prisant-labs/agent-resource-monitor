@@ -12,7 +12,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-  <img src="docs/images/overview-light.png" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 43.0 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
+  <img src="docs/images/overview-light.png" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 44.1 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
 </picture>
 
 *All pictures show the invented PC of the demo.*
@@ -127,6 +127,7 @@ If something fails, the command prints the reason, and `collector.log` in `~/.ag
 - **Search** opens a row when only a process inside it matches, and marks that process.
 - **Filters** narrow the list to one app, or to sessions that are idle, working or waiting for you. Programs that several apps share, such as `node.exe`, count as Other when nothing says whose they are.
 - **Groups** gather the rows by app, folder, parent folder or state.
+- **ChatGPT and Codex together** adds up everything of theirs, in whichever rows it is: the desktop app, Codex that a Claude session started, Codex in a terminal, and Codex whose launcher is not known. It shows how many copies of each tool Codex started, what they cost, and which of them used the processor since the last sample. It is for reading only. A button leads to each row.
 - **One block for each session** and **memory by folder** show where the memory of your sessions goes. A click leads to the rows.
 
 **History** shows memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit, every slowdown, and the ten sessions that held the most memory. **What slowed this PC most** ranks the programs behind the slowdowns of that time, and says where they ran. A click on one marks its slowdowns. Slowdowns from before version 0.5.0 count browsers that a script ran under the browser itself. Point at a chart to read its figures, or select it and use the arrow keys. A time without samples, such as sleep, stays empty.
@@ -165,11 +166,12 @@ Everything stays on your PC. The tool makes no network calls. Its page is served
 ## Limits
 
 - It runs on Windows only, and shows only the PC it runs on.
-- It knows Claude Code sessions by name. Codex appears as one tree without its tasks, and other agents appear as programs.
+- It knows Claude Code sessions by name. Codex appears as a tree without its tasks, and other agents appear as programs.
 - Claude Code's session files are not documented and may change in any release. A file that cannot be read is skipped, and the page says that the status is unknown.
 - It cannot see whether Codex is working, or whether a program holds unsaved work. It asks you instead.
 - What an agent starts through Git Bash belongs to its session only while the shell that started it runs. Git has to be installed for the whole PC, below Program Files. Otherwise the program appears as a leftover, a browser run by a script or a plain program.
-- Programs that start and end between two samples cannot be named. The page says how much of the processor they used.
+- Programs that start and end between two samples cannot be named. The page shows what no program was seen to use as unattributed CPU.
+- It can say what started a Codex server, and not which chat uses it now. A server can outlive the session that started it, and serve several.
 
 ## Upgrading
 

@@ -254,6 +254,27 @@ class Page(Case):
             self.assertEqual(self.ask("GET", "/api/page")[:2], (500, {"error": "the process query took too long"}))
 
 
+class Combined(Case):
+
+    def test_nobody_can_stop_the_summary_or_read_it_without_the_token(self):
+        page = self.ask("GET", "/api/page")[1]
+        self.assertTrue(page["combined"]["procs"])
+        for kind, key in (("combined", ""), ("combined", "desktop"), ("desktop", ""), ("codex", "desktop"), ("unknown", "")):
+            status, answer, _ = self.ask("POST", "/api/stop", {"page": page["id"], "kind": kind, "key": key, "accept": ["codex", "unsaved", "below"]})
+            self.assertEqual((status, answer["outcome"], answer["problems"]), (200, "refused", ["This page is too old. Refresh it and try again."]))
+        self.assertEqual(self.activity(), [], "what no page ever showed leaves no trace")
+        self.assertEqual(self.ask("GET", "/api/page", X_Monitor_Token=None)[0], 403)
+
+    def test_it_holds_no_number_of_a_process_and_no_command(self):
+        def keys(value):
+            if isinstance(value, dict):
+                return {k for k in value} | {k for v in value.values() for k in keys(v)}
+            return {k for v in value for k in keys(v)} if isinstance(value, list) else set()
+        combined = self.ask("GET", "/api/page")[1]["combined"]
+        self.assertFalse({"pid", "pids", "tree", "cmd", "exe", "start", "problems", "risks", "session", "label"} & keys(combined))
+        self.assertNotIn("app-server", json.dumps(combined))
+
+
 class View(Case):
 
     CHOSEN = {"tab": "activity", "app": "chatgpt", "state": "long", "group": "parent", "rows": "compact"}

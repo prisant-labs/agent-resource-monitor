@@ -10,6 +10,7 @@
 <script src="/list.js" defer></script>
 <script src="/charts.js" defer></script>
 <script src="/history.js" defer></script>
+<script src="/combined.js" defer></script>
 <script src="/settings.js" defer></script>
 <script src="/page.js" defer></script>
 </head>
@@ -60,6 +61,18 @@
     <h2>Busiest now</h2>
     <p class="note" id="busiestNote"></p>
     <ol class="busiest" id="busiest"></ol>
+  </section>
+
+  <section id="combinedPart" hidden>
+    <h2>ChatGPT and Codex together</h2>
+    <p class="note" id="combinedNote"></p>
+    <dl class="facts wide" id="combinedFacts"></dl>
+    <div class="scroll" id="combined" role="region" aria-label="ChatGPT and Codex by what started them" tabindex="0"></div>
+    <details id="repeatedPart">
+      <summary id="repeatedName"></summary>
+      <p class="note" id="repeatedNote"></p>
+      <div class="scroll" id="repeated" role="region" aria-label="Tools that Codex started" tabindex="0"></div>
+    </details>
   </section>
 
   <section id="listPart" hidden>

@@ -32,6 +32,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/machine.py` | Reads Windows and shows notifications. The only module with system calls |
 | `agent_resource_monitor/sessions.py` | Reads Claude Code's session files, trusting nothing in them |
 | `agent_resource_monitor/owners.py` | Gives each process one owner. Pure functions |
+| `agent_resource_monitor/origins.py` | Which processes belong to ChatGPT and Codex, and what started them. For reading only. Pure functions |
 | `agent_resource_monitor/usage.py` | CPU and GPU averages between two readings. Pure functions |
 | `agent_resource_monitor/warning.py` | When to warn about memory, and the text. Pure functions |
 | `agent_resource_monitor/slowdown.py` | When the PC counts as slow, from its totals alone. Pure functions |
@@ -39,6 +40,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/screen.py` | The screen's local web server. The page is in `web/` |
 | `agent_resource_monitor/web/list.js` | Search, filters, order and groups of the list. Pure functions, tested by `tests/list_test.js` |
 | `agent_resource_monitor/web/charts.js` | The geometry of the charts. Pure functions, tested by `tests/charts_test.js` |
+| `agent_resource_monitor/web/combined.js` | ChatGPT and Codex together. Nothing in it may lead to a stop |
 | `agent_resource_monitor/web/history.js`, `settings.js`, `ui.js`, `page.js` | The History tab and the small charts, the settings panel, shared helpers, and the rest. `page.js` loads last and starts the others |
 | `tray/Tray.cs` | The tray program. It starts and stops the screen, and turns the recorder's task and its own start with Windows on and off. `scripts/build-tray.ps1` builds it, and `tests/test_tray.py` checks that it compiles |
 | `agent_resource_monitor/history.py` | The figures behind the charts, from raw samples and hours together |
@@ -79,6 +81,7 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - A schema change needs a new `SCHEMA_VERSION` and a step in `MIGRATIONS`. People's history cannot be recreated.
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
 - To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Only these and what is below them can then be stopped. A row such as `python.exe` also holds programs of the user, and is then refused.
+- `origins.py` never changes an owner, its label or its processes. A stop, the never-stop list and the history hang on them.
 - `demo/index.html` is built. After a merge conflict in it, build it again instead of resolving it.
 - The demo has to come out the same on every PC. `demo/pc.py` uses fixed random numbers, and no sine or logarithm.
 - A new reason not to stop something is either a limit (`stop.problems`) or a risk that a person can accept (`stop.risks`). Its `why` is logged, so it must not quote a title or a folder.

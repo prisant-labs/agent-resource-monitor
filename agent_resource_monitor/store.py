@@ -16,7 +16,7 @@ HOUR_MS = 3_600_000
 DAY_MS = 24 * HOUR_MS
 
 HELPER_SAMPLE = """
-CREATE TABLE helper_sample (           -- what a Codex tree consists of. Not rolled up into hours
+CREATE TABLE helper_sample (           -- what Codex started in a row of any kind. Not rolled up into hours
   ts_ms INTEGER NOT NULL, owner_id INTEGER NOT NULL, name TEXT NOT NULL,
   copies INTEGER NOT NULL, procs INTEGER NOT NULL,
   ram_mb REAL NOT NULL, commit_mb REAL NOT NULL, uss_mb REAL, cpu_pct REAL,
