@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_resource_monitor import history, store
+from agent_resource_monitor import history, owners, store
 
 from .helpers import database, proc, reading, session, table
 from .test_records import take
@@ -26,6 +26,70 @@ def sample(con, ts, weight=5 * MIN, cpu=None, unowned=None, limit=1000.0, none=1
                 (ts, weight, weight, limit, used, none, cpu, 0.0 if cpu is not None and unowned is None else unowned))
     for i, mb, share in owned.values():
         con.execute("INSERT INTO owner_sample VALUES (?,?,1,?,?,NULL,NULL,?,1,1)", (ts, i, mb / 2, mb, share))
+
+
+def helper(con, ts, owner_id, name, copies, mb):
+    con.execute("INSERT INTO helper_sample VALUES (?,?,?,?,?,?,?,NULL,NULL,1,1)", (ts, owner_id, name, copies, 3 * copies, mb / 2, mb))
+
+
+class Tools(unittest.TestCase):
+    """What Codex started, over a period. 100 MB for 1 minute and nothing for 4 minutes are 20 MB on average."""
+
+    def tools(self, con, days, now=NOW):
+        return history.History().period(con, days, now)["tools"]
+
+    def test_an_absent_tool_held_nothing_only_where_it_was_looked_for(self):
+        with database() as con:
+            s, c, at = owner(con, "session", "s"), owner(con, "codex", "c"), 499_999 * HOUR
+            sample(con, at - MIN, 60 * MIN, c=(c, 900, 1.0))
+            helper(con, at - MIN, c, "@playwright/mcp", 9, 900)  # by an older version, which looked at Codex's own row only
+            sample(con, at + 5 * MIN, 1 * MIN, s=(s, 100, 1.0), c=(c, 50, 1.0))
+            for i, copies, mb in ((s, 1, 60), (c, 2, 40)):
+                helper(con, at + 5 * MIN, i, "@playwright/mcp", copies, mb)
+            helper(con, at + 5 * MIN, c, owners.CODEX_ITSELF, 1, 10)
+            sample(con, at + 9 * MIN, 4 * MIN, s=(s, 100, 1.0))
+            con.execute("INSERT INTO totals VALUES (?, 99, 2000, 1900, 1000, 990)", (at + 10 * MIN,))  # nothing about owners
+            store.set_note(con, "helpers", {"since": at + 5 * MIN, "last": at + 9 * MIN})
+            for days in history.PERIODS:
+                found = self.tools(con, days)
+                one, = found["rows"]
+                self.assertEqual((found["since"], found["covered"], found["whole"]), (at + 5 * MIN, 5 * MIN, False), days)
+                self.assertEqual((one["name"], one["most"], one["at"], one["then"]), ("@playwright/mcp", 3, at + 5 * MIN, 100))
+                self.assertAlmostEqual(one["commit"], 20)
+                self.assertAlmostEqual(one["copies"], 3 / 5)
+
+    def test_nothing_is_known_before_the_first_full_look(self):
+        with database() as con:
+            c = owner(con, "codex", "c")
+            sample(con, NOW - 5 * MIN, c=(c, 900, 1.0))
+            helper(con, NOW - 5 * MIN, c, "@playwright/mcp", 9, 900)
+            self.assertEqual(self.tools(con, 1), {"since": None, "covered": 0, "whole": False, "rows": []})
+
+    def test_the_recorder_starts_again_after_a_sample_of_another_version(self):
+        with database() as con:
+            r = [reading(table(), at_s=300 * i) for i in range(4)]
+            first, second = take(con, r[0]), take(con, r[1])
+            self.assertEqual(store.note(con, "helpers"), {"since": first, "last": second})
+            kept = store.note(con, "helpers")
+            take(con, r[2])
+            store.set_note(con, "helpers", kept)  # as if an older version had stored the third
+            last = take(con, r[3])
+            self.assertEqual(store.note(con, "helpers"), {"since": last, "last": last})
+
+    def test_hours_know_nothing_of_tools_and_say_so(self):
+        with database() as con:
+            c, at = owner(con, "codex", "c"), 499_950 * HOUR
+            for i in range(24):
+                sample(con, at + (5 * i + 5) * MIN - 1, c=(c, 100, 1.0))
+                helper(con, at + (5 * i + 5) * MIN - 1, c, "@playwright/mcp", 1 + i // 12, 50)
+            store.set_note(con, "helpers", {"since": at, "last": at})
+            asked = history.History()
+            self.assertEqual(asked.period(con, 7, NOW)["tools"]["covered"], 120 * MIN)
+            store.roll_up(con, at + store.DAY_MS + HOUR, 1)
+            found = self.tools(con, 7)
+            self.assertEqual((found["covered"], found["rows"][0]["copies"], found["rows"][0]["commit"]), (60 * MIN, 2, 50))
+            store.set_note(con, "helpers", {"since": NOW, "last": NOW})
+            self.assertEqual(asked.period(con, 7, NOW)["tools"]["covered"], 0, "what was kept is not used when it began later")
 
 
 class Steps(unittest.TestCase):

@@ -213,17 +213,30 @@ function drawCauses() {
     }), "Nothing slowed it in this period.");
 }
 
+// Over the time that was covered. What was not recorded is said, and never counts as nothing.
+function drawTools() {
+  const t = past.tools;
+  $("pastToolsNote").textContent = t.since === null ? "Not recorded yet. The recorder looks for them in every row from its next sample on."
+    : "In all rows together: Codex, Claude sessions and leftovers. " + (t.covered ? "The averages cover " + span(t.covered) + " of this period." : "No sample of this period covers it.") +
+      (t.whole ? "" : " It is recorded since " + clock(t.since, true) + ", and not known for the time before.") + " It is kept as long as each sample is, and not in the averages of hours.";
+  table("pastTools", [head("Tool or program"), head("Copies, average", true), head("Most at once", true), head("When", true), head("Committed then", true), head("Committed, average", true)],
+    t.rows.map((r) => el("tr", {}, el("td", { class: "name" }, r.name), cell(r.copies.toFixed(1), true), cell(plain(r.most), true), cell(clock(r.at, true), true),
+      cell(gb(r.then), true), cell(gb(r.commit), true))), t.covered ? "Codex started no tools in this period." : "Nothing is known about this period.");
+}
+
 function drawPast() {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   $("pastNote").textContent = past.first === null ? "The recorder has not stored anything yet."
     : (past.step ? "Each step is an average over " + (past.step === 3_600_000 ? "one hour" : "6 hours") + ", and the thin line above it is the highest value in that time."
       : "Each step is one sample.") + " A helper whose session has ended counts under Other for its first 30 minutes, and then under Leftovers." +
+      " Codex that a Claude session started counts under Claude, and detached Codex under Leftovers." +
       " Unattributed CPU is what no program was seen to use: programs that ended between two samples, those that a sample saw for the first time, and the moments between two readings.";
   for (const kind of Object.keys(CHARTS)) {
     drawChart(kind);
     drawTable(kind);
   }
   drawCauses();
+  drawTools();
   $("pastSlow").replaceChildren(...(past.slowdowns.length ? past.slowdowns.map((s) => {
     const on = Boolean(picked && picked.includes(s.start_ms));
     return el("li", {}, el("button", { type: "button", class: "arrowed", "data-focus": "slow" + s.start_ms, "aria-expanded": String(on), onclick: () => pick([s]) },

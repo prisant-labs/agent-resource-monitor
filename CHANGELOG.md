@@ -8,6 +8,7 @@ All notable changes to this project are documented in this file. The format foll
 
 - **ChatGPT and Codex together:** one part of the page adds up all their processes, also those in the rows of Claude sessions and leftovers. It says what started them, and how many copies of each tool Codex runs. Each process counts once. Nothing can be stopped there.
 - An open row of a session or a leftover lists the tools that Codex started in it, as the row of Codex did. The recorder stores them too, from this version on.
+- The History tab shows how many copies of each tool Codex ran in a period and how much memory they held. It says how much of the period this covers.
 - The table of these tools shows their private RAM, with a "~" when a part of it is estimated.
 - The History tab ranks what slowed this PC most in the chosen period. It adds up the slowdowns by program, wherever it ran, and names sessions, Codex and others below. A click on a program marks its slowdowns in the charts.
 - The README says how to pause the recording without the tray program, and what to do with an error message.

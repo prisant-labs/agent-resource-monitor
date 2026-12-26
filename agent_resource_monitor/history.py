@@ -97,6 +97,44 @@ def steps(con, start, end, size):
     return out, peaks
 
 
+def tools(con, start, end, size):
+    """What Codex started in rows of every kind, for each step: {time: [weight, {name: figures}]}.
+
+    figures: weighted copies, weighted memory, the most copies at one moment, when that was, and the memory then.
+    Only samples that looked for it in every row count. In these, a tool without a row was not there.
+    Hours hold nothing about tools, so this ends where the samples end.
+    """
+    since = (store.note(con, "helpers") or {}).get("since")
+    if since is None:
+        return {}
+    span = (max(start, since), end)
+    out = {t: [weight, {}] for t, weight in con.execute(
+        "SELECT %s, SUM(weight_ms) FROM sample WHERE ts_ms >= ? AND ts_ms < ? GROUP BY 1" % _step("ts_ms", size), span)}
+    for t, name, *figures in con.execute(
+            "WITH one AS (SELECT ts_ms AS t, name, SUM(copies) AS copies, SUM(commit_mb) AS mb FROM helper_sample "
+            "WHERE ts_ms >= ? AND ts_ms < ? AND name <> ? GROUP BY 1, 2) "
+            # Next to one MAX, SQLite takes the other columns from the row that holds it.
+            "SELECT %s, name, TOTAL(copies * weight_ms), TOTAL(mb * weight_ms), MAX(copies), t, mb "
+            "FROM one JOIN sample ON ts_ms = t GROUP BY 1, 2" % _step("t", size), (*span, owners.CODEX_ITSELF)):
+        out[t][1][name] = figures
+    return out
+
+
+def _tools_together(con, found, start):
+    """One row for each tool over the whole period, the one with the most memory first."""
+    covered, names = sum(weight for weight, _ in found.values()), {}
+    for _, (_, of) in sorted(found.items()):
+        for name, (copies, mb, most, at, then) in of.items():
+            row = names.setdefault(name, {"name": name, "copies": 0.0, "commit": 0.0, "most": 0, "at": None, "then": None})
+            row["copies"] += copies / covered
+            row["commit"] += mb / covered
+            if most > row["most"]:
+                row.update(most=most, at=at, then=then)
+    since = (store.note(con, "helpers") or {}).get("since")
+    return {"since": since, "covered": covered, "whole": since is not None and since <= start,
+            "rows": sorted(names.values(), key=lambda r: (-r["commit"], r["name"]))}
+
+
 def _joined(found, start, end):
     """The steps in order, cut to the period, without overlaps and without gaps too short to matter.
 
@@ -129,7 +167,7 @@ class History:
 
     def __init__(self):
         self.lock = threading.Lock()  # its own, so that a chart never holds up a stop
-        self.kept = {}  # {days: (until when, {time: step}, {time: peaks})}
+        self.kept = {}  # {days: (until when, {time: step}, {time: peaks}, {time: tools}, since when tools are complete)}
 
     def period(self, con, days, now):
         size = PERIODS[days]
@@ -137,18 +175,22 @@ class History:
         if size:
             start = start // size * size
         with self.lock, _one_moment(con):
-            until, found, peaks = self.kept.get(days, (start, {}, {}))
-            if not start <= until <= now:  # too long ago, or the clock was moved back
-                until, found, peaks = start, {}, {}
+            since = (store.note(con, "helpers") or {}).get("since")
+            nothing = (start, {}, {}, {}, since)
+            until, found, peaks, used, complete = self.kept.get(days, nothing)
+            if not start <= until <= now or complete != since:  # too long ago, or the clock was moved back
+                until, found, peaks, used, _ = nothing
             fresh, fresh_peaks = steps(con, until, now + 1, size)
             found = {t: s for t, s in found.items() if t >= start} | fresh
             peaks = {t: p for t, p in peaks.items() if t >= start} | fresh_peaks
+            used = {t: u for t, u in used.items() if t >= start} | tools(con, until, now + 1, size)
             if size:
                 settled = max(start, (now - SETTLED_MS) // size * size)
-                self.kept[days] = (settled, {t: s for t, s in found.items() if t < settled}, {t: p for t, p in peaks.items() if t < settled})
+                self.kept[days] = (settled, {t: s for t, s in found.items() if t < settled}, {t: p for t, p in peaks.items() if t < settled},
+                                   {t: u for t, u in used.items() if t < settled}, since)
             first = con.execute("SELECT MIN(t) FROM (SELECT MIN(ts_ms) t FROM sample UNION ALL SELECT MIN(hour_ms) FROM sample_hour)").fetchone()[0]
             return {"from": start, "to": now, "first": first, "step": size, "steps": _joined(found, start, now),
-                    "largest": largest(con, peaks, size), "slowdowns": store.slowdowns(con, start, now)}
+                    "largest": largest(con, peaks, size), "tools": _tools_together(con, used, start), "slowdowns": store.slowdowns(con, start, now)}
 
     def lines(self, con, now):
         with _one_moment(con):

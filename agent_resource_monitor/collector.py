@@ -130,6 +130,11 @@ def _write(con, ts, run, reading, rows, use, uss, found, minutes, prev, took_ms)
         ts, run, max(1, weight), None if gap is None else gap // 10_000,
         m["ram_total"], m["ram_used"], m["commit_limit"], m["commit_used"], max(0.0, m["commit_used"] - held),
         use.machine_cpu, use.unowned_cpu, use.machine_gpu, reading.gpu.adapter_mb, len(reading.procs), took_ms))
+    # Since when every sample holds what Codex started in rows of every kind. A sample that another
+    # version of the recorder stored in between breaks this, so it counts from here again.
+    kept = store.note(con, "helpers")
+    since = kept["since"] if kept and kept["last"] == store.last_sample(con) else ts
+    store.set_note(con, "helpers", {"since": since, "last": ts})
     for r in rows:
         owner_id = con.execute(
             "INSERT INTO owner (kind, key, label, detail, first_seen_ms, last_seen_ms, last_big_ms) "
