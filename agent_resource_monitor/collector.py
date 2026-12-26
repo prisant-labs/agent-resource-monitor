@@ -132,9 +132,10 @@ def _write(con, ts, run, reading, rows, use, uss, found, minutes, prev, took_ms)
         use.machine_cpu, use.unowned_cpu, use.machine_gpu, reading.gpu.adapter_mb, len(reading.procs), took_ms))
     # Since when every sample holds what Codex started in rows of every kind. A sample that another
     # version of the recorder stored in between breaks this, so it counts from here again.
-    kept = store.note(con, "helpers")
-    since = kept["since"] if kept and kept["last"] == store.last_sample(con) else ts
-    store.set_note(con, "helpers", {"since": since, "last": ts})
+    if not found.failed:  # otherwise nothing is known, which is not the same as none
+        kept = store.note(con, "helpers")
+        since = kept["since"] if kept and kept["last"] == store.last_sample(con) else ts
+        store.set_note(con, "helpers", {"since": since, "last": ts})
     for r in rows:
         owner_id = con.execute(
             "INSERT INTO owner (kind, key, label, detail, first_seen_ms, last_seen_ms, last_big_ms) "
@@ -241,6 +242,13 @@ def _note_way(con, ts, error):
     if error and not 0 <= ts - store.note(con, "slow_reading_ms", 0) < store.DAY_MS:
         store.set_note(con, "slow_reading_ms", ts)
         store.add_event(con, ts, "slow-reading", error)
+
+
+def _note_summary(con, ts, error):
+    """Record, at most once a day, that what ChatGPT and Codex use could not be worked out."""
+    if error and not 0 <= ts - store.note(con, "summary_failed_ms", 0) < store.DAY_MS:
+        store.set_note(con, "summary_failed_ms", ts)
+        store.add_event(con, ts, "summary-failed", error)
 
 
 def _note_missing(con, ts, gap, minutes):
@@ -356,13 +364,14 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
         use = usage.measure(reading, prev, minutes)
         recent = {k for k, in con.execute(
             "SELECT key FROM owner WHERE kind = 'program' AND last_big_ms > ?", (ts - STAYS_BIG_MS,))}
-        found_codex = origins.find(reading.procs, owned)
+        found_codex = origins.find_safely(reading.procs, owned)
         rows = fold_small(owner_rows(owned, reading, use, uss), recent, use)
         run = prev.run + 1 if prev else 1
         _write(con, ts, run, reading, rows, use, uss, found_codex, minutes, prev, round((time.perf_counter() - began) * 1000))
         _add_causes(con, ts, reading, rows, use, usage.elapsed(reading, prev, minutes))
         _note_format(con, ts, unreadable, fields)
         _note_way(con, ts, reading.not_direct)
+        _note_summary(con, ts, found_codex.failed)
         if prev and prev.boot == reading.boot:
             _note_missing(con, ts, reading.awake - prev.awake, minutes)
         if prev and reading.wall_ft < prev.wall_ft:

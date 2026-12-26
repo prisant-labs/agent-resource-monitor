@@ -5,9 +5,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_resource_monitor import history, owners, store
+from agent_resource_monitor import history, origins, owners, store
 
 from .helpers import database, proc, reading, session, table
+from .test_origins import FILES, PC
 from .test_records import take
 
 HOUR, MIN = store.HOUR_MS, 60_000
@@ -90,6 +91,21 @@ class Tools(unittest.TestCase):
             self.assertEqual((found["covered"], found["rows"][0]["copies"], found["rows"][0]["commit"]), (60 * MIN, 2, 50))
             store.set_note(con, "helpers", {"since": NOW, "last": NOW})
             self.assertEqual(asked.period(con, 7, NOW)["tools"]["covered"], 0, "what was kept is not used when it began later")
+
+
+class Together(unittest.TestCase):
+    """ChatGPT and Codex by what started them, over a period."""
+
+    def test_an_error_in_the_summary_costs_no_sample(self):
+        with database() as con:
+            with mock.patch.object(origins, "find", side_effect=KeyError("CANARY")):
+                for s in (0, 300):
+                    self.assertIsNotNone(take(con, reading(table(*PC), at_s=s), FILES))
+            self.assertEqual((con.execute("SELECT COUNT(*) FROM sample").fetchone(), store.note(con, "helpers")), ((2,), None))
+            self.assertEqual(con.execute("SELECT kind, detail FROM event").fetchall(), [("summary-failed", "KeyError")], "once a day")
+            self.assertGreater(con.execute("SELECT COUNT(*) FROM helper_sample").fetchone()[0], 0, "the row of Codex is split up as ever")
+            after = take(con, reading(table(*PC), at_s=600), FILES)
+            self.assertEqual(store.note(con, "helpers"), {"since": after, "last": after})
 
 
 class Steps(unittest.TestCase):

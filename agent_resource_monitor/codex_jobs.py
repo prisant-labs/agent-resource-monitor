@@ -1,4 +1,7 @@
-"""Which Claude sessions gave work to a running server of the Codex plugin. Off unless the setting `codex_jobs` is 1.
+"""The jobs of a project since the Codex plugin's server for it started. Off unless the setting `codex_jobs` is 1.
+
+A job names its session. It does not say whether this server did it: while that is busy, the plugin starts
+another Codex for the job and writes nothing about it.
 
 The format is the plugin's own and can change with any version, so nothing here trusts it: what does not
 look right is left out. docs/safety-model.md says what may be read. Titles and texts of tasks stand in the
@@ -70,7 +73,7 @@ def _time(text, now):
 
 
 def _jobs(data, start, now):
-    """The jobs that a server which started at `start` can have worked on, newest first.
+    """The jobs that a server which started at `start` can have worked on, newest first. Each may also have run elsewhere.
 
     The plugin writes a job down before it starts the server for it, so the last change counts.
     """
@@ -105,8 +108,8 @@ def read(servers, now, folder=None, clock=time.monotonic):
             return out
         with os.scandir(real) as entries:
             for i, entry in enumerate(entries):
-                if i >= MAX_FOLDERS or clock() > give_up:
-                    break
+                if i >= MAX_FOLDERS or clock() > give_up:  # what was not looked at could fit as well
+                    return {pid: {"found": "unclear", "jobs": []} for pid in servers}
                 try:
                     _plain(entry.path, stat.S_ISDIR)
                     data, written = _load(os.path.join(entry.path, "broker.json"))

@@ -109,7 +109,7 @@ CREATE TABLE note (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- the collector
 
 # Every kind of event and of activity. tests/test_words.py fails when the code uses one that is not here.
 EVENTS = ("memory-warning", "warning-not-shown", "samples-missed", "clock-moved-back", "session-files-unreadable",
-          "session-fields-missing", "session-fields-new", "titles-not-scrubbed", "slow-reading")
+          "session-fields-missing", "session-fields-new", "titles-not-scrubbed", "slow-reading", "summary-failed")
 ACTIVITIES = ("stop", "setting", "forget-titles")
 
 # What brings a database of each older version up to the next one.
@@ -206,7 +206,7 @@ NUMBER_SETTINGS = {
     "retention_days": (90, 1, 3650),
     "title_days": (0, 0, 3650),       # 0 keeps session titles and folders
     "idle_hours": (24, 1, 8760),
-    "codex_jobs": (0, 0, 1),          # 1 lets the screen read which sessions gave work to a Codex server
+    "codex_jobs": (0, 0, 1),          # 1 lets the screen read which sessions gave jobs to the Codex plugin
 }
 DEFAULTS = {**{k: v[0] for k, v in NUMBER_SETTINGS.items()}, "never_stop": []}
 # What a person reads about each: a name, the unit, and what it does.
@@ -220,7 +220,7 @@ SETTING_TEXT = {
     "slow_ram_pct": ("A slowdown also starts at", "% RAM in use", "Recorded after about two minutes at this level. 100 turns it off."),
     "idle_hours": ("A session is idle for long after", "hours", "Marks sessions on this page. Nothing is stopped by itself."),
     "codex_jobs": ("Read the jobs of the Codex plugin", "0 for no, 1 for yes",
-                   "Shows which Claude sessions gave work to a Codex server. The file that says so also holds a piece of each task, which is not kept."),
+                   "Shows which Claude sessions gave jobs to the Codex plugin since its server started. The file that says so also holds a piece of each task, which is not kept."),
     "retention_days": ("Keep every sample for", "days", "After that, only an average for each hour is kept."),
     "title_days": ("Forget session titles after", "days", "Deletes titles, folders and script names. 0 keeps them."),
     "never_stop": ("Never stop", "", "Nothing with one of these words in its title, folder or program names can be stopped. Whatever it was started from is protected too."),

@@ -97,7 +97,7 @@ class Monitor:
         groups = dict.fromkeys(owners.APPS, 0.0)
         for r in rows:
             groups[owners.app_of(r["kind"], r["key"])] += r["commit"]
-        found = origins.find(procs, rows, there.kids)
+        found = origins.find_safely(procs, rows, there.kids)
         listed = []
         for r in rows:
             row = self._row(r, procs, now, use) | self._target(r, there, now, settings["never_stop"])
@@ -117,15 +117,26 @@ class Monitor:
                          "program": _busiest_program(r["pids"], procs, use)} for r in busiest],
             "slowdowns": store.slowdowns(con, now - SLOW_DAYS * store.DAY_MS, now),
             "rows": listed,
-            "combined": origins.view(found, procs, use, uss, machine.ft_to_ms,  # for reading only: a stop knows rows
-                                     self._jobs(con, found, procs, rows, now) if settings["codex_jobs"] else None),
+            "combined": self._combined(con, found, procs, use, uss, rows, now, settings),  # for reading only: a stop knows rows
             "activity": recent(con),
         }
         self.last = (machine.awake_clock(), page) if changes == self.changes else None
         return page
 
+    def _combined(self, con, found, procs, use, uss, rows, now, settings):
+        """ChatGPT and Codex together, or None after an error. The list, and what can be stopped, must not depend on it."""
+        failed = found.failed
+        if not failed:
+            try:
+                return origins.view(found, procs, use, uss, machine.ft_to_ms,
+                                    self._jobs(con, found, procs, rows, now) if settings["codex_jobs"] else None)
+            except Exception as e:
+                failed = type(e).__name__
+        self.log("ChatGPT and Codex together: %s" % failed)
+        return None
+
     def _jobs(self, con, found, procs, rows, now):
-        """Which sessions gave work to each server of the Codex plugin: {its process: what the page shows}.
+        """The jobs in the project of each server of the Codex plugin: {its process: what the page shows}.
 
         A name comes only from what this tool knows already, so that a forgotten title stays forgotten.
         """
@@ -378,6 +389,7 @@ class Server(http.server.ThreadingHTTPServer):
 
         def watch():
             while not done.wait(every_s):
+                self.monitor.recording.expire()
                 if machine.awake_clock() - self.asked > QUIET_MIN * usage.MINUTE and not self.monitor.lock.locked():
                     self.shutdown()
                     return

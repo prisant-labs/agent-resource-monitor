@@ -265,6 +265,20 @@ class Combined(Case):
         self.assertEqual(self.activity(), [], "what no page ever showed leaves no trace")
         self.assertEqual(self.ask("GET", "/api/page", X_Monitor_Token=None)[0], 403)
 
+    def test_the_list_and_its_targets_do_not_depend_on_it(self):
+        def plain(page):
+            return json.loads(json.dumps([{k: v for k, v in r.items() if k != "helpers"} for r in page["rows"]]))
+        whole, logged = self.monitor.page(fresh=True), []
+        self.monitor.log = logged.append
+        for broken in ("find", "view"):
+            self.reads = 0  # the same moment again
+            with mock.patch.object(screen.origins, broken, side_effect=KeyError("CANARY")):
+                page = self.monitor.page(fresh=True)
+            self.assertIsNone(page["combined"])
+            self.assertEqual(plain(page), plain(whole))
+            self.assertEqual(set(self.monitor.drawn[page["id"]]), set(self.monitor.drawn[whole["id"]]))
+        self.assertEqual(logged, ["ChatGPT and Codex together: KeyError"] * 2)
+
     def test_it_holds_no_number_of_a_process_and_no_command(self):
         def keys(value):
             if isinstance(value, dict):

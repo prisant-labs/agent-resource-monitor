@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+import weakref
 from pathlib import Path
 from unittest import mock
 
@@ -113,7 +114,8 @@ class Arithmetic(unittest.TestCase):
 
     def test_devices_stay_apart_from_their_total(self):
         _, sums = lines(moment(0, used(PC)), moment(1, used(PC)), moment(4, used(PC), rates={**RATES, "disks": {"0 C:": {"read": 0.0, "write": 4.0 * MB}}}))
-        self.assertEqual(sums.result()["disks"], [{"name": "0 C:", "read": 0.5 * MB, "write": 3.25 * MB}, {"name": "1 D:", "read": 0.25 * MB, "write": 0}])
+        self.assertEqual(sums.result()["disks"], [{"name": "0 C:", "read": 0.5 * MB, "write": 3.25 * MB, "known_s": 4}, {"name": "1 D:", "read": MB, "write": 0, "known_s": 1}],
+                         "a second without a figure is not a second without use")
 
     def test_hints_name_what_stood_out_and_no_cause(self):
         def of(ram=4000.0, busy=0.0, **rates):
@@ -124,6 +126,8 @@ class Arithmetic(unittest.TestCase):
         self.assertEqual(of(busy=8), ["cpu", "unowned"])
         self.assertEqual((of(pages_in=5000.0), of(pages_in=5000.0, ram=7600.0)), (["calm"], ["paging"]))
         self.assertEqual(of(disks=slow), ["disk"])
+        steps, _ = lines(moment(0, used(PC)), moment(1, used(PC), rates={**RATES, "pages_in": 5000.0}), moment(2, used(PC), ram=7600.0))
+        self.assertEqual(K.hints(steps, K.summary(steps), {"ram_total": 8000.0}), ["calm"], "not in the same second")
         self.assertEqual({w for w in K.HINTS}, {"cpu", "unowned", "paging", "disk", "calm"})
 
 
@@ -229,6 +233,38 @@ class Life(unittest.TestCase):
         self.assertEqual(f.closed, 1)
         self.assertEqual(f.capture.start(there())["id"], 2)
         self.assertEqual((f.finish()["state"], f.most, f.closed), ("done", 1, 2))
+
+    def test_a_cancel_right_after_the_last_step(self):
+        f, real = Fake(on_wait=polled), K.summary
+
+        def late(steps):
+            f.capture.cancel()
+            return real(steps)
+        with mock.patch.object(K, "summary", late):
+            f.capture.start(there())
+            self.assertEqual((f.finish()["state"], f.capture.result, f.logged), ("cancelled", None, []))
+
+    def test_it_is_dropped_also_when_no_page_asks(self):
+        f = Fake(on_wait=polled)
+        f.capture.start(there())
+        f.finish()
+        f.capture.expire()
+        self.assertIsNotNone(f.capture.result)
+        f.now += K.KEPT_S + 1
+        f.capture.expire()
+        self.assertEqual((f.capture.state, f.capture.result), ("none", None))
+
+    def test_the_thread_does_not_hold_the_page(self):
+        f, now = Fake(on_wait=lambda fake: (polled(fake), kept.append(ref() is not None))), there()
+        ref, kept = weakref.ref(now), []
+        started = threading.Event()
+        look = f.capture.look
+        f.capture.look = lambda rates: (started.wait(10), look(rates))[1]
+        f.capture.start(now)
+        del now
+        started.set()
+        f.finish()
+        self.assertEqual(set(kept), {False})
 
     def test_the_rows_of_the_page_are_left_as_they_are(self):
         now = there()

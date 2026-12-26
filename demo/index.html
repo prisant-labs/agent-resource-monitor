@@ -680,7 +680,7 @@ const sample = (data, clock) => {
     return [...by].reduce((best, one) => (one[1] > best[1] ? one : best))[0];
   }
 
-  // Which sessions gave work to a server of the Codex plugin. Only a setting shows it, as in the tool.
+  // The jobs in the project of a server of the Codex plugin. Only a setting shows it, as in the tool.
   function jobsOf(origin) {
     if (!number("codex_jobs")) return null;
     return data.jobs.filter(([pid, of]) => of === origin && rowOf.has(pid)).map(([, , kind, key, server]) => ({ kind, key, ...server,
@@ -903,7 +903,7 @@ const api = sample({"version":"0.6.0.dev0",
 {"key":"retention_days","name":"Keep every sample for","unit":"days","text":"After that, only an average for each hour is kept.","value":90,"default":90,"low":1,"high":3650,"command_only":true},
 {"key":"title_days","name":"Forget session titles after","unit":"days","text":"Deletes titles, folders and script names. 0 keeps them.","value":0,"default":0,"low":0,"high":3650,"command_only":true},
 {"key":"idle_hours","name":"A session is idle for long after","unit":"hours","text":"Marks sessions on this page. Nothing is stopped by itself.","value":12,"default":24,"low":1,"high":8760,"command_only":false},
-{"key":"codex_jobs","name":"Read the jobs of the Codex plugin","unit":"0 for no, 1 for yes","text":"Shows which Claude sessions gave work to a Codex server. The file that says so also holds a piece of each task, which is not kept.","value":0,"default":0,"low":0,"high":1,"command_only":false}],
+{"key":"codex_jobs","name":"Read the jobs of the Codex plugin","unit":"0 for no, 1 for yes","text":"Shows which Claude sessions gave jobs to the Codex plugin since its server started. The file that says so also holds a piece of each task, which is not kept.","value":0,"default":0,"low":0,"high":1,"command_only":false}],
 "never_stop":["payroll"],
 "never_stop_text":"Nothing with one of these words in its title, folder or program names can be stopped. Whatever it was started from is protected too."},
 "ask":{"3164":{"kind":"process",
@@ -5335,7 +5335,7 @@ const api = sample({"version":"0.6.0.dev0",
 "ram_total":32510,
 "rows":[{"kind":"session","key":"d3a8c989-0cdd-4982-a135-7fb1df166329","cpu":44.2553,"reads":5065754267,"writes":468713165},{"kind":"browser","key":"chrome.exe","cpu":1.9357,"reads":61026809,"writes":30513149},{"kind":"program","key":"code.exe","cpu":0.8221,"reads":26424083,"writes":13211940},{"kind":"leftover","key":"6768-134417004200000000","cpu":0.6063,"reads":18874346,"writes":9437129},{"kind":"session","key":"48e449d5-4df2-4c13-a575-d55e7d82e9d1","cpu":0.5926,"reads":18874349,"writes":9437159},{"kind":"scripted-browser","key":"chrome.exe","cpu":0.5723,"reads":17616058,"writes":8807999},{"kind":"leftover","key":"7228-134418822200000000","cpu":0.28,"reads":31541156,"writes":3145709},{"kind":"codex","key":"5168-134417292200000000","cpu":0.5156,"reads":16357770,"writes":8178870},{"kind":"claude-desktop","key":"","cpu":0.5129,"reads":16357765,"writes":8178866},{"kind":"browser","key":"msedge.exe","cpu":0.4757,"reads":15099473,"writes":7549649}],
 "tools":[{"name":"@modelcontextprotocol/server-memory","changed":0,"same":6,"unknown":0},{"name":"@playwright/mcp","changed":1,"same":9,"unknown":0},{"name":"@upstash/context7-mcp","changed":0,"same":9,"unknown":0},{"name":"mcp-server-git","changed":0,"same":1,"unknown":1},{"name":"notes_mcp","changed":0,"same":2,"unknown":0}],
-"disks":[{"name":"0 C:","read":49466113,"write":1699476},{"name":"1 E:","read":0,"write":0}]}},
+"disks":[{"name":"0 C:","read":49466113,"write":1699476,"known_s":30},{"name":"1 E:","read":0,"write":0,"known_s":30}]}},
 "runtimes":[[5168,"desktop",null],[6068,"claude",null],[6860,"unknown",null],[7256,"unknown",7228],[7408,"standalone",null]],
 "opened":{"7220":"desktop"},
 "roles":["app","bridge","codex","wrapper","helper"],
@@ -6100,7 +6100,7 @@ function startHistory() {
 
 const ORIGIN = {
   desktop: ["ChatGPT and Codex app", "Started by the desktop app."],
-  claude: ["Started through Claude", "A Claude session started it. This does not say who uses it now."],
+  claude: ["Started through Claude", "Claude started it, in a session or from its desktop app. This does not say who uses it now."],
   standalone: ["Started in a terminal", "A person or a script started it from a command line."],
   unknown: ["Launcher not known", "What started it has ended, or is no program that this tool knows. It can still be in use, also by several sessions at once."],
 };
@@ -6108,7 +6108,7 @@ const ROLE = { app: "the app", bridge: "its small helpers", codex: "Codex itself
 // What the plugin wrote down about a job, and how well its notes fit a server.
 const JOB = { queued: "Queued", running: "Running", completed: "Completed", failed: "Failed", cancelled: "Cancelled", unknown: "Not known" };
 const FITS = {
-  linked: "These sessions gave it work. A status is the last one that the plugin wrote down, and does not say what runs now. All of them share this one server.",
+  linked: "The plugin wrote down these jobs for its project since it started. A job can also have run on another Codex, because the plugin starts one while this server is busy. A status is the last one written down, and does not say what runs now.",
   "no-record": "The plugin wrote down nothing that fits it.",
   unclear: "What the plugin wrote down does not clearly fit it, so no session is named.",
 };
@@ -6147,7 +6147,7 @@ function originInside(o) {
   const parts = o.parts.map((p) => many(p.procs, "process", "processes") + " and " + gb(p.commit) + " for " + ROLE[p.role]);
   const out = [el("p", { class: "note" }, ORIGIN[o.origin][1] + " " + parts.join(", ") + ". Working sets " + gb(o.ws) + ", with shared pages counted in each process.")];
   if (o.servers) out.push(el("p", { class: "note" }, plain(o.servers) + (o.servers === 1 ? " looks like a server" : " look like servers") + " of the Codex plugin of Claude Code. Such a server can stay after its work is done." +
-    (o.jobs ? "" : " Which sessions gave it work is not read. A setting turns that on.")));
+    (o.jobs ? "" : " Which sessions gave jobs to the plugin is not read. A setting turns that on.")));
   if (o.opened.length) out.push(el("p", { class: "note" }, "Started from here and not counted: " + o.opened.join(", ") + "."));
   out.push(el("table", { "aria-label": "Rows of the list that hold it" },
     el("thead", {}, el("tr", {}, head("Row of the list"), head("Processes counted here"), head("Tool copies", true), head("Committed", true), head("Private RAM", true), el("td", {}))),
@@ -6156,7 +6156,7 @@ function originInside(o) {
   return out;
 }
 
-// Which sessions gave work to a server of the plugin.
+// The jobs that the plugin wrote down for the project of a server.
 function serverJobs(s) {
   const row = page.rows.find((x) => x.kind === s.kind && x.key === s.key), title = "Jobs of " + (row ? row.label : "a server");
   const out = [el("p", { class: "note" }, el("strong", {}, title + ". "), s.found === "linked" && !s.jobs.length ? "The plugin wrote down no job since it started." : FITS[s.found])];
@@ -6171,8 +6171,20 @@ function serverJobs(s) {
   return out;
 }
 
+// An error here must not keep the list below from being drawn: its Stop buttons would then ask about an older page.
 function drawCombined() {
-  const c = page.combined, focused = document.activeElement && document.activeElement.dataset.focus;
+  try {
+    if (page.combined) return drawTogether(page.combined);
+  } catch { /* said below */ }
+  $("combinedPart").hidden = false;
+  $("combinedNote").textContent = "This could not be worked out. The list below does not depend on it.";
+  for (const id of ["combinedFacts", "combined", "repeated"]) $(id).replaceChildren();
+  $("repeatedName").textContent = "Tools that Codex started (not known)";
+  $("repeatedNote").textContent = "";
+}
+
+function drawTogether(c) {
+  const focused = document.activeElement && document.activeElement.dataset.focus;
   $("combinedPart").hidden = !c.procs;
   if (!c.procs) return;
   $("combinedNote").textContent = "Read " + clock(page.at_ms) + ". Every process counts once here, and is also in a row of the list below, so do not add the two. " +
@@ -6299,7 +6311,7 @@ function drawRecording() {
         return el("tr", {}, el("td", { class: "name" }, FIGURE[f][0]), cell(show(f, v.average), true), cell(show(f, v.high), true), cell(show(f, v.low), true), cell(v.missing_s ? Math.round(v.missing_s) + " s" : "–", true));
       })))),
     el("p", { class: "note" }, "What programs read and wrote includes files that were in memory already, the network, and other programs. It is therefore not the same as the physical disks." +
-      (done.disks.length ? " The disks one by one, on average: " + done.disks.map((d) => d.name + " read " + perSecond(d.read) + " and written " + perSecond(d.write)).join("; ") + ". The figures above are their total." : "")),
+      (done.disks.length ? " The disks one by one, on average: " + done.disks.map((d) => d.name + " read " + perSecond(d.read) + " and written " + perSecond(d.write) + (d.known_s < r.covered_s - 0.5 ? ", known for " + Math.round(d.known_s) + " seconds" : "")).join("; ") + ". The figures above are their total." : "")),
     el("h3", {}, "Rows that did the most"),
     el("div", { class: "scroll", role: "region", "aria-label": "Rows that did the most", tabindex: "0" }, el("table", {},
       el("thead", {}, el("tr", {}, head("Row of the list"), head("CPU, average", true), head("Read", true), head("Written", true), el("td", {}))), el("tbody", {}, ...done.rows.map(recordedRow)))),
@@ -6837,7 +6849,8 @@ const EVENT = { "memory-warning": "Memory warning", "warning-not-shown": "A warn
   "forget-titles": "Titles deleted", "session-files-unreadable": "Session files that could not be read",
   "session-fields-missing": "Session files lack a field this tool uses",
   "session-fields-new": "Session files have a new field", "titles-not-scrubbed": "Deleted titles are still in the file",
-  "slow-reading": "The fast reading of the processes failed, and the slow one was used" };
+  "slow-reading": "The fast reading of the processes failed, and the slow one was used",
+  "summary-failed": "ChatGPT and Codex together could not be worked out. The rest of the sample was stored" };
 
 function activityWhat(a) {
   if (a.kind === "setting") return ["Setting changed: ", el("b", {}, a.name)];

@@ -175,6 +175,17 @@ def check_combined(p):
         p.set_viewport_size({"width": width, "height": 800})
         need("Figures of the summary away from their names at %d" % width, p.evaluate(ASTRAY), [])
     p.set_viewport_size(before)
+    for broken in ("null", "{ procs: 1 }"):  # the list has to follow the newest page all the same
+        got = p.evaluate("""() => {
+          const whole = page.combined, label = page.rows[0].label;
+          page.combined = %s; page.rows[0].label = "Changed meanwhile";
+          redraw();
+          const out = [document.getElementById("combinedNote").textContent.startsWith("This could not"), document.getElementById("list").textContent.includes("Changed meanwhile")];
+          page.combined = whole; page.rows[0].label = label;
+          redraw();
+          return [...out, document.querySelectorAll("#combinedFacts dt").length];
+        }""" % broken)
+        need("A broken summary leaves the list alone", got, [True, True, 6])
     need("Buttons to stop something in the summary", p.locator("#combinedPart [data-stop], #combinedPart [data-pid]").count(), 0)
     arrow = p.locator("[data-focus='originclaude']")
     arrow.focus()

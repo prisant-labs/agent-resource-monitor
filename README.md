@@ -128,7 +128,7 @@ If something fails, the command prints the reason, and `collector.log` in `~/.ag
 - **Filters** narrow the list to one app, or to sessions that are idle, working or waiting for you. Programs that several apps share, such as `node.exe`, count as Other when nothing says whose they are.
 - **Groups** gather the rows by app, folder, parent folder or state.
 - **ChatGPT and Codex together** adds up everything of theirs, in whichever rows it is: the desktop app, Codex that a Claude session started, Codex in a terminal, and Codex whose launcher is not known. It shows how many copies of each tool Codex started, what they cost, and which of them used the processor since the last sample. It is for reading only. A button leads to each row.
-- **Record 30 seconds** looks once a second at the processor, paging, the disks, and what each program reads and writes. Start it while the PC is slow. It shows what happened in the same seconds, which rows did the most, and which tools of Codex did nothing. It does not say what caused it. It is kept in memory for 10 minutes only.
+- **Record 30 seconds** looks once a second at the processor, paging, the disks, and what each program reads and writes. Start it while the PC is slow. It shows what happened in the same seconds, which rows did the most, and which tools of Codex showed no change. It does not say what caused it. It is kept in memory for 10 minutes only.
 - **One block for each session** and **memory by folder** show where the memory of your sessions goes. A click leads to the rows.
 
 **History** shows memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit, every slowdown, and the ten sessions that held the most memory. **What slowed this PC most** ranks the programs behind the slowdowns of that time, and says where they ran. A click on one marks its slowdowns. Slowdowns from before version 0.5.0 count browsers that a script ran under the browser itself. **Tools that Codex started** shows how many copies of each tool ran and what they held, and how much of the period this covers. Point at a chart to read its figures, or select it and use the arrow keys. A time without samples, such as sleep, stays empty.
@@ -152,7 +152,7 @@ The command line can change each of them too, for example `python -m agent_resou
 | `idle_hours` | 24 | 1 to 8760 | Hours after which the page marks an idle session as idle for long. Nothing is stopped by itself |
 | `retention_days` | 90 | 1 to 3650 | Days for which every sample is kept. After that, an average for each hour is left. Command line only |
 | `title_days` | 0 | 0 to 3650 | Days after which session titles, folders and script names are deleted. 0 keeps them. Command line only |
-| `codex_jobs` | 0 | 0 to 1 | With 1, the page reads which Claude sessions gave work to a server of the Codex plugin. The file that says so also holds a short piece of each task, which is not kept. [What exactly is read](docs/safety-model.md#the-jobs-of-the-codex-plugin) |
+| `codex_jobs` | 0 | 0 to 1 | With 1, the page reads which Claude sessions gave jobs to the Codex plugin since its server started. The file that says so also holds a short piece of each task, which is not kept. [What exactly is read](docs/safety-model.md#the-jobs-of-the-codex-plugin) |
 | `never_stop` | empty | words | What can never be stopped, as described above |
 
 ## What it reads and stores

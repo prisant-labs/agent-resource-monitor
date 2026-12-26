@@ -59,6 +59,7 @@ class Found:
     # What was worked out from a command line. Copies of a tool share one, and it takes a while. For this reading only.
     _packages: dict = field(default_factory=dict, repr=False)
     _starters: dict = field(default_factory=dict, repr=False)
+    failed: str | None = None                     # the kind of an error, and then the rest is empty
 
     def package(self, cmd):
         if cmd not in self._packages:
@@ -154,6 +155,14 @@ def _launch(procs, of, below):
             return ("standalone" if by_hand else "unknown"), below
         else:
             return "unknown", below
+
+
+def find_safely(procs, owned, kids=None):
+    """The same as `find`, but an error leaves it empty and named. A summary must not cost the list or a sample."""
+    try:
+        return find(procs, owned, kids)
+    except Exception as e:
+        return Found(failed=type(e).__name__)
 
 
 def find(procs, owned, kids=None):

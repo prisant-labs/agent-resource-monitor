@@ -140,9 +140,9 @@ class Sums:
                 self.state[copy] = "unknown"  # a part of it ended, or was never there
         for disk, of in after.rates["disks"].items():
             if disk != "_Total" and "read" in of and "write" in of:
-                sums = self.disks.setdefault(disk, [0.0, 0.0])
-                sums[0] += of["read"] * (after.awake - before.awake) / TICK
-                sums[1] += of["write"] * (after.awake - before.awake) / TICK
+                s, sums = (after.awake - before.awake) / TICK, self.disks.setdefault(disk, [0.0, 0.0, 0.0])
+                for i, v in enumerate((of["read"] * s, of["write"] * s, s)):
+                    sums[i] += v
 
     def result(self):
         io = max(1, sum(r + w for _, r, w in self.rows.values()))
@@ -155,7 +155,7 @@ class Sums:
             "rows": [{"kind": row[0], "key": row[1], "cpu": 100 * self.rows[row][0] / self.total if self.total else None,
                       "reads": self.rows[row][1], "writes": self.rows[row][2]} for row in most if share[row] > 0],
             "tools": [{"name": name, **of} for name, of in sorted(tools.items())],
-            "disks": [{"name": name, "read": r / self.s, "write": w / self.s} for name, (r, w) in sorted(self.disks.items())],
+            "disks": [{"name": name, "read": r / s, "write": w / s, "known_s": s} for name, (r, w, s) in sorted(self.disks.items())],
         }
 
 
@@ -176,7 +176,7 @@ def hints(steps, of, memory):
         return of[f]["high"] is not None and of[f]["high"] >= limit
     out = [word for word, stands_out in (
         ("cpu", high("cpu", 90)), ("unowned", (of["unowned"]["average"] or 0) >= 10),
-        ("paging", high("pages_in", 1000) and of["ram_free"]["low"] < 0.1 * memory["ram_total"]),
+        ("paging", any((x["pages_in"] or 0) >= 1000 and x["ram_free"] < 0.1 * memory["ram_total"] for x in steps)),
         ("disk", any((x["disk_ms"] or 0) >= 25 for x in steps))) if stands_out]
     return out or ["calm"]
 
@@ -193,7 +193,7 @@ class Capture:
 
     def start(self, there):
         """Begin one, unless one is running already. Gives what `status` gives, and that says whether one runs."""
-        last = self.thread
+        sums, last = Sums(there), self.thread  # the page itself holds titles, so the thread does not get it
         if last is not None and self.state != "running":
             last.join(STILL_S)  # one that was cancelled ends within a reading
         with self.lock:
@@ -201,7 +201,7 @@ class Capture:
                 self.count += 1
                 self.state, self.steps, self.result = "running", [], None
                 self.stop, self.heard, self.began = threading.Event(), self.clock(), self.clock()
-                self.thread = threading.Thread(target=self._run, args=(there, self.stop), daemon=True, name="short-recording")
+                self.thread = threading.Thread(target=self._run, args=(sums, self.stop), daemon=True, name="short-recording")
                 self.thread.start()
         return self.status()
 
@@ -212,11 +212,19 @@ class Capture:
                 self._end("cancelled")
         return self.status()
 
+    def expire(self):
+        """Drop a recording that ended a while ago, also when no page asks any more."""
+        with self.lock:
+            self._expire(self.clock())
+
+    def _expire(self, now):
+        if self.state not in ("running", "none") and now - self.ended > KEPT_S:
+            self.state, self.result = "none", None
+
     def status(self):
         with self.lock:
             now = self.heard = self.clock()
-            if self.state != "running" and self.state != "none" and now - self.ended > KEPT_S:
-                self.state, self.result = "none", None
+            self._expire(now)
             running = self.state == "running"
             return {"id": self.count, "state": self.state, "planned_s": SECONDS, "kept_s": KEPT_S,
                     "covered_s": sum(x["s"] for x in self.steps) if running else self.result["covered_s"] if self.result else 0,
@@ -228,10 +236,10 @@ class Capture:
             self.state, self.result, self.steps, self.ended = state, result, [], self.clock()
             self.stop.set()
 
-    def _run(self, there, stop):
+    def _run(self, sums, stop):
         rates = None
         try:
-            sums, rates = Sums(there), self.rates()
+            rates = self.rates()
             before = self.look(rates)
             began, n, state = before, 0, None
             while state is None:
@@ -253,13 +261,13 @@ class Capture:
                         if self.state != "running" or self.stop is not stop:
                             return
                         self.steps.append(line)
+                        steps = list(self.steps)  # a cancel empties the other one
                     n = max(n, int((after.clock - began.clock) / EVERY_S))  # a late step is not made up for
-                    if (after.awake - began.awake) / TICK >= SECONDS - EVERY_S / 2 or len(self.steps) >= MOST_STEPS:
+                    if (after.awake - began.awake) / TICK >= SECONDS - EVERY_S / 2 or len(steps) >= MOST_STEPS:
                         state = "done"
                     before = after
             result = None
             if state == "done":
-                steps = list(self.steps)
                 of = summary(steps)
                 result = {"steps": steps, "figures": of, "hints": hints(steps, of, before.memory), "covered_s": sum(x["s"] for x in steps),
                           "late": sum(x["late"] for x in steps), "took_ms": sum(x["took_ms"] for x in steps) / len(steps),

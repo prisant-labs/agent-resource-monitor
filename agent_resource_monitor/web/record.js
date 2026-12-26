@@ -79,7 +79,7 @@ function drawRecording() {
         return el("tr", {}, el("td", { class: "name" }, FIGURE[f][0]), cell(show(f, v.average), true), cell(show(f, v.high), true), cell(show(f, v.low), true), cell(v.missing_s ? Math.round(v.missing_s) + " s" : "–", true));
       })))),
     el("p", { class: "note" }, "What programs read and wrote includes files that were in memory already, the network, and other programs. It is therefore not the same as the physical disks." +
-      (done.disks.length ? " The disks one by one, on average: " + done.disks.map((d) => d.name + " read " + perSecond(d.read) + " and written " + perSecond(d.write)).join("; ") + ". The figures above are their total." : "")),
+      (done.disks.length ? " The disks one by one, on average: " + done.disks.map((d) => d.name + " read " + perSecond(d.read) + " and written " + perSecond(d.write) + (d.known_s < r.covered_s - 0.5 ? ", known for " + Math.round(d.known_s) + " seconds" : "")).join("; ") + ". The figures above are their total." : "")),
     el("h3", {}, "Rows that did the most"),
     el("div", { class: "scroll", role: "region", "aria-label": "Rows that did the most", tabindex: "0" }, el("table", {},
       el("thead", {}, el("tr", {}, head("Row of the list"), head("CPU, average", true), head("Read", true), head("Written", true), el("td", {}))), el("tbody", {}, ...done.rows.map(recordedRow)))),

@@ -4,7 +4,7 @@
 
 const ORIGIN = {
   desktop: ["ChatGPT and Codex app", "Started by the desktop app."],
-  claude: ["Started through Claude", "A Claude session started it. This does not say who uses it now."],
+  claude: ["Started through Claude", "Claude started it, in a session or from its desktop app. This does not say who uses it now."],
   standalone: ["Started in a terminal", "A person or a script started it from a command line."],
   unknown: ["Launcher not known", "What started it has ended, or is no program that this tool knows. It can still be in use, also by several sessions at once."],
 };
@@ -12,7 +12,7 @@ const ROLE = { app: "the app", bridge: "its small helpers", codex: "Codex itself
 // What the plugin wrote down about a job, and how well its notes fit a server.
 const JOB = { queued: "Queued", running: "Running", completed: "Completed", failed: "Failed", cancelled: "Cancelled", unknown: "Not known" };
 const FITS = {
-  linked: "These sessions gave it work. A status is the last one that the plugin wrote down, and does not say what runs now. All of them share this one server.",
+  linked: "The plugin wrote down these jobs for its project since it started. A job can also have run on another Codex, because the plugin starts one while this server is busy. A status is the last one written down, and does not say what runs now.",
   "no-record": "The plugin wrote down nothing that fits it.",
   unclear: "What the plugin wrote down does not clearly fit it, so no session is named.",
 };
@@ -51,7 +51,7 @@ function originInside(o) {
   const parts = o.parts.map((p) => many(p.procs, "process", "processes") + " and " + gb(p.commit) + " for " + ROLE[p.role]);
   const out = [el("p", { class: "note" }, ORIGIN[o.origin][1] + " " + parts.join(", ") + ". Working sets " + gb(o.ws) + ", with shared pages counted in each process.")];
   if (o.servers) out.push(el("p", { class: "note" }, plain(o.servers) + (o.servers === 1 ? " looks like a server" : " look like servers") + " of the Codex plugin of Claude Code. Such a server can stay after its work is done." +
-    (o.jobs ? "" : " Which sessions gave it work is not read. A setting turns that on.")));
+    (o.jobs ? "" : " Which sessions gave jobs to the plugin is not read. A setting turns that on.")));
   if (o.opened.length) out.push(el("p", { class: "note" }, "Started from here and not counted: " + o.opened.join(", ") + "."));
   out.push(el("table", { "aria-label": "Rows of the list that hold it" },
     el("thead", {}, el("tr", {}, head("Row of the list"), head("Processes counted here"), head("Tool copies", true), head("Committed", true), head("Private RAM", true), el("td", {}))),
@@ -60,7 +60,7 @@ function originInside(o) {
   return out;
 }
 
-// Which sessions gave work to a server of the plugin.
+// The jobs that the plugin wrote down for the project of a server.
 function serverJobs(s) {
   const row = page.rows.find((x) => x.kind === s.kind && x.key === s.key), title = "Jobs of " + (row ? row.label : "a server");
   const out = [el("p", { class: "note" }, el("strong", {}, title + ". "), s.found === "linked" && !s.jobs.length ? "The plugin wrote down no job since it started." : FITS[s.found])];
@@ -75,8 +75,20 @@ function serverJobs(s) {
   return out;
 }
 
+// An error here must not keep the list below from being drawn: its Stop buttons would then ask about an older page.
 function drawCombined() {
-  const c = page.combined, focused = document.activeElement && document.activeElement.dataset.focus;
+  try {
+    if (page.combined) return drawTogether(page.combined);
+  } catch { /* said below */ }
+  $("combinedPart").hidden = false;
+  $("combinedNote").textContent = "This could not be worked out. The list below does not depend on it.";
+  for (const id of ["combinedFacts", "combined", "repeated"]) $(id).replaceChildren();
+  $("repeatedName").textContent = "Tools that Codex started (not known)";
+  $("repeatedNote").textContent = "";
+}
+
+function drawTogether(c) {
+  const focused = document.activeElement && document.activeElement.dataset.focus;
   $("combinedPart").hidden = !c.procs;
   if (!c.procs) return;
   $("combinedNote").textContent = "Read " + clock(page.at_ms) + ". Every process counts once here, and is also in a row of the list below, so do not add the two. " +

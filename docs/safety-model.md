@@ -32,14 +32,15 @@ On this page, a **command** is a program whose parent only Git Bash's list knows
 
 ### The jobs of the Codex plugin
 
-The Codex plugin of Claude Code keeps one server for each project, and it can outlive the session that started it. The plugin writes down which session gave it which job. With `codex_jobs` at 1, the screen reads that to say which sessions a running server worked for. The recorder never reads it.
+The Codex plugin of Claude Code keeps one server for each project, and it can outlive the session that started it. The plugin writes down which session gave it which job. With `codex_jobs` at 1, the screen reads that, and shows the jobs of a project since its running server started. The recorder never reads it.
 
 - **It looks in one place only,** `~/.claude/plugins/data/codex-openai-codex/state`. The plugin can be told to keep its files elsewhere, and the page then says that it found no record.
 - **It opens two files for a project,** `broker.json` and `state.json`, and only while a server of the plugin runs. It never opens the logs or job files beside them, whatever these two name.
 - **It believes a record only when three things agree** with the running server: the process number, the address that stands in the server's own command line, and a file that is not older than the server. A record that fits two servers, or two that fit one, counts as unclear.
 - **It keeps four things of a job:** the session's ID, the last status, and the times when it was created and last changed. `state.json` also holds a title and a short piece of the task that was given to Codex. Reading the file puts them into memory for a moment. They are dropped at once, and never shown, stored or logged. **This is the reason why it is off by default.**
-- **It refuses** links and other redirections, folders on other computers, files over 1 MB, files that change while they are read, and more than 200 projects. It stops after half a second.
+- **It refuses** links and other redirections below `~/.claude`, folders on other computers, files over 1 MB, files that change while they are read, and more than 200 projects. It stops after half a second. When it did not get to see every project, it names no session.
 - **Nothing of it is stored.** The page gets the name and folder of a session only when this tool knows the session already, so a forgotten title stays forgotten. A session that it does not know has no name and no ID there.
+- **A job need not have run on that server.** While the server is busy, the plugin starts another Codex for a job, and does not write that down. The page says so.
 - **A status is what the plugin wrote last.** It does not say what runs now, and the memory of a server is not divided among its sessions.
 
 ## What it stores
@@ -110,15 +111,16 @@ This part of the page adds up the processes of ChatGPT and Codex, in whichever r
 
 - **It is for reading only.** It has no button to stop something. The server knows its targets from the rows of the list alone, so nothing from this part can name one. A button leads to the row, where every check and question is the same as before.
 - **It reads and stores nothing more** than the list does, unless `codex_jobs` is 1. It works out what started a process from the same parents that the list uses.
+- **The list does not depend on it.** After an error in this part, the page and the recorder go on without it, and say so.
 - **What started a process is not who uses it now.** When the launcher has ended or is not known, the page says so and does not guess.
-- **It counts a program only for a reason:** its exact name, its place below Codex or the app, or the exact shape of the Codex plugin's server. A program or browser that a person opened from there is named and not counted.
+- **It counts a program only for a reason:** its exact name, its place below Codex or the app, the exact shape of the Codex plugin's server, or that it only started Codex, as a shell or npm does. A program or browser that a person opened from there is named and not counted.
 
 ### The short recording
 
 A sample every few minutes cannot show a burst of a few seconds. A person can therefore start a recording of 30 seconds on the page. The recorder never does this by itself.
 
 - **It reads less than a sample does, once a second:** the PC's totals, Windows' own process table, and Windows' counters for paging and for the physical disks. It opens no process and starts no program. From the table it takes the start time, the processor time, and how much each process has read and written in all. It never sees which files.
-- **It holds everything in memory.** Nothing goes into the database, the log or a file. A finished recording is dropped after 10 minutes, or when the screen closes. One that did not finish is dropped at once.
+- **It holds everything in memory.** Nothing goes into the database, the log or a file. A finished recording is dropped after 10 minutes, also when no page is open any more, or when the screen closes. One that did not finish is dropped at once.
 - **It holds no titles.** It names rows by their kind and number, and the page finds the names in its own list. A name that was forgotten meanwhile is not shown.
 - **Only one runs at a time.** It ends by itself after 30 seconds. It also ends when a person cancels it, when no page has asked for it for 10 seconds, when the PC sleeps, and when a reading fails.
 - **It needs the token,** like every other request, and `POST` with JSON to start or cancel.

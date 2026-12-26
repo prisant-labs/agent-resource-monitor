@@ -179,9 +179,11 @@ class Refusing(Files):
     def test_it_ends_in_time_and_after_so_many_projects(self):
         self.project("zz", jobs=[job()])
         ticks = iter([0.0, *[J.TIME_S + 1] * 9])
-        self.assertEqual(self.found(clock=lambda: next(ticks))["found"], "no-record")
-        with mock.patch.object(J, "MAX_FOLDERS", 0):
-            self.assertEqual(self.found()["found"], "no-record")
+        self.assertEqual(self.found(clock=lambda: next(ticks)), {"found": "unclear", "jobs": []})
+        self.project("zzz", jobs=[job()], address="another")
+        self.assertEqual(self.found()["found"], "linked")
+        with mock.patch.object(J, "MAX_FOLDERS", 1):  # it fits, but the other one was not looked at
+            self.assertEqual(self.found(), {"found": "unclear", "jobs": []})
         self.assertEqual(J.read({300: (START, COMMAND)}, NOW_MS, self.base / "missing")[300]["found"], "no-record")
 
 

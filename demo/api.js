@@ -201,7 +201,7 @@ const sample = (data, clock) => {
     return [...by].reduce((best, one) => (one[1] > best[1] ? one : best))[0];
   }
 
-  // Which sessions gave work to a server of the Codex plugin. Only a setting shows it, as in the tool.
+  // The jobs in the project of a server of the Codex plugin. Only a setting shows it, as in the tool.
   function jobsOf(origin) {
     if (!number("codex_jobs")) return null;
     return data.jobs.filter(([pid, of]) => of === origin && rowOf.has(pid)).map(([, , kind, key, server]) => ({ kind, key, ...server,
