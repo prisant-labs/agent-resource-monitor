@@ -201,12 +201,20 @@ const sample = (data, clock) => {
     return [...by].reduce((best, one) => (one[1] > best[1] ? one : best))[0];
   }
 
+  // Which sessions gave work to a server of the Codex plugin. Only a setting shows it, as in the tool.
+  function jobsOf(origin) {
+    if (!number("codex_jobs")) return null;
+    return data.jobs.filter(([pid, of]) => of === origin && rowOf.has(pid)).map(([, , kind, key, server]) => ({ kind, key, ...server,
+      jobs: server.jobs.map(({ session, ...job }) => ({ ...job, live: rows.some((r) => r.kind === "session" && r.key === session) })) }));
+  }
+
   function page() {
     const groups = Object.fromEntries(Object.keys(data.page.groups).map((app) => [app, sum(rows.filter((r) => r.app === app), (r) => r.commit)]));
     const busiest = rows.filter((r) => r.cpu).sort((a, b) => b.cpu - a.cpu).slice(0, data.page.busiest.length)
       .map((r) => ({ kind: r.kind, name: r.label, cpu: r.cpu, program: program(r.tree) }));
     const at_ms = Math.round(clock()), out = present({ ...data.page, memory, groups, busiest, view, warn_pct: number("warn_commit_pct"),
-      idle_hours: number("idle_hours"), rows: rows.map(shown), combined: together });
+      idle_hours: number("idle_hours"), rows: rows.map(shown),
+      combined: { ...together, origins: together.origins.map((o) => ({ ...o, jobs: jobsOf(o.origin) })) } });
     return { ...out, at_ms, recorder: { ...out.recorder, last_ms: at_ms - (data.page.at_ms - data.page.recorder.last_ms) } };
   }
 

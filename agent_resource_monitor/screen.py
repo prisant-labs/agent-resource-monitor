@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from importlib import resources
 
-from . import collector, history, machine, origins, owners, sessions, stop, store, usage
+from . import codex_jobs, collector, history, machine, origins, owners, sessions, stop, store, usage
 
 FRESH_S = 3               # two requests within this time share one reading
 QUIET_MIN = 10            # close after this long without a request, not counting sleep
@@ -28,6 +28,7 @@ MAX_BODY = 4096
 BUSIEST = 3
 SLOW_DAYS = 7
 RECENT = 12
+JOBS_SHOWN = 8            # of each server of the Codex plugin
 FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
          **{"/" + name: (name, "text/javascript") for name in (
              "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "settings.js", "page.js")}}
@@ -43,10 +44,10 @@ class Monitor:
     """What the page can ask for. Knows nothing about HTTP."""
 
     def __init__(self, connect=store.connect, read=machine.read, read_sessions=sessions.read, me=None, only=None,
-                 log=lambda text: None, uss_of=None, new_id=lambda: secrets.token_hex(8)):
+                 log=lambda text: None, uss_of=None, new_id=lambda: secrets.token_hex(8), read_jobs=codex_jobs.read):
         self.connect, self.read, self.read_sessions = connect, read, read_sessions
         self.me = os.getpid() if me is None else me
-        self.log, self.new_id = log, new_id
+        self.log, self.new_id, self.read_jobs = log, new_id, read_jobs
         self.uss_of = uss_of or (lambda row: machine.uss_mb(row))
         self.only = only  # for tests: nothing but these processes and what is below them may ever be stopped
         self.drawn = collections.OrderedDict()  # {page id: {(kind, key): identity}}
@@ -115,11 +116,30 @@ class Monitor:
                          "program": _busiest_program(r["pids"], procs, use)} for r in busiest],
             "slowdowns": store.slowdowns(con, now - SLOW_DAYS * store.DAY_MS, now),
             "rows": listed,
-            "combined": origins.view(found, procs, use, uss, machine.ft_to_ms),  # for reading only: a stop knows rows
+            "combined": origins.view(found, procs, use, uss, machine.ft_to_ms,  # for reading only: a stop knows rows
+                                     self._jobs(con, found, procs, rows, now) if settings["codex_jobs"] else None),
             "activity": recent(con),
         }
         self.last = (machine.awake_clock(), page) if changes == self.changes else None
         return page
+
+    def _jobs(self, con, found, procs, rows, now):
+        """Which sessions gave work to each server of the Codex plugin: {its process: what the page shows}.
+
+        A name comes only from what this tool knows already, so that a forgotten title stays forgotten.
+        """
+        servers = {r.broker: (machine.ft_to_ms(procs[r.broker]["start"]), procs[r.broker]["cmd"])
+                   for r in found.runtimes if r.broker is not None and procs[r.broker]["start"]}
+        live = {r["key"]: (r["label"], (r["session"] or {}).get("cwd")) for r in rows if r["kind"] == "session"}
+
+        def job(j):
+            sid = j["session"]
+            name, folder = live.get(sid) or (sid and con.execute(
+                "SELECT o.label, s.cwd FROM owner o LEFT JOIN session s ON s.session_id = o.key WHERE o.kind = 'session' AND o.key = ?",
+                (sid,)).fetchone()) or (None, None)
+            return {"name": name, "folder": folder, "live": sid in live, "status": j["status"], "created_ms": j["created_ms"], "changed_ms": j["changed_ms"]}
+        return {pid: {"found": r["found"], "jobs": [job(j) for j in r["jobs"][:JOBS_SHOWN]], "more": max(0, len(r["jobs"]) - JOBS_SHOWN)}
+                for pid, r in self.read_jobs(servers, now).items()}
 
     @staticmethod
     def _row(r, procs, now, use):

@@ -112,6 +112,11 @@ def answers(m, con):
     for p, member in found.members.items():
         together.setdefault(member.name, {}).setdefault(member.copy, []).append(p)
     together = [[*one, *(getattr(found.members[one[0]], of) for of in ("origin", "role", "runtime"))] for one in split(together)]
+    at_ms = page["at_ms"]
+    servers = {r.broker: (machine.ft_to_ms(there.procs[r.broker]["start"]), there.procs[r.broker]["cmd"]) for r in found.runtimes if r.broker is not None}
+    noted = m.read_jobs(servers, at_ms)  # with the numbers of the sessions, so that api.js knows which still run
+    jobs = [[r.broker, r.origin, *stop.ident(found.of[r.broker]), {**shown, "jobs": [{**j, "session": n["session"]} for j, n in zip(shown["jobs"], noted[r.broker]["jobs"])]}]
+            for r in found.runtimes if r.broker is not None for shown in [m._jobs(con, found, there.procs, there.owned, at_ms)[r.broker]]]
     return tidy({
         "version": __version__, "page": {**page, "id": "demo"}, "settings": settings,
         "ask": {pid: {k: v for k, v in a.items() if k not in WORKED_OUT} for pid, a in asked.items()},
@@ -119,7 +124,7 @@ def answers(m, con):
         "limits": {"own": stop.LIMITS["never-stop"], "below": stop.LIMITS["never-stop-below"], "word": store.MAX_WORD,
                    "alone": [stop.LIMITS["monitor"], stop.LIMITS["session-itself"]]},
         "used": stop.USED.replace("%.0f%%", "{}%"), "apps": stop.APPS, "consoles": sorted(stop.CONSOLES),
-        "texts": list(texts), "says": says, "procs": procs, "helpers": helpers, "together": together,
+        "texts": list(texts), "says": says, "procs": procs, "helpers": helpers, "together": together, "jobs": jobs,
         "runtimes": [[r.pid, r.origin, r.broker] for r in found.runtimes], "opened": found.opened, "roles": origins.ROLES, "origins": origins.ORIGINS})
 
 

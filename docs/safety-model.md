@@ -15,6 +15,8 @@ This page says what the tool may read, store and do. A change that breaks a rule
 - Git Bash's own list of the programs that it runs for you, as described below. It holds process numbers and the paths of programs, and no arguments.
 - By the tray program only: the list of installed browsers in the Windows registry, the state of the recorder's scheduled task, and whether Windows starts the tray program at sign-in.
 
+- Only while the setting `codex_jobs` is 1: two small files of the Codex plugin of Claude Code, as described below. It is 0 by default, and nothing of this is then opened.
+
 It never reads the environment variables of another process, because they can hold passwords and keys.
 
 ### Git Bash's list
@@ -27,6 +29,18 @@ On this page, a **command** is a program whose parent only Git Bash's list knows
 - **It has to be the Git that was installed for the whole PC.** Its installer enters the folder in the part of the registry that only an administrator can change. The folder must also be below Program Files, and must not lead somewhere else. Any other Git, and MSYS2, is left out.
 - **It gets no window, no input and two seconds.** If it is missing or slow, or prints anything unexpected, its list is not used. The tool then knows only the parents that Windows names.
 - **Nothing from the list is stored.** It only decides which row a process belongs to.
+
+### The jobs of the Codex plugin
+
+The Codex plugin of Claude Code keeps one server for each project, and it can outlive the session that started it. The plugin writes down which session gave it which job. With `codex_jobs` at 1, the screen reads that to say which sessions a running server worked for. The recorder never reads it.
+
+- **It looks in one place only,** `~/.claude/plugins/data/codex-openai-codex/state`. The plugin can be told to keep its files elsewhere, and the page then says that it found no record.
+- **It opens two files for a project,** `broker.json` and `state.json`, and only while a server of the plugin runs. It never opens the logs or job files beside them, whatever these two name.
+- **It believes a record only when three things agree** with the running server: the process number, the address that stands in the server's own command line, and a file that is not older than the server. A record that fits two servers, or two that fit one, counts as unclear.
+- **It keeps four things of a job:** the session's ID, the last status, and the times when it was created and last changed. `state.json` also holds a title and a short piece of the task that was given to Codex. Reading the file puts them into memory for a moment. They are dropped at once, and never shown, stored or logged. **This is the reason why it is off by default.**
+- **It refuses** links and other redirections, folders on other computers, files over 1 MB, files that change while they are read, and more than 200 projects. It stops after half a second.
+- **Nothing of it is stored.** The page gets the name and folder of a session only when this tool knows the session already, so a forgotten title stays forgotten. A session that it does not know has no name and no ID there.
+- **A status is what the plugin wrote last.** It does not say what runs now, and the memory of a server is not divided among its sessions.
 
 ## What it stores
 
@@ -95,7 +109,7 @@ A parent from Git Bash's list counts only where Windows names no parent that is 
 This part of the page adds up the processes of ChatGPT and Codex, in whichever rows they are, and says what started them.
 
 - **It is for reading only.** It has no button to stop something. The server knows its targets from the rows of the list alone, so nothing from this part can name one. A button leads to the row, where every check and question is the same as before.
-- **It reads and stores nothing more** than the list does. It works out what started a process from the same parents that the list uses.
+- **It reads and stores nothing more** than the list does, unless `codex_jobs` is 1. It works out what started a process from the same parents that the list uses.
 - **What started a process is not who uses it now.** When the launcher has ended or is not known, the page says so and does not guess.
 - **It counts a program only for a reason:** its exact name, its place below Codex or the app, or the exact shape of the Codex plugin's server. A program or browser that a person opened from there is named and not counted.
 

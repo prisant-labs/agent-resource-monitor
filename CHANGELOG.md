@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Added
 
 - **ChatGPT and Codex together:** one part of the page adds up all their processes, also those in the rows of Claude sessions and leftovers. It says what started them, and how many copies of each tool Codex runs. Each process counts once. Nothing can be stopped there.
+- With the new setting `codex_jobs`, that part also says which Claude sessions gave work to a server of the Codex plugin. It is off by default, because the file that says so also holds a piece of each task.
 - An open row of a session or a leftover lists the tools that Codex started in it, as the row of Codex did. The recorder stores them too, from this version on.
 - The History tab shows how many copies of each tool Codex ran in a period and how much memory they held. It says how much of the period this covers.
 - The table of these tools shows their private RAM, with a "~" when a part of it is estimated.

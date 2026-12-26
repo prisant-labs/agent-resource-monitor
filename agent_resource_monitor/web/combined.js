@@ -9,6 +9,13 @@ const ORIGIN = {
   unknown: ["Launcher not known", "What started it has ended, or is no program that this tool knows. It can still be in use, also by several sessions at once."],
 };
 const ROLE = { app: "the app", bridge: "its small helpers", codex: "Codex itself", wrapper: "what keeps Codex running", helper: "tools that Codex started" };
+// What the plugin wrote down about a job, and how well its notes fit a server.
+const JOB = { queued: "Queued", running: "Running", completed: "Completed", failed: "Failed", cancelled: "Cancelled", unknown: "Not known" };
+const FITS = {
+  linked: "These sessions gave it work. A status is the last one that the plugin wrote down, and does not say what runs now. All of them share this one server.",
+  "no-record": "The plugin wrote down nothing that fits it.",
+  unclear: "What the plugin wrote down does not clearly fit it, so no session is named.",
+};
 const openOrigins = new Set();  // never stored
 
 // Private RAM, with how much of it was estimated and for how many processes it is not known.
@@ -43,11 +50,28 @@ function originRow(r) {
 function originInside(o) {
   const parts = o.parts.map((p) => many(p.procs, "process", "processes") + " and " + gb(p.commit) + " for " + ROLE[p.role]);
   const out = [el("p", { class: "note" }, ORIGIN[o.origin][1] + " " + parts.join(", ") + ". Working sets " + gb(o.ws) + ", with shared pages counted in each process.")];
-  if (o.servers) out.push(el("p", { class: "note" }, plain(o.servers) + (o.servers === 1 ? " looks like a server" : " look like servers") + " of the Codex plugin of Claude Code. Such a server can stay after its work is done."));
+  if (o.servers) out.push(el("p", { class: "note" }, plain(o.servers) + (o.servers === 1 ? " looks like a server" : " look like servers") + " of the Codex plugin of Claude Code. Such a server can stay after its work is done." +
+    (o.jobs ? "" : " Which sessions gave it work is not read. A setting turns that on.")));
   if (o.opened.length) out.push(el("p", { class: "note" }, "Started from here and not counted: " + o.opened.join(", ") + "."));
   out.push(el("table", { "aria-label": "Rows of the list that hold it" },
     el("thead", {}, el("tr", {}, head("Row of the list"), head("Processes counted here"), head("Tool copies", true), head("Committed", true), head("Private RAM", true), el("td", {}))),
     el("tbody", {}, ...o.rows.map(originRow).filter(Boolean))));
+  if (o.jobs) out.push(...o.jobs.flatMap(serverJobs));
+  return out;
+}
+
+// Which sessions gave work to a server of the plugin.
+function serverJobs(s) {
+  const row = page.rows.find((x) => x.kind === s.kind && x.key === s.key), title = "Jobs of " + (row ? row.label : "a server");
+  const out = [el("p", { class: "note" }, el("strong", {}, title + ". "), s.found === "linked" && !s.jobs.length ? "The plugin wrote down no job since it started." : FITS[s.found])];
+  if (s.jobs.length) {
+    out.push(el("table", { "aria-label": title },
+      el("thead", {}, el("tr", {}, head("Claude session"), head("Session now"), head("Last status of the job"), head("Written", true))),
+      el("tbody", {}, ...s.jobs.map((j) => el("tr", {},
+        el("td", { class: "name" }, el("div", { class: "title" }, j.name || "A session that this monitor does not know"), el("div", { class: "sub", title: j.folder }, list.folderName(j.folder) || "")),
+        el("td", {}, j.live ? "Open" : j.name ? "Ended" : "Not known"), el("td", {}, JOB[j.status]), cell(clock(j.changed_ms), true))))));
+  }
+  if (s.more) out.push(el("p", { class: "note" }, many(s.more, "older job is", "older jobs are") + " not shown."));
   return out;
 }
 

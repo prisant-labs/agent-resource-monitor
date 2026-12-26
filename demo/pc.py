@@ -15,7 +15,7 @@ import datetime
 import random
 import uuid
 
-from agent_resource_monitor import collector, machine, owners, screen, stop, store
+from agent_resource_monitor import codex_jobs, collector, machine, owners, screen, stop, store
 
 SECOND = owners.SECOND
 MINUTE = 60 * SECOND
@@ -289,7 +289,7 @@ class PC:
         add(add(chatgpt, "node.exe", 44, '"%s" local-bridge.js' % NODE, NODE, 0.4), "conhost.exe", 6, exe=SYSTEM32 + "conhost.exe", hours=0.4)
         add(chatgpt, "notepad.exe", 27, exe=SYSTEM32 + "notepad.exe", hours=3)
         # What the plugin of Claude Code keeps after its work. A shell stands between the two.
-        broker = add(None, "node.exe", 61, '"%s" "%s\\.claude\\plugins\\codex\\scripts\\app-server-broker.mjs" serve' % (NODE, USER), NODE, 6.5)
+        broker = add(None, "node.exe", 61, '"%s" "%s\\.claude\\plugins\\codex\\scripts\\app-server-broker.mjs" serve --endpoint pipe:\\\\.\\pipe\\cxc-sample-codex-app-server' % (NODE, USER), NODE, 6.5)
         shell = add(broker, "cmd.exe", 4, SYSTEM32 + 'cmd.exe /d /s /c "codex app-server"', SYSTEM32 + "cmd.exe", 6.4)
         server = add(shell, "codex.exe", 190, '"%s" app-server' % CODEX, CODEX, 6.4, 0.1)
         tool(server, "bunx.exe", "@playwright/mcp", "bun.exe", 84, 6)
@@ -366,6 +366,20 @@ class PC:
         r = self.reading(ft, tight)
         return machine.Totals(at_ms=machine.ft_to_ms(ft), wall_ft=ft, awake=r.awake, boot_ms=machine.ft_to_ms(r.boot), idle=r.idle, total=r.total,
                               memory=r.memory)
+
+    def codex_jobs(self, servers, now):
+        """What the Codex plugin wrote down, as codex_jobs.read gives it."""
+        ids = {s["title"]: s["session_id"] for s in self.sessions}
+        given = (("Write the release notes", "running", 2.3, 0.1), ("Resize the product photos", "completed", 6.2, 5.8),
+                 ("Resize the product photos", "failed", 6.6, 6.4), (None, "cancelled", 6.1, 6.0), ("Write the release notes", "archived", 2.2, 1.9),
+                 ("Resize the product photos", "completed", 30, 29))
+
+        def at(hours):
+            return datetime.datetime.fromtimestamp((self.at_ms - int(hours * 3_600_000)) / 1000, datetime.timezone.utc).isoformat()
+        notes = {"version": 1, "jobs": [{"id": "task-%d" % i, "sessionId": ids[title] if title else str(uuid.UUID(int=7 * 2 ** 100, version=4)), "status": status,
+                                         "createdAt": at(created), "updatedAt": at(changed), "title": "Codex Task", "summary": "A piece of an invented task"}
+                                        for i, (title, status, created, changed) in enumerate(given)]}
+        return {pid: {"found": "linked", "jobs": codex_jobs._jobs(notes, start, now)} for pid, (start, _) in servers.items()}
 
     def session_files(self, ft):
         """What reading the session files gives. One file cannot be read any more since an hour ago."""
@@ -536,6 +550,6 @@ def monitor(pc, connect, present=None):
     count = iter(range(1, 1 << 30))
     now = present or (lambda: pc.now)
     m = screen.Monitor(connect=connect, read=lambda: pc.reading(now()), read_sessions=lambda: pc.session_files(now()), me=pc.me, only=set(),
-                       uss_of=pc.uss, new_id=lambda: "%016x" % next(count))
+                       uss_of=pc.uss, new_id=lambda: "%016x" % next(count), read_jobs=pc.codex_jobs)
     m.clock = lambda: machine.ft_to_ms(now())
     return m

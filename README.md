@@ -151,6 +151,7 @@ The command line can change each of them too, for example `python -m agent_resou
 | `idle_hours` | 24 | 1 to 8760 | Hours after which the page marks an idle session as idle for long. Nothing is stopped by itself |
 | `retention_days` | 90 | 1 to 3650 | Days for which every sample is kept. After that, an average for each hour is left. Command line only |
 | `title_days` | 0 | 0 to 3650 | Days after which session titles, folders and script names are deleted. 0 keeps them. Command line only |
+| `codex_jobs` | 0 | 0 to 1 | With 1, the page reads which Claude sessions gave work to a server of the Codex plugin. The file that says so also holds a short piece of each task, which is not kept. [What exactly is read](docs/safety-model.md#the-jobs-of-the-codex-plugin) |
 | `never_stop` | empty | words | What can never be stopped, as described above |
 
 ## What it reads and stores

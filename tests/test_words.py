@@ -9,7 +9,7 @@ import re
 import unittest
 from pathlib import Path
 
-from agent_resource_monitor import origins, owners, sessions, stop, store
+from agent_resource_monitor import codex_jobs, origins, owners, sessions, stop, store
 
 CODE = Path(owners.__file__).parent
 
@@ -118,6 +118,15 @@ class Lists(unittest.TestCase):
             self.assertLessEqual(set(listed), set(re.findall(r"(\w+): [\[\"]", re.search(r"const %s = \{(.*?)\};" % start, text, re.S)[1])))
         for word in origins.ACTIVITY:
             self.assertIn("h." + word, text)
+
+    def test_jobs_of_the_codex_plugin(self):
+        read = function("codex_jobs.py", "read")
+        found = [w for n in ast.walk(read) if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values) if getattr(k, "value", "") == "found" for w in words(v)]
+        found += [w for n in ast.walk(read) if isinstance(n, ast.Assign) and "found" in ast.unparse(n.targets[0]) and isinstance(n.value, ast.Constant) for w in words(n.value)]
+        self.same(found, codex_jobs.FOUND, "codex_jobs.FOUND")
+        text = (CODE / "web" / "combined.js").read_text(encoding="utf-8")
+        for start, listed in (("JOB", (*codex_jobs.STATUSES, "unknown")), ("FITS", codex_jobs.FOUND)):
+            self.assertEqual(set(re.findall(r'"?([\w-]+)"?: "', re.search(r"const %s = \{(.*?)\};" % start, text, re.S)[1])), set(listed))
 
     def test_the_page_has_words_for_each(self):
         page = "\n".join((CODE / "web" / name).read_text(encoding="utf-8") for name in ("page.js", "list.js", "history.js"))

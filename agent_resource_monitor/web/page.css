@@ -206,6 +206,7 @@ td.r.num { white-space: nowrap; }
 .procs { font-size: 13px; background: var(--surface); border: 1px solid var(--line-soft); }
 #combinedPart details { margin-top: 14px; }
 #combinedPart details .note { margin-top: 8px; }
+#combined .inside table + .note { margin-top: 16px; }
 #combined .inside thead td { background: var(--surface-2); border: 0; }
 #combined .inside table { font-size: 13px; background: var(--surface); border: 1px solid var(--line-soft); }
 .procs + .procs, .procs + .btn { margin-top: 10px; }

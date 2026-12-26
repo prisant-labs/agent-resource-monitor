@@ -33,6 +33,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/sessions.py` | Reads Claude Code's session files, trusting nothing in them |
 | `agent_resource_monitor/owners.py` | Gives each process one owner. Pure functions |
 | `agent_resource_monitor/origins.py` | Which processes belong to ChatGPT and Codex, and what started them. For reading only. Pure functions |
+| `agent_resource_monitor/codex_jobs.py` | Reads which sessions gave work to a server of the Codex plugin, trusting nothing in its files. Off by default |
 | `agent_resource_monitor/usage.py` | CPU and GPU averages between two readings. Pure functions |
 | `agent_resource_monitor/warning.py` | When to warn about memory, and the text. Pure functions |
 | `agent_resource_monitor/slowdown.py` | When the PC counts as slow, from its totals alone. Pure functions |

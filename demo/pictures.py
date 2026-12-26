@@ -149,6 +149,14 @@ def check_pointer(p):
     p.locator(".owners > tbody > tr").filter(has_text="Speed up the search page").first.locator(".arrow").click()
 
 
+def set_number(p, key, value):
+    p.click("#openSettings")
+    p.fill("#set-" + key, str(value))
+    p.locator("form.setting").filter(has=p.locator("#set-" + key)).locator("button").click()
+    p.wait_for_function("document.getElementById('settingsSaid').textContent.includes('saved')")
+    p.click("#closeSettings")
+
+
 def check_combined(p):
     """ChatGPT and Codex together: it leads to a row of the list, keeps the focus, and stops nothing."""
     need("Buttons to stop something in the summary", p.locator("#combinedPart [data-stop], #combinedPart [data-pid]").count(), 0)
@@ -164,6 +172,15 @@ def check_combined(p):
     need("Where the row leads", p.evaluate("document.activeElement.closest('tr').textContent.includes('Ask Codex for a second opinion')"), True)
     p.keyboard.press("Enter")  # close it again
     arrow.click()
+    p.locator("[data-focus='originunknown']").click()
+    need("Jobs before the setting is on", ("A setting turns that on" in p.text_content("#origin-unknown"), "Write the release notes" in p.text_content("#origin-unknown")), (True, False))
+    set_number(p, "codex_jobs", 1)
+    p.wait_for_selector("#origin-unknown table >> text=Write the release notes")
+    need("A session that has ended, and one that nobody knows", ("Resize the product photos" in p.text_content("#origin-unknown"),
+         "does not know" in p.text_content("#origin-unknown")), (True, True))
+    set_number(p, "codex_jobs", 0)
+    p.wait_for_function("!document.getElementById('origin-unknown').textContent.includes('Write the release notes')")
+    p.locator("[data-focus='originunknown']").click()
     p.click("#repeatedName")
     first = p.locator("#repeated tbody tr").first.text_content()
     need("The tool with the most copies", ("@playwright/mcp" in first, "for a browser it drives" in first), (True, True))

@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_resource_monitor import __version__, history, machine, origins, owners, paths, sessions, stop, store
+from agent_resource_monitor import __version__, codex_jobs, history, machine, origins, owners, paths, sessions, stop, store
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "demo"))
@@ -28,6 +28,7 @@ EMPTY_COLUMNS = {"activity.title": "no code writes it, so that forget-titles doe
 EMPTY_FIELDS = {
     "ask.app": "one process belongs to no app of its own",
     "ask.detail": "one process has none",
+    "page.combined.origins[].jobs": "read only after a person turns codex_jobs on. The test of the settings does",
     "page.recorder.totals_ms": "set only while the recorder keeps failing, and then the page is mostly empty",
 }
 # Names of user folders that the built file may hold. All of them are invented.
@@ -378,8 +379,8 @@ class LikeTheRealTool(unittest.TestCase):
             return {s["key"]: s["value"] for s in answer["numbers"]}
         steps = [["setting", "idle_hours", 40], ["setting", "warn_commit_pct", 95], ["setting", "idle_hours", 0], ["setting", "title_days", 3],
                  ["neverStop", True, " Workshop "], ["neverStop", True, "workshop"], ["neverStop", True, "  "], ["neverStop", False, "payroll"],
-                 ["neverStop", False, "payroll", True], ["settings"], ["page"], ["neverStop", True, "e"], ["page"]]
-        out = self.play(steps)["runs"][0]
+                 ["neverStop", False, "payroll", True], ["settings"], ["page"], ["setting", "codex_jobs", 1], ["neverStop", True, "e"], ["page"]]
+        out, shown = self.play(steps)["runs"][0], []
         con.execute("SAVEPOINT before")
         try:
             for step, demo in zip(steps, out):
@@ -397,11 +398,19 @@ class LikeTheRealTool(unittest.TestCase):
                         continue
                     for r, was in zip(demo["answer"]["rows"], tool["answer"]["rows"]):
                         self.assertEqual((r["label"], r["problems"]), (was["label"], was["problems"]))
+                    jobs = [[o["jobs"] for o in a["answer"]["combined"]["origins"]] for a in (demo, tool)]
+                    self.alike(*jobs, "jobs")
+                    shown.append([s for of in jobs[1] for s in of or ()])
                     self.assertEqual([demo["answer"][k] for k in ("idle_hours", "warn_pct")], [tool["answer"][k] for k in ("idle_hours", "warn_pct")])
         finally:
             con.execute("ROLLBACK TO before")
             con.execute("RELEASE before")
             monitor.last = None
+        self.assertEqual(shown[0], [], "off until a person turns it on")
+        self.assertEqual([s["found"] for s in shown[1]], ["linked"])  # tests/test_codex_jobs.py has the others
+        self.assertEqual({j["status"] for s in shown[1] for j in s["jobs"]}, {*codex_jobs.STATUSES, "unknown"} - {"queued"}, "and jobs of each status")
+        self.assertEqual({(j["live"], j["name"] is not None) for s in shown[1] for j in s["jobs"]}, {(True, True), (False, True), (False, False)})
+        self.assertNotIn("invented task", json.dumps(shown))
 
     def one_connection(self):
         """Let the tool use the connection whose changes are taken back afterwards."""

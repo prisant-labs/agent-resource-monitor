@@ -259,11 +259,12 @@ def helper_figures(name, copies, procs, use, uss, ms):
     }
 
 
-def view(found, procs, use, uss, ms):
+def view(found, procs, use, uss, ms, jobs=None):
     """What the page shows: one total, and what it consists of. For reading only.
 
     It names a row of the list by its kind and key, so that the page can lead there, and holds nothing
     that a stop would accept. `of` is how many processes that row has in all.
+    jobs: {process of a server: what is known about its jobs}, or None when that was not read.
     """
     members = found.members
     by_origin, helpers = defaultdict(list), defaultdict(dict)
@@ -295,6 +296,9 @@ def view(found, procs, use, uss, ms):
             "servers": sum(r.origin == name and r.broker is not None for r in found.runtimes),
             "parts": [{"role": role, "procs": len(some), "commit": sum(procs[p]["priv"] for p in some)} for role, some in parts if some],
             "rows": rows_of(pids), "opened": opened,
+            "jobs": None if jobs is None else [
+                {"kind": found.of[r.broker]["kind"], "key": found.of[r.broker]["key"], **jobs[r.broker]}
+                for r in found.runtimes if r.origin == name and r.broker in jobs],
         }
     repeated = []
     for name, of in helpers.items():

@@ -28,5 +28,10 @@ def lock_path():
     return data_dir() / "collector.lock"
 
 
+def codex_jobs_dir():
+    """Where the Codex plugin of Claude Code keeps its state, unless it was told to use another place."""
+    return Path.home() / ".claude" / "plugins" / "data" / "codex-openai-codex" / "state"
+
+
 def claude_sessions_dir():
     return Path.home() / ".claude" / "sessions"
