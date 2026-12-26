@@ -95,7 +95,7 @@ def helper_rows(procs, owner, use, uss, found):
 
     found: what origins.find gave. A session or a leftover can hold more than one Codex, or none.
     """
-    return [origins.helper_figures(name, copies, procs, use, uss, machine.ft_to_ms)
+    return [origins.helper_figures(name, copies, procs, use, uss, machine.ft_to_ms, found)
             for name, copies in found.helpers(procs, owner).items()]
 
 

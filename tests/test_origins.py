@@ -317,6 +317,22 @@ class Figures(unittest.TestCase):
         lower = usage.measure(r, usage.Previous(1, NOW, prev.awake, r.boot, 0, 0, False, {210: (before["start"], 10 ** 12)}), 5)
         self.assertEqual(lower.activity([210]), "unknown", "a counter that fell says nothing")
 
+    def test_copies_are_told_apart_as_in_the_row_of_codex(self):
+        def plain(copies):
+            return {name: {top: sorted(pids) for top, pids in of.items()} for name, of in copies.items()}
+        nested = [proc(223, 222, "codex.exe", 6, "codex.exe exec"), *helper(230, 223, 5), proc(240, 210, "conhost.exe", 7), proc(241, 210, "", 7), proc(242, 223, "conhost.exe", 5)]
+        for rows in (PC, [*PC, *nested]):
+            procs, owned, found = look(*rows, files=FILES)
+            for run in found.runtimes:
+                tree = [p for p in run.pids if found.members[p].role != "wrapper"]
+                mine = {}
+                for p in tree:
+                    m = found.members[p]
+                    mine.setdefault(m.name, {}).setdefault(m.copy, []).append(p)
+                self.assertEqual(plain(mine), plain(O.helpers(procs, tree)))
+            codex = next(o for o in owned if o["kind"] == "codex")
+            self.assertEqual(plain(found.helpers(procs, codex)), plain(O.helpers(procs, codex["pids"])))
+
     def test_what_a_launcher_is(self):
         procs = table(*helper(220, 100, 5), proc(230, 100, "pwsh.exe", 5, "pwsh.exe -c 1"), proc(240, 100, "node.exe", 5, '"C:\\n\\node.exe" "C:\\n\\node_modules\\npm\\bin\\npx-cli.js" -y a-mcp'),
                       proc(241, 240, "node.exe", 5, MCP))

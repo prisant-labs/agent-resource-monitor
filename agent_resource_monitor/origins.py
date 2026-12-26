@@ -56,10 +56,18 @@ class Found:
     runtimes: list = field(default_factory=list)
     opened: dict = field(default_factory=dict)    # {pid: origin} of what was started from here and is not counted
     of: dict = field(default_factory=dict)        # {pid: owner}
+    # What was worked out from a command line. Copies of a tool share one, and it takes a while. For this reading only.
+    _packages: dict = field(default_factory=dict, repr=False)
+    _starters: dict = field(default_factory=dict, repr=False)
+
+    def package(self, cmd):
+        if cmd not in self._packages:
+            self._packages[cmd] = owners.package_from_cmdline(cmd)
+        return self._packages[cmd]
 
     def helpers(self, procs, owner):
         """What Codex started inside one owner, as owners.helpers gives it. Empty when no Codex is in it."""
-        if owner["kind"] == "codex":
+        if owner["kind"] == "codex" and any(pid not in self.members for pid in owner["pids"]):
             return owners.helpers(procs, owner["pids"])
         out = defaultdict(lambda: defaultdict(list))
         for pid in owner["pids"]:
@@ -170,23 +178,23 @@ def find(procs, owned, kids=None):
         out.runtimes.append(run)
         for p in wrappers:
             members[p] = Member(origin, "wrapper", pid)
-        tree, stack, seen = [], [pid], {pid, *wrappers}
-        while stack:  # each parent before its children, as owners.helpers needs it
-            p = stack.pop()
-            tree.append(p)
+        stack, seen = [(pid, None)], {pid, *wrappers}
+        while stack:  # with the copy that each process belongs to, by the rules of owners.helpers
+            p, top = stack.pop()
+            run.pids.append(p)
+            if top is None:
+                members[p] = Member(origin, "codex", pid, None, owners.CODEX_ITSELF)
+            else:
+                members[p] = Member(origin, "helper", pid, top, out.package(procs[top]["cmd"]) or procs[top]["name"] or "unknown")
             for kid in kids.get(p, ()):
                 if kid in seen:
                     continue
                 if of.get(kid) is of[pid] and not _apart(procs[kid]):
                     seen.add(kid)
-                    stack.append(kid)
+                    name = procs[kid]["name"]
+                    stack.append((kid, None if name == "codex.exe" or top is None and name == "conhost.exe" else top or kid))
                 elif kid in of and procs[kid]["name"] not in ("codex.exe", "conhost.exe"):
                     out.opened[kid] = origin
-        run.pids += tree
-        for name, copies in owners.helpers(procs, tree).items():
-            for top, pids in copies.items():
-                for p in pids:
-                    members[p] = Member(origin, "codex" if top is None else "helper", pid, top, name)
 
     # The windows of the desktop app, and the few programs that are known to belong to it.
     for pid, row in procs.items():
@@ -209,14 +217,20 @@ def find(procs, owned, kids=None):
 
 # ---------- figures ----------
 
-def part_of(procs, pids):
+def part_of(procs, pids, seen=None):
     """{pid: server, launcher or browser} for the processes of one copy of a helper.
 
     A shell or a downloader only launches when there is something in the copy that it can have launched.
+    seen: remembers what a command line says, from one call to the next.
     """
+    seen = {} if seen is None else seen
+
     def launches(row):
-        words = [re.split(r"[/\\]", w)[-1].lower() for w in owners._program_words(row["cmd"])[:2]]
-        return row["name"] in owners.SHELLS | _FETCHERS or row["name"] == "node.exe" and not _FETCHES.isdisjoint(words)
+        if row["name"] != "node.exe":
+            return row["name"] in owners.SHELLS or row["name"] in _FETCHERS
+        if row["cmd"] not in seen:
+            seen[row["cmd"]] = not _FETCHES.isdisjoint(re.split(r"[/\\]", w)[-1].lower() for w in owners._program_words(row["cmd"])[:2])
+        return seen[row["cmd"]]
     out = {p: "browser" if procs[p]["name"] in owners.CHROMIUM or procs[p]["name"] in owners.BROWSERS
            else "launcher" if launches(procs[p]) else "server" for p in pids}
     if "server" not in out.values():
@@ -238,7 +252,7 @@ def figures(pids, procs, use, uss):
     }
 
 
-def helper_figures(name, copies, procs, use, uss, ms):
+def helper_figures(name, copies, procs, use, uss, ms, found):
     """One row for a kind of helper. copies: {first process: [pid]}. ms: turns a start time into milliseconds."""
     pids = [p for tree in copies.values() for p in tree]
     # Codex itself has no copies to date, so its age is that of its first process.
@@ -246,13 +260,13 @@ def helper_figures(name, copies, procs, use, uss, ms):
     f = figures(pids, procs, use, uss)
     parts = {}
     for top, tree in copies.items():
-        parts |= part_of(procs, tree) if top is not None else {}
+        parts |= part_of(procs, tree, found._starters) if top is not None else {}
     states = [use.activity(tree) for tree in copies.values()]
     return {
         "name": name, "copies": len(copies), "procs": f["procs"], "ram": f["ws"], "commit": f["commit"],
         "uss": f["private"] + f["private_estimated"], "uss_estimated": f["estimated"],
         "cpu": f["cpu"], "oldest": min(starts, default=None), "newest": max(starts, default=None),
-        "package": bool(name != owners.CODEX_ITSELF and owners.package_from_cmdline(procs[next(iter(copies))]["cmd"])),
+        "package": bool(name != owners.CODEX_ITSELF and found.package(procs[next(iter(copies))]["cmd"])),
         **{"%ss" % part: sum(x == part for x in parts.values()) for part in ("launcher", "browser")},
         **{"%s_commit" % part: sum(procs[p]["priv"] for p, x in parts.items() if x == part) for part in ("launcher", "browser")},
         **{state: states.count(state) for state in ACTIVITY},
@@ -277,7 +291,7 @@ def view(found, procs, use, uss, ms, jobs=None):
         return {members[p].copy for p in pids if members[p].role == "helper"}
 
     def named(pids):
-        return sum(bool(owners.package_from_cmdline(procs[top]["cmd"])) for top in copies(pids))
+        return sum(bool(found.package(procs[top]["cmd"])) for top in copies(pids))
 
     def rows_of(pids):
         rows = defaultdict(list)
@@ -302,7 +316,7 @@ def view(found, procs, use, uss, ms, jobs=None):
         }
     repeated = []
     for name, of in helpers.items():
-        row = helper_figures(name, of, procs, use, uss, ms)
+        row = helper_figures(name, of, procs, use, uss, ms, found)
         row["origins"] = {o: n for o in ORIGINS if (n := sum(members[top].origin == o for top in of))}
         repeated.append(row)
     return {
