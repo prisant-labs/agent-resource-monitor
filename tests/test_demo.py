@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_resource_monitor import __version__, codex_jobs, history, machine, origins, owners, paths, sessions, stop, store
+from agent_resource_monitor import __version__, capture, codex_jobs, history, machine, origins, owners, paths, sessions, stop, store
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "demo"))
@@ -141,6 +141,7 @@ class Complete(unittest.TestCase):
         found = {}
         for name in ("page", "settings", "lines"):
             fields(data[name], name, found)
+        fields({k: v for k, v in data["recording"]["result"].items() if k != "figures"}, "recording", found)  # a figure is seldom missing
         for name in ("ask", "history"):
             for answer in data[name].values():
                 fields(answer, name, found)
@@ -411,6 +412,22 @@ class LikeTheRealTool(unittest.TestCase):
         self.assertEqual({j["status"] for s in shown[1] for j in s["jobs"]}, {*codex_jobs.STATUSES, "unknown"} - {"queued"}, "and jobs of each status")
         self.assertEqual({(j["live"], j["name"] is not None) for s in shown[1] for j in s["jobs"]}, {(True, True), (False, True), (False, False)})
         self.assertNotIn("invented task", json.dumps(shown))
+
+    def test_a_recording(self):
+        asked = ["recording"], ["record", "start"], ["pass", 5_000], ["recording"], ["record", "start"], ["record", "cancel"], ["record", "start"], ["pass", 40_000], ["recording"], \
+            ["pass", 700_000], ["recording"]
+        none, first, some, again, cancelled, second, done, gone = [a["answer"] for a in self.play(asked)["runs"][0]]
+        self.assertEqual([a["state"] for a in (none, first, some, again, cancelled, second, done, gone)], ["none", "running", "running", "running", "cancelled", "running", "done", "none"])
+        self.assertEqual([a["id"] for a in (none, first, some, again, cancelled, second, done, gone)], [0, 1, 1, 1, 1, 2, 2, 2])
+        tool = monitor.recording.status()
+        self.alike({**done, "id": 0}, {**tool, "id": 0}, "recording", 0.6)
+        for one in (none, first, some, cancelled, gone):
+            self.assertEqual((set(one), one["result"]), (set(tool), None))
+        self.assertEqual((set(some["last"]), some["covered_s"]), (set(done["result"]["steps"][0]), 5))
+        result = done["result"]
+        self.assertEqual(set(result["hints"]), set(capture.HINTS) - {"calm", "unowned"}, "The sample needs a recording with these")
+        self.assertEqual({w for t in result["tools"] for w in capture.CHANGES if t[w]}, set(capture.CHANGES), "and tools of each kind")
+        self.assertTrue(result["late"] and result["figures"]["pages_in"]["missing_s"], "The sample needs a late step and one without a figure")
 
     def one_connection(self):
         """Let the tool use the connection whose changes are taken back afterwards."""

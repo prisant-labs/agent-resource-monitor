@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from importlib import resources
 
-from . import codex_jobs, collector, history, machine, origins, owners, sessions, stop, store, usage
+from . import capture, codex_jobs, collector, history, machine, origins, owners, sessions, stop, store, usage
 
 FRESH_S = 3               # two requests within this time share one reading
 QUIET_MIN = 10            # close after this long without a request, not counting sleep
@@ -31,7 +31,7 @@ RECENT = 12
 JOBS_SHOWN = 8            # of each server of the Codex plugin
 FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
          **{"/" + name: (name, "text/javascript") for name in (
-             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "settings.js", "page.js")}}
+             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "record.js", "settings.js", "page.js")}}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -59,6 +59,7 @@ class Monitor:
         self.latest = None  # (stop.Now, usage, time) of the newest page
         self.changes = 0  # how often a setting was changed here
         self.past = history.History()
+        self.recording = capture.Capture(log=log)  # its own lock and thread: neither a reading nor a stop waits for it
         self.clock = store.now_ms
 
     def _look(self, con):
@@ -278,6 +279,18 @@ class Monitor:
         with contextlib.closing(self.connect()) as con:
             return self.past.lines(con, self.clock())
 
+    def record(self, do, number=None):
+        """Start or cancel a short recording. It takes the rows from the newest page and leaves them as they are."""
+        if do == "cancel":
+            return self.recording.cancel(number)
+        latest = self.latest
+        if latest is None:
+            raise store.Refused("The page has to be read once before a recording.")
+        out = self.recording.start(latest[0])
+        if out["state"] != "running":
+            raise store.Refused("The last recording has not ended yet. Try again in a moment.")
+        return out
+
     def settings(self):
         """Every setting with what a person needs to know about it."""
         with contextlib.closing(self.connect()) as con:
@@ -426,6 +439,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(403, {"error": "refused"})
         m = self.server.monitor
         work = {"/api/page": m.page, "/api/page?fresh": lambda: m.page(fresh=True), "/api/alive": dict, "/api/lines": m.lines,
+                "/api/record": m.recording.status,
                 "/api/settings": m.settings, **{"/api/history/%d" % d: lambda d=d: m.history(d) for d in history.PERIODS}}.get(self.path)
         return self._answer(work) if work else self._json(404, {"error": "not found"})
 
@@ -438,7 +452,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(403, {"error": "refused"})
         monitor = self.server.monitor
         work = {"/api/stop": monitor.stop, "/api/ask": monitor.ask, "/api/cancel": monitor.cancel, "/api/view": monitor.keep_view,
-                "/api/setting": monitor.change_setting, "/api/never-stop": monitor.change_never_stop}.get(self.path)
+                "/api/setting": monitor.change_setting, "/api/never-stop": monitor.change_never_stop,
+                "/api/record": monitor.record}.get(self.path)
         if work is None:
             return self._json(404, {"error": "not found"})
         try:
@@ -456,6 +471,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/never-stop":
                 args = [data["add"], data["word"], data.get("confirm")]
                 if not isinstance(args[0], bool) or not isinstance(args[1], str):
+                    raise ValueError
+            elif self.path == "/api/record":
+                args = [data["do"], data.get("id")]
+                if args[0] not in ("start", "cancel") or type(args[1]) not in (int, type(None)):
                     raise ValueError
             elif self.path == "/api/ask":
                 args = [data["page"], data["pid"]]
@@ -502,5 +521,6 @@ def serve(say, log, browser=True, monitor=None, until_input_closes=False):
             pass
         finally:
             done.set()
+            server.monitor.recording.cancel()
             # Let a stop that is under way finish and reach the page, and let no other begin.
             server.answering.acquire(timeout=CLOSING_S)

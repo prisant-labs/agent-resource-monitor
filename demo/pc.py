@@ -13,9 +13,10 @@ No trigonometry and no logarithm: those can differ in the last digit from one PC
 import contextlib
 import datetime
 import random
+import time
 import uuid
 
-from agent_resource_monitor import codex_jobs, collector, machine, owners, screen, stop, store
+from agent_resource_monitor import capture, codex_jobs, collector, machine, owners, screen, stop, store
 
 SECOND = owners.SECOND
 MINUTE = 60 * SECOND
@@ -381,6 +382,53 @@ class PC:
                                         for i, (title, status, created, changed) in enumerate(given)]}
         return {pid: {"found": "linked", "jobs": codex_jobs._jobs(notes, start, now)} for pid, (start, _) in servers.items()}
 
+    def recorder(self, real_time):
+        """The short recording of this PC: 30 seconds in which the test browsers read a lot. Nothing of the real PC is read."""
+        rnd, mb = random.Random(30), 1024 * 1024
+        at = {"clock": 0.0, "awake": 0.0, "looks": 0, "busy": 0.0}
+        rows = [r for r in self.rows if r["pid"] and (r["end"] is None or r["end"] > self.now)]
+        sums = {r["pid"]: [self.used.get(r["pid"], 0), r["pid"] * 1000, r["pid"] * 300] for r in rows}
+        leaves = rows[-1]["pid"]
+
+        def look(_):
+            at["looks"] += 1
+            n, awake = at["looks"], time.monotonic() if real_time else at["awake"]
+            s, burst = awake - at.get("last", awake), 12 <= n <= 18
+            at["last"] = awake
+            for r in rows:
+                load, own = self._load(r, 0), sums[r["pid"]]
+                fast = burst and r["name"] == "chrome-headless-shell.exe"
+                spent = load * rnd.uniform(0.7, 1.3) * (1.3 if fast else 0.4) / 100 * CPUS * s
+                own[0] += int(spent * SECOND)
+                own[1] += int(load * (9 if fast else 0.4) * mb * s)
+                own[2] += int(load * 0.2 * mb * s)
+                at["busy"] += spent
+            at["busy"] += 0.02 * CPUS * s
+            total = int(awake * CPUS * SECOND)
+            memory = {**self.reading(self.now).memory}
+            memory["ram_used"] += 2_000 if burst else 0
+            c, d = (190 * mb if burst else 3 * mb) * rnd.uniform(0.8, 1.2), 1.5 * mb * rnd.uniform(0.5, 1.5)
+            disks = {"0 C:": {"read": c, "write": d, "transfers": c / 65_536, "seconds": 0.031 if burst else 0.0008},
+                     "1 E:": {"read": 0.0, "write": 0.0, "transfers": 0.0, "seconds": 0.0}}
+            disks["_Total"] = dict(disks["0 C:"])
+            rates = {"pages_in": None if n == 6 else 2_400.0 if burst else 30.0, "pages_out": None if n == 6 else 4.0 * (n % 3), "disks": disks}
+            procs = {r["pid"]: (r["start"], *sums[r["pid"]], r["ppid"], r["name"]) for r in rows if r["pid"] != leaves or n < 25}
+            return capture.Moment(time.monotonic() if real_time else at["clock"], int(awake * SECOND), self.at_ms + int(1000 * (awake - at.setdefault("first", awake))),
+                                  total - int(at["busy"] * SECOND), total, memory, procs, rates, 21.0)
+
+        def wait(_, s):
+            s += 0.9 if at["looks"] == 21 else 0  # one step is late
+            at["clock"] += s
+            at["awake"] += s
+            made.heard = at["clock"]
+            return False
+
+        class Rates:
+            def close(self):
+                at.update(looks=0)
+        made = capture.Capture(look, Rates) if real_time else capture.Capture(look, Rates, clock=lambda: at["clock"], wait=wait)
+        return made
+
     def session_files(self, ft):
         """What reading the session files gives. One file cannot be read any more since an hour ago."""
         broken = ft > self.now - HOUR
@@ -552,4 +600,5 @@ def monitor(pc, connect, present=None):
     m = screen.Monitor(connect=connect, read=lambda: pc.reading(now()), read_sessions=lambda: pc.session_files(now()), me=pc.me, only=set(),
                        uss_of=pc.uss, new_id=lambda: "%016x" % next(count), read_jobs=pc.codex_jobs)
     m.clock = lambda: machine.ft_to_ms(now())
+    m.recording = pc.recorder(present is not None)
     return m

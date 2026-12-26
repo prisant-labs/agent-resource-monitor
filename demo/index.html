@@ -146,6 +146,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .setting > :first-child { flex: 1 1 280px; }
 .setting code { font-size: 12.5px; overflow-wrap: anywhere; }
 .entry { display: flex; align-items: center; gap: 8px; }
+#recordPart .entry { flex-wrap: wrap; }
 .entry input { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; }
 .entry input[type="number"] { width: 84px; text-align: right; }
 .entry input[type="text"] { flex: 1; min-width: 0; }
@@ -216,6 +217,8 @@ td.r.num { white-space: nowrap; }
 #combinedPart details { margin-top: 14px; }
 #combinedPart details .note { margin-top: 8px; }
 #combined .inside table + .note { margin-top: 16px; }
+#recorded table + .note, #recorded .scroll + .note { margin-top: 10px; }
+#recorded thead td { background: var(--surface-2); }
 #combined .inside thead td { background: var(--surface-2); border: 0; }
 #combined .inside table { font-size: 13px; background: var(--surface); border: 1px solid var(--line-soft); }
 .procs + .procs, .procs + .btn { margin-top: 10px; }
@@ -342,6 +345,17 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
       <p class="note" id="repeatedNote"></p>
       <div class="scroll" id="repeated" role="region" aria-label="Tools that Codex started" tabindex="0"></div>
     </details>
+  </section>
+
+  <section id="recordPart" hidden>
+    <h2>Record 30 seconds</h2>
+    <p class="note">A sample every few minutes misses short bursts. This looks once a second at the processor, paging and the disks. It is kept in memory only, and it stops nothing.</p>
+    <div class="entry">
+      <button class="btn" type="button" id="recordStart">Start recording</button>
+      <button class="btn" type="button" id="recordCancel" hidden>Cancel</button>
+      <span id="recordSaid" role="status"></span>
+    </div>
+    <div id="recorded" hidden></div>
   </section>
 
   <section id="listPart" hidden>
@@ -681,6 +695,19 @@ const sample = (data, clock) => {
     return { ...out, at_ms, recorder: { ...out.recorder, last_ms: at_ms - (data.page.at_ms - data.page.recorder.last_ms) } };
   }
 
+  // The recording is always the same one. Its seconds appear one after the other.
+  const took = { id: 0, state: "none", begun: 0 };
+  function recorded() {
+    const { result, ...of } = present(data.recording), none = { ...of, id: took.id, state: took.state, covered_s: 0, last: null, result: null };
+    if (took.state === "running" && clock() - took.begun >= 1000 * of.covered_s) took.state = "done";
+    if (took.state === "done") return clock() - took.begun > 1000 * (of.covered_s + of.kept_s) ? { ...none, state: (took.state = "none") } : { ...of, id: took.id, result };
+    if (took.state !== "running") return none;
+    const seen = [];
+    let s = 0;
+    for (const step of result.steps) if ((s += step.s) <= (clock() - took.begun) / 1000) seen.push(step);
+    return { ...none, covered_s: sum(seen, (step) => step.s), last: seen[seen.length - 1] || null };
+  }
+
   // ---------- the requests ----------
 
   const refuse = (text) => { throw new Error(text); };
@@ -699,6 +726,12 @@ const sample = (data, clock) => {
     view: async (choices) => { Object.assign(view, choices); return {}; },
     history: async (days) => present(data.history[days]),
     lines: async () => present(data.lines),
+    recording: async () => recorded(),
+    record: async (what) => {
+      if (what === "start" && recorded().state !== "running") Object.assign(took, { id: took.id + 1, state: "running", begun: clock() });
+      if (what === "cancel" && recorded().state === "running") took.state = "cancelled";
+      return recorded();
+    },
     settings: async () => copy(settings),
     setting: async (key, value) => {
       const s = settings.numbers.find((n) => n.key === key);
@@ -5284,6 +5317,23 @@ const api = sample({"version":"0.6.0.dev0",
 "codex|7408-134418977000000000":[[7408,"Codex itself",null,"",0],[7424,"mcp-server-git",7424,"launcher",1],[7440,"mcp-server-git",7424,"server",1]]},
 "together":[[5168,"Codex itself",null,"",0,"desktop","codex",5168],[5188,"Codex itself",null,"",0,"desktop","codex",5168],[6068,"Codex itself",null,"",0,"claude","codex",6068],[6860,"Codex itself",null,"",0,"unknown","codex",6860],[7256,"Codex itself",null,"",0,"unknown","codex",7256],[7408,"Codex itself",null,"",0,"standalone","codex",7408],[6060,"notes_mcp",6060,"server",1,"desktop","helper",5168],[6880,"notes_mcp",6880,"server",1,"unknown","helper",6860],[6004,"@modelcontextprotocol/server-memory",6004,"launcher",1,"desktop","helper",5168],[6028,"@modelcontextprotocol/server-memory",6004,"server",1,"desktop","helper",5168],[5960,"@modelcontextprotocol/server-memory",5960,"launcher",1,"desktop","helper",5168],[5988,"@modelcontextprotocol/server-memory",5960,"server",1,"desktop","helper",5168],[5940,"@modelcontextprotocol/server-memory",5940,"launcher",1,"desktop","helper",5168],[5952,"@modelcontextprotocol/server-memory",5940,"server",1,"desktop","helper",5168],[5892,"@modelcontextprotocol/server-memory",5892,"launcher",1,"desktop","helper",5168],[5912,"@modelcontextprotocol/server-memory",5892,"server",1,"desktop","helper",5168],[5868,"@modelcontextprotocol/server-memory",5868,"launcher",1,"desktop","helper",5168],[5888,"@modelcontextprotocol/server-memory",5868,"server",1,"desktop","helper",5168],[5860,"@modelcontextprotocol/server-memory",5860,"launcher",1,"desktop","helper",5168],[5864,"@modelcontextprotocol/server-memory",5860,"server",1,"desktop","helper",5168],[5816,"@playwright/mcp",5816,"launcher",1,"desktop","helper",5168],[5844,"@playwright/mcp",5816,"server",1,"desktop","helper",5168],[5800,"@playwright/mcp",5800,"launcher",1,"desktop","helper",5168],[5804,"@playwright/mcp",5800,"server",1,"desktop","helper",5168],[5756,"@playwright/mcp",5756,"launcher",1,"desktop","helper",5168],[5792,"@playwright/mcp",5756,"server",1,"desktop","helper",5168],[5700,"@playwright/mcp",5700,"launcher",1,"desktop","helper",5168],[5736,"@playwright/mcp",5700,"server",1,"desktop","helper",5168],[5680,"@playwright/mcp",5680,"launcher",1,"desktop","helper",5168],[5684,"@playwright/mcp",5680,"server",1,"desktop","helper",5168],[5636,"@playwright/mcp",5636,"launcher",1,"desktop","helper",5168],[5644,"@playwright/mcp",5636,"server",1,"desktop","helper",5168],[5600,"@playwright/mcp",5600,"launcher",1,"desktop","helper",5168],[5620,"@playwright/mcp",5600,"server",1,"desktop","helper",5168],[7364,"@playwright/mcp",7364,"launcher",1,"claude","helper",6068],[7368,"@playwright/mcp",7364,"server",1,"claude","helper",6068],[7316,"@playwright/mcp",7316,"launcher",1,"unknown","helper",7256],[7324,"@playwright/mcp",7316,"server",1,"unknown","helper",7256],[7328,"@playwright/mcp",7316,"browser",1,"unknown","helper",7256],[7284,"@playwright/mcp",7284,"launcher",1,"unknown","helper",7256],[7296,"@playwright/mcp",7284,"server",1,"unknown","helper",7256],[5548,"@upstash/context7-mcp",5548,"launcher",1,"desktop","helper",5168],[5576,"@upstash/context7-mcp",5548,"server",1,"desktop","helper",5168],[5512,"@upstash/context7-mcp",5512,"launcher",1,"desktop","helper",5168],[5540,"@upstash/context7-mcp",5512,"server",1,"desktop","helper",5168],[5464,"@upstash/context7-mcp",5464,"launcher",1,"desktop","helper",5168],[5480,"@upstash/context7-mcp",5464,"server",1,"desktop","helper",5168],[5416,"@upstash/context7-mcp",5416,"launcher",1,"desktop","helper",5168],[5436,"@upstash/context7-mcp",5416,"server",1,"desktop","helper",5168],[5384,"@upstash/context7-mcp",5384,"launcher",1,"desktop","helper",5168],[5412,"@upstash/context7-mcp",5384,"server",1,"desktop","helper",5168],[5360,"@upstash/context7-mcp",5360,"launcher",1,"desktop","helper",5168],[5372,"@upstash/context7-mcp",5360,"server",1,"desktop","helper",5168],[5328,"@upstash/context7-mcp",5328,"launcher",1,"desktop","helper",5168],[5340,"@upstash/context7-mcp",5328,"server",1,"desktop","helper",5168],[5272,"@upstash/context7-mcp",5272,"launcher",1,"desktop","helper",5168],[5304,"@upstash/context7-mcp",5272,"server",1,"desktop","helper",5168],[5220,"@upstash/context7-mcp",5220,"launcher",1,"desktop","helper",5168],[5248,"@upstash/context7-mcp",5220,"server",1,"desktop","helper",5168],[7372,"mcp-server-git",7372,"launcher",1,"claude","helper",6068],[7376,"mcp-server-git",7372,"server",1,"claude","helper",6068],[7424,"mcp-server-git",7424,"launcher",1,"standalone","helper",7408],[7440,"mcp-server-git",7424,"server",1,"standalone","helper",7408],[7232,"",null,"",0,"unknown","wrapper",7256],[7228,"",null,"",0,"unknown","wrapper",7256],[3048,"",null,"",0,"desktop","app",3048],[7200,"",null,"",0,"desktop","bridge",3048],[7208,"",null,"",0,"desktop","bridge",3048],[3068,"",null,"",0,"desktop","app",3068],[3100,"",null,"",0,"desktop","app",3100],[3128,"",null,"",0,"desktop","app",3128],[5152,"",null,"",0,"desktop","app",5152]],
 "jobs":[[7228,"unknown","leftover","7228-134418822200000000",{"found":"linked","jobs":[{"name":"Write the release notes","folder":"C:\\work\\storefront\\docs","live":true,"status":"running","created_ms":1797423740001,"changed_ms":1797431660000,"session":"30bca4b6-e65b-4152-a462-2495ea2c046a"},{"name":"Write the release notes","folder":"C:\\work\\storefront\\docs","live":true,"status":"unknown","created_ms":1797424100000,"changed_ms":1797425180000,"session":"30bca4b6-e65b-4152-a462-2495ea2c046a"},{"name":"Resize the product photos","folder":"C:\\work\\storefront\\web","live":false,"status":"completed","created_ms":1797409700000,"changed_ms":1797411140000,"session":"c4dec97e-3210-4d50-b0f9-b79236f9fbd3"},{"name":null,"folder":null,"live":false,"status":"cancelled","created_ms":1797410060000,"changed_ms":1797410420000,"session":"00000070-0000-4000-8000-000000000000"},{"name":"Resize the product photos","folder":"C:\\work\\storefront\\web","live":false,"status":"failed","created_ms":1797408260000,"changed_ms":1797408980000,"session":"c4dec97e-3210-4d50-b0f9-b79236f9fbd3"}],"more":0}]],
+"recording":{"id":1,
+"state":"done",
+"planned_s":30,
+"kept_s":600,
+"covered_s":30,
+"last":null,
+"result":{"steps":[{"at_ms":1797432021000,"s":1,"late":false,"took_ms":21,"cpu":45.6806,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":8,"disk_read":3139272,"disk_write":1406449,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432022000,"s":1,"late":false,"took_ms":21,"cpu":41.2477,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":0,"disk_read":3334415,"disk_write":1513560,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432023000,"s":1,"late":false,"took_ms":21,"cpu":42.8109,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":4,"disk_read":2970176,"disk_write":2270451,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432024000,"s":1,"late":false,"took_ms":21,"cpu":44.0887,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":8,"disk_read":2626799,"disk_write":990454,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432025000,"s":1,"late":false,"took_ms":21,"cpu":46.4462,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":null,"pages_out":null,"disk_read":2978610,"disk_write":1772693,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432026000,"s":1,"late":false,"took_ms":21,"cpu":41.4327,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":4,"disk_read":2672699,"disk_write":1995014,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432027000,"s":1,"late":false,"took_ms":21,"cpu":41.8787,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":8,"disk_read":3033741,"disk_write":1969945,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432028000,"s":1,"late":false,"took_ms":21,"cpu":43.4411,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":0,"disk_read":2777877,"disk_write":2093763,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432029000,"s":1,"late":false,"took_ms":21,"cpu":43.7518,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":4,"disk_read":3253964,"disk_write":2027534,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432030000,"s":1,"late":false,"took_ms":21,"cpu":44.9672,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":8,"disk_read":3365111,"disk_write":1703371,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432031000,"s":1,"late":false,"took_ms":21,"cpu":100.0,"unowned":0,"ram_free":2924,"commit":45136,"pages_in":2400,"pages_out":0,"disk_read":188750097,"disk_write":1429956,"disk_ms":31,"reads":636389105,"writes":21510420},{"at_ms":1797432032000,"s":1,"late":false,"took_ms":21,"cpu":100.0,"unowned":0,"ram_free":2924,"commit":45136,"pages_in":2400,"pages_out":4,"disk_read":174763963,"disk_write":1040764,"disk_ms":31,"reads":636389105,"writes":21510420},{"at_ms":1797432033000,"s":1,"late":false,"took_ms":21,"cpu":100.0,"unowned":0,"ram_free":2924,"commit":45136,"pages_in":2400,"pages_out":8,"disk_read":197017160,"disk_write":1764156,"disk_ms":31,"reads":636389105,"writes":21510420},{"at_ms":1797432034000,"s":1,"late":false,"took_ms":21,"cpu":100.0,"unowned":0,"ram_free":2924,"commit":45136,"pages_in":2400,"pages_out":0,"disk_read":215870471,"disk_write":1003398,"disk_ms":31,"reads":636389105,"writes":21510420},{"at_ms":1797432035000,"s":1,"late":false,"took_ms":21,"cpu":100.0,"unowned":0,"ram_free":2924,"commit":45136,"pages_in":2400,"pages_out":4,"disk_read":234713002,"disk_write":1801001,"disk_ms":31,"reads":636389105,"writes":21510420},{"at_ms":1797432036000,"s":1,"late":false,"took_ms":21,"cpu":100.0,"unowned":0,"ram_free":2924,"commit":45136,"pages_in":2400,"pages_out":8,"disk_read":185879469,"disk_write":1552748,"disk_ms":31,"reads":636389105,"writes":21510420},{"at_ms":1797432037000,"s":1,"late":false,"took_ms":21,"cpu":99.095,"unowned":2,"ram_free":2924,"commit":45136,"pages_in":2400,"pages_out":0,"disk_read":216168650,"disk_write":2232221,"disk_ms":31,"reads":636389105,"writes":21510420},{"at_ms":1797432038000,"s":1,"late":false,"took_ms":21,"cpu":44.4636,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":4,"disk_read":2664716,"disk_write":2022121,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432039000,"s":1,"late":false,"took_ms":21,"cpu":42.7902,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":8,"disk_read":2572681,"disk_write":1214661,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432040000,"s":1,"late":false,"took_ms":21,"cpu":43.7443,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":0,"disk_read":3577300,"disk_write":1080403,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432041900,"s":1.9,"late":true,"took_ms":21,"cpu":42.8801,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":4,"disk_read":3190473,"disk_write":2201986,"disk_ms":0.8,"reads":43020936,"writes":21510443},{"at_ms":1797432042000,"s":0.1,"late":false,"took_ms":21,"cpu":42.879,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":8,"disk_read":2712447,"disk_write":2020825,"disk_ms":0.8,"reads":43019890,"writes":21509760},{"at_ms":1797432043000,"s":1,"late":false,"took_ms":21,"cpu":42.2388,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":0,"disk_read":2724712,"disk_write":1486143,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432044000,"s":1,"late":false,"took_ms":21,"cpu":44.192,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":4,"disk_read":3667464,"disk_write":1315084,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432045000,"s":1,"late":false,"took_ms":21,"cpu":42.0277,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":8,"disk_read":3428814,"disk_write":1841387,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432046000,"s":1,"late":false,"took_ms":21,"cpu":42.4646,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":0,"disk_read":3276780,"disk_write":1920878,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432047000,"s":1,"late":false,"took_ms":21,"cpu":42.4314,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":4,"disk_read":2629556,"disk_write":2331451,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432048000,"s":1,"late":false,"took_ms":21,"cpu":42.583,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":8,"disk_read":3159596,"disk_write":1585351,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432049000,"s":1,"late":false,"took_ms":21,"cpu":44.216,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":0,"disk_read":3103300,"disk_write":1127167,"disk_ms":0.8,"reads":43020920,"writes":21510420},{"at_ms":1797432050000,"s":1,"late":false,"took_ms":21,"cpu":42.0168,"unowned":2,"ram_free":4924,"commit":45136,"pages_in":30,"pages_out":4,"disk_read":3529849,"disk_write":2106302,"disk_ms":0.8,"reads":43020920,"writes":21510420}],
+"figures":{"cpu":{"average":56.5,"high":100,"low":41.2,"missing_s":0},"unowned":{"average":1.6,"high":2,"low":0,"missing_s":0},"ram_free":{"average":4457,"high":4924,"low":2924,"missing_s":0},"commit":{"average":45136,"high":45136,"low":45136,"missing_s":0},"pages_in":{"average":602.1,"high":2400,"low":30,"missing_s":1},"pages_out":{"average":4.01,"high":8,"low":0,"missing_s":1},"disk_read":{"average":49466113,"high":234713002,"low":2572681,"missing_s":0},"disk_write":{"average":1699476,"high":2331451,"low":990454,"missing_s":0},"disk_ms":{"average":7.85,"high":31,"low":0.8,"missing_s":0},"reads":{"average":181473494,"high":636389105,"low":43019890,"missing_s":0},"writes":{"average":21510419,"high":21510443,"low":21509760,"missing_s":0}},
+"hints":["cpu","paging","disk"],
+"covered_s":30,
+"late":1,
+"took_ms":21,
+"limit":49150,
+"ram_total":32510,
+"rows":[{"kind":"session","key":"d3a8c989-0cdd-4982-a135-7fb1df166329","cpu":44.2553,"reads":5065754267,"writes":468713165},{"kind":"browser","key":"chrome.exe","cpu":1.9357,"reads":61026809,"writes":30513149},{"kind":"program","key":"code.exe","cpu":0.8221,"reads":26424083,"writes":13211940},{"kind":"leftover","key":"6768-134417004200000000","cpu":0.6063,"reads":18874346,"writes":9437129},{"kind":"session","key":"48e449d5-4df2-4c13-a575-d55e7d82e9d1","cpu":0.5926,"reads":18874349,"writes":9437159},{"kind":"scripted-browser","key":"chrome.exe","cpu":0.5723,"reads":17616058,"writes":8807999},{"kind":"leftover","key":"7228-134418822200000000","cpu":0.28,"reads":31541156,"writes":3145709},{"kind":"codex","key":"5168-134417292200000000","cpu":0.5156,"reads":16357770,"writes":8178870},{"kind":"claude-desktop","key":"","cpu":0.5129,"reads":16357765,"writes":8178866},{"kind":"browser","key":"msedge.exe","cpu":0.4757,"reads":15099473,"writes":7549649}],
+"tools":[{"name":"@modelcontextprotocol/server-memory","changed":0,"same":6,"unknown":0},{"name":"@playwright/mcp","changed":1,"same":9,"unknown":0},{"name":"@upstash/context7-mcp","changed":0,"same":9,"unknown":0},{"name":"mcp-server-git","changed":0,"same":1,"unknown":1},{"name":"notes_mcp","changed":0,"same":2,"unknown":0}],
+"disks":[{"name":"0 C:","read":49466113,"write":1699476},{"name":"1 E:","read":0,"write":0}]}},
 "runtimes":[[5168,"desktop",null],[6068,"claude",null],[6860,"unknown",null],[7256,"unknown",7228],[7408,"standalone",null]],
 "opened":{"7220":"desktop"},
 "roles":["app","bridge","codex","wrapper","helper"],
@@ -6165,6 +6215,125 @@ function drawRepeated(c) {
 }
 </script>
 <script>
+// ---------- record.js
+// The short recording: 30 seconds of what the PC does, started here by a person. page.js starts it.
+"use strict";
+
+let recording = null;     // what the monitor said last
+let recordTimer = 0;
+
+const perSecond = (bytes) => gb(bytes / 1_048_576) + "/s";
+const FIGURE = {
+  cpu: ["Processor", pct], unowned: ["Unattributed CPU", pct], ram_free: ["Free RAM", gb], commit: ["Committed memory", gb],
+  pages_in: ["Pages read from disk", (v) => plain(Math.round(v)) + "/s"], pages_out: ["Pages written to disk", (v) => plain(Math.round(v)) + "/s"],
+  disk_read: ["Physical disks, read", perSecond], disk_write: ["Physical disks, written", perSecond], disk_ms: ["Time for one disk transfer", (v) => v.toFixed(1) + " ms"],
+  reads: ["Read by programs", perSecond], writes: ["Written by programs", perSecond],
+};
+const STRIPS = ["cpu", "ram_free", "pages_in", "disk_read"];  // the figures with a small chart
+const RECORDED = {
+  none: "", running: "Recording.", done: "", cancelled: "Cancelled. Nothing was kept.",
+  left: "It ended because no page asked for it any more. Nothing was kept.",
+  slept: "It ended because the PC slept. Nothing was kept.",
+  failed: "It ended because the PC could not be read. Nothing was kept.",
+};
+const HINT = {
+  cpu: "The processor was at 90% or more in some second. Look at the rows with the most CPU.",
+  unowned: "At least 10% of the processor use is unattributed. Programs that start and end within a second can be a reason, and so can Windows itself.",
+  paging: "Windows read many pages from disk while little RAM was free. Look at the rows that hold the most private RAM.",
+  disk: "A disk transfer took 25 ms or more on average in some second. Look at the rows that read and wrote the most.",
+  calm: "Nothing stood out in these seconds.",
+};
+const show = (f, v) => (v === null ? "Not known" : FIGURE[f][1](v));
+
+// One figure over the seconds. A second without a figure is a gap.
+function strip(f, steps) {
+  const width = 380, height = 84, known = steps.map((s) => s[f]).filter((v) => v !== null), of = [];
+  let to = 0;
+  for (const s of steps) of.push({ from: to, to: (to += s.s), value: s[f] });
+  const x = charts.scaleX(0, to, 0, width), y = charts.scaleY(Math.max(f === "cpu" ? 100 : 1, ...known), 6, height - 2);
+  const high = known.length ? "highest " + show(f, Math.max(...known)) + ", lowest " + show(f, Math.min(...known)) : "not known";
+  return el("div", {}, el("p", { class: "sub" }, FIGURE[f][0] + ", " + high),
+    el("div", { class: "small-chart" }, svg("svg", { viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: "none", role: "img", "aria-label": FIGURE[f][0] + ": " + high },
+      ...charts.runs(of, (s) => s.value !== null).flatMap((run) => [
+        svg("path", { d: charts.area(run, () => 0, (s) => s.value, x, y), class: "wash" }), svg("path", { d: charts.line(run, (s) => s.value, x, y), class: "line" })]))));
+}
+
+// The name comes from the list, so that a title that was forgotten is not shown here either.
+function recordedRow(r) {
+  const row = page.rows.find((x) => x.kind === r.kind && x.key === r.key);
+  const name = row ? row.label : r.kind === "program" ? r.key : r.kind === "session" ? "A session that has ended" : "Something that has ended";
+  return el("tr", {}, el("td", { class: "name" }, el("div", { class: "title" }, name)), cell(show("cpu", r.cpu), true), cell(gb(r.reads / 1_048_576), true), cell(gb(r.writes / 1_048_576), true),
+    cell(row ? el("button", { class: "btn small", type: "button", "data-focus": "rec" + r.kind + "|" + r.key, "aria-label": "Show the row of " + name, onclick: () => showRow(row) }, "Show row") : "", true));
+}
+
+function recordedSeconds(steps) {
+  const all = Object.keys(FIGURE);
+  return el("table", {}, el("thead", {}, el("tr", {}, head("Until"), ...all.map((f) => head(FIGURE[f][0], true)))),
+    el("tbody", {}, ...steps.map((s) => el("tr", {}, el("td", { class: "num when" }, new Date(s.at_ms).toLocaleTimeString() + (s.late ? ", after " + s.s.toFixed(1) + " s" : "")),
+      ...all.map((f) => cell(show(f, s[f]), true))))));
+}
+
+function drawRecording() {
+  const r = recording, running = r !== null && r.state === "running", done = r && r.result;
+  const focused = document.activeElement && document.activeElement.dataset.focus;
+  $("recordStart").disabled = running || !page;
+  $("recordCancel").hidden = !running;
+  $("recordSaid").textContent = !r ? "" : running
+    ? "Recording, " + Math.round(r.covered_s) + " of " + r.planned_s + " seconds." + (r.last ? " Processor " + show("cpu", r.last.cpu) + ", free RAM " + show("ram_free", r.last.ram_free) + ", disks read " + show("disk_read", r.last.disk_read) + "." : "")
+    : done ? "Recorded " + Math.round(r.covered_s) + " seconds until " + new Date(done.steps[done.steps.length - 1].at_ms).toLocaleTimeString() + ". It is dropped " + Math.round(r.kept_s / 60) + " minutes after its end." : RECORDED[r.state];
+  $("recorded").hidden = !done;
+  if (!done) return void $("recorded").replaceChildren();
+  const tools = done.tools.map((t) => el("tr", {}, el("td", { class: "name" }, t.name), cell(plain(t.changed), true), cell(plain(t.same), true), cell(plain(t.unknown), true)));
+  $("recorded").replaceChildren(
+    el("h3", {}, "What to look at next"),
+    el("ul", { class: "plainlist" }, ...done.hints.map((h) => el("li", {}, HINT[h]))),
+    el("p", { class: "note" }, "This says what happened in the same seconds, and not what caused it." +
+      (done.late ? " " + many(done.late, "step") + " took longer than planned, so a short burst in it looks lower." : "") + " One reading took " + Math.round(done.took_ms) + " ms."),
+    el("div", { class: "duo" }, ...STRIPS.map((f) => strip(f, done.steps))),
+    el("div", { class: "scroll", role: "region", "aria-label": "Figures of the recording", tabindex: "0" }, el("table", {},
+      el("thead", {}, el("tr", {}, head("Figure"), head("Average", true), head("Highest", true), head("Lowest", true), head("Not known for", true))),
+      el("tbody", {}, ...Object.keys(FIGURE).map((f) => {
+        const v = done.figures[f];
+        return el("tr", {}, el("td", { class: "name" }, FIGURE[f][0]), cell(show(f, v.average), true), cell(show(f, v.high), true), cell(show(f, v.low), true), cell(v.missing_s ? Math.round(v.missing_s) + " s" : "–", true));
+      })))),
+    el("p", { class: "note" }, "What programs read and wrote includes files that were in memory already, the network, and other programs. It is therefore not the same as the physical disks." +
+      (done.disks.length ? " The disks one by one, on average: " + done.disks.map((d) => d.name + " read " + perSecond(d.read) + " and written " + perSecond(d.write)).join("; ") + ". The figures above are their total." : "")),
+    el("h3", {}, "Rows that did the most"),
+    el("div", { class: "scroll", role: "region", "aria-label": "Rows that did the most", tabindex: "0" }, el("table", {},
+      el("thead", {}, el("tr", {}, head("Row of the list"), head("CPU, average", true), head("Read", true), head("Written", true), el("td", {}))), el("tbody", {}, ...done.rows.map(recordedRow)))),
+    ...(tools.length ? [el("h3", {}, "Tools that Codex started"),
+      el("p", { class: "note" }, "Without change means no processor time and nothing read or written in any of these seconds. Such a copy can still be waiting for its next task."),
+      el("div", { class: "scroll", role: "region", "aria-label": "Copies with and without change", tabindex: "0" }, el("table", {},
+        el("thead", {}, el("tr", {}, head("Tool or program"), head("Copies with a change", true), head("Without change", true), head("Not known", true))), el("tbody", {}, ...tools)))] : []),
+    el("details", { class: "figures", id: "recordTable" }, el("summary", {}, "Show every second"), el("div", { class: "scroll tall" }, recordedSeconds(done.steps))));
+  again(focused);
+}
+
+// Ask while one runs. A page that stops asking ends it.
+async function followRecording(work) {
+  clearTimeout(recordTimer);
+  try {
+    recording = await work();
+  } catch (e) {
+    recording = null;
+    drawRecording();
+    $("recordSaid").textContent = e.closed ? "The monitor does not answer." : e.message;
+    return;
+  }
+  drawRecording();
+  const next = recording.state === "running" ? 1_000 : recording.result ? 60_000 : 0;  // a finished one is dropped after a while
+  if (next) recordTimer = setTimeout(() => followRecording(api.recording), next);
+}
+
+function startRecord() {
+  $("recordStart").addEventListener("click", () => followRecording(() => api.record("start")));
+  $("recordCancel").addEventListener("click", async () => {
+    await followRecording(() => api.record("cancel", recording && recording.id));
+    $("recordStart").focus();
+  });
+}
+</script>
+<script>
 // ---------- settings.js
 // The settings panel. It is filled when it opens. After a save only the part that was saved is
 // drawn again, so that nothing a person typed elsewhere gets lost. page.js starts it.
@@ -6716,7 +6885,8 @@ function redraw() {
   if (now) scrollBy(0, now.getBoundingClientRect().top - was);
   drawSlowdowns();
   drawActivity();
-  for (const id of ["busiestPart", "listPart", "activityPart"]) $(id).hidden = false;
+  if ($("recordPart").hidden) followRecording(api.recording);  // one may run already, started before a reload
+  for (const id of ["busiestPart", "recordPart", "listPart", "activityPart"]) $(id).hidden = false;
   tick();
 }
 
@@ -6988,6 +7158,7 @@ setInterval(() => { if (!reads() || Date.now() - looked > ALIVE_MS) api.alive().
 setInterval(tick, 5_000);
 startHistory();
 startSettings();
+startRecord();
 load(false);
 </script>
 </body>

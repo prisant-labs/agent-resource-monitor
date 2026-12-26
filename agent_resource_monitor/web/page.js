@@ -423,7 +423,8 @@ function redraw() {
   if (now) scrollBy(0, now.getBoundingClientRect().top - was);
   drawSlowdowns();
   drawActivity();
-  for (const id of ["busiestPart", "listPart", "activityPart"]) $(id).hidden = false;
+  if ($("recordPart").hidden) followRecording(api.recording);  // one may run already, started before a reload
+  for (const id of ["busiestPart", "recordPart", "listPart", "activityPart"]) $(id).hidden = false;
   tick();
 }
 
@@ -695,4 +696,5 @@ setInterval(() => { if (!reads() || Date.now() - looked > ALIVE_MS) api.alive().
 setInterval(tick, 5_000);
 startHistory();
 startSettings();
+startRecord();
 load(false);

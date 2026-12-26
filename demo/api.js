@@ -218,6 +218,19 @@ const sample = (data, clock) => {
     return { ...out, at_ms, recorder: { ...out.recorder, last_ms: at_ms - (data.page.at_ms - data.page.recorder.last_ms) } };
   }
 
+  // The recording is always the same one. Its seconds appear one after the other.
+  const took = { id: 0, state: "none", begun: 0 };
+  function recorded() {
+    const { result, ...of } = present(data.recording), none = { ...of, id: took.id, state: took.state, covered_s: 0, last: null, result: null };
+    if (took.state === "running" && clock() - took.begun >= 1000 * of.covered_s) took.state = "done";
+    if (took.state === "done") return clock() - took.begun > 1000 * (of.covered_s + of.kept_s) ? { ...none, state: (took.state = "none") } : { ...of, id: took.id, result };
+    if (took.state !== "running") return none;
+    const seen = [];
+    let s = 0;
+    for (const step of result.steps) if ((s += step.s) <= (clock() - took.begun) / 1000) seen.push(step);
+    return { ...none, covered_s: sum(seen, (step) => step.s), last: seen[seen.length - 1] || null };
+  }
+
   // ---------- the requests ----------
 
   const refuse = (text) => { throw new Error(text); };
@@ -236,6 +249,12 @@ const sample = (data, clock) => {
     view: async (choices) => { Object.assign(view, choices); return {}; },
     history: async (days) => present(data.history[days]),
     lines: async () => present(data.lines),
+    recording: async () => recorded(),
+    record: async (what) => {
+      if (what === "start" && recorded().state !== "running") Object.assign(took, { id: took.id + 1, state: "running", begun: clock() });
+      if (what === "cancel" && recorded().state === "running") took.state = "cancelled";
+      return recorded();
+    },
     settings: async () => copy(settings),
     setting: async (key, value) => {
       const s = settings.numbers.find((n) => n.key === key);

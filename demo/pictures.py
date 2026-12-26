@@ -187,6 +187,29 @@ def check_combined(p):
     p.click("#repeatedName")
 
 
+def check_recording(browser, address):
+    """The short recording: start it with a key, cancel it, and read a finished one. On a page of its own, whose clock can jump."""
+    watch = Watch(browser, address)
+    p = watch.page
+    p.clock.install()
+    p.goto(address)
+    p.wait_for_selector("#recordPart:visible")
+    p.locator("#recordStart").focus()
+    p.keyboard.press("Enter")
+    p.wait_for_function("document.getElementById('recordSaid').textContent.startsWith('Recording, ')")
+    p.click("#recordCancel")
+    p.wait_for_function("document.getElementById('recordSaid').textContent.startsWith('Cancelled')")
+    need("After a cancel", (p.locator("#recorded").is_visible(), p.evaluate("document.activeElement.id")), (False, "recordStart"))
+    p.click("#recordStart")
+    p.wait_for_function("document.getElementById('recordSaid').textContent.startsWith('Recording, ')")
+    p.clock.fast_forward(40_000)
+    p.wait_for_selector("#recorded table")
+    text = p.text_content("#recorded")
+    need("It names no cause, shows a gap, and has its charts", ("not what caused it" in text, "Not known" in p.text_content("#recorded .scroll"), p.locator("#recorded .small-chart").count()), (True, True, 4))
+    need("Nothing to stop in it", p.locator("#recorded [data-stop], #recorded [data-pid]").count(), 0)
+    need("What went wrong in a recording", watch.bad, [])
+
+
 def check_escape(p):
     """Escape does not close the question during a stop, and the result appears even if something else closes it."""
     p.evaluate("""() => {
@@ -293,6 +316,7 @@ def check_demo(browser, address):
     p.wait_for_selector(".owners")
     need("A reload brings everything back", state(), (gb, rows, held))
     need("What went wrong in the demo", watch.bad, [])
+    check_recording(browser, address)
 
 
 def check_site(browser, address):

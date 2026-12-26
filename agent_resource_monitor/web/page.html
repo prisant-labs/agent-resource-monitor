@@ -11,6 +11,7 @@
 <script src="/charts.js" defer></script>
 <script src="/history.js" defer></script>
 <script src="/combined.js" defer></script>
+<script src="/record.js" defer></script>
 <script src="/settings.js" defer></script>
 <script src="/page.js" defer></script>
 </head>
@@ -73,6 +74,17 @@
       <p class="note" id="repeatedNote"></p>
       <div class="scroll" id="repeated" role="region" aria-label="Tools that Codex started" tabindex="0"></div>
     </details>
+  </section>
+
+  <section id="recordPart" hidden>
+    <h2>Record 30 seconds</h2>
+    <p class="note">A sample every few minutes misses short bursts. This looks once a second at the processor, paging and the disks. It is kept in memory only, and it stops nothing.</p>
+    <div class="entry">
+      <button class="btn" type="button" id="recordStart">Start recording</button>
+      <button class="btn" type="button" id="recordCancel" hidden>Cancel</button>
+      <span id="recordSaid" role="status"></span>
+    </div>
+    <div id="recorded" hidden></div>
   </section>
 
   <section id="listPart" hidden>

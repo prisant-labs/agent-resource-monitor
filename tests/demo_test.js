@@ -17,8 +17,13 @@ async function main() {
   const { data, runs, later } = JSON.parse(fs.readFileSync(0, "utf8"));
   const out = [];
   for (const steps of runs) {
-    const api = sample(data, () => data.page.at_ms + later), answers = [];
+    let passed = 0;
+    const api = sample(data, () => data.page.at_ms + later + passed), answers = [];
     for (const [request, ...given] of steps) {
+      if (request === "pass") {  // time, and no request
+        passed += given[0];
+        continue;
+      }
       answers.push(await api[request](...given).then((answer) => ({ answer }), (e) => ({ error: e.message })));
     }
     out.push(answers);

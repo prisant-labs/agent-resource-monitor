@@ -113,6 +113,18 @@ This part of the page adds up the processes of ChatGPT and Codex, in whichever r
 - **What started a process is not who uses it now.** When the launcher has ended or is not known, the page says so and does not guess.
 - **It counts a program only for a reason:** its exact name, its place below Codex or the app, or the exact shape of the Codex plugin's server. A program or browser that a person opened from there is named and not counted.
 
+### The short recording
+
+A sample every few minutes cannot show a burst of a few seconds. A person can therefore start a recording of 30 seconds on the page. The recorder never does this by itself.
+
+- **It reads less than a sample does, once a second:** the PC's totals, Windows' own process table, and Windows' counters for paging and for the physical disks. It opens no process and starts no program. From the table it takes the start time, the processor time, and how much each process has read and written in all. It never sees which files.
+- **It holds everything in memory.** Nothing goes into the database, the log or a file. A finished recording is dropped after 10 minutes, or when the screen closes. One that did not finish is dropped at once.
+- **It holds no titles.** It names rows by their kind and number, and the page finds the names in its own list. A name that was forgotten meanwhile is not shown.
+- **Only one runs at a time.** It ends by itself after 30 seconds. It also ends when a person cancels it, when no page has asked for it for 10 seconds, when the PC sleeps, and when a reading fails.
+- **It needs the token,** like every other request, and `POST` with JSON to start or cancel.
+- **It cannot stop anything,** and a stop never waits for it.
+- **It does not say what caused something.** It shows what happened in the same seconds. What could not be read is said to be unknown, and a tool without any change may still be needed.
+
 ## Rules for stopping
 
 The screen can stop any row of its list, or one process of a row, one at a time. Some things can never be stopped, and whatever can lose work needs a second yes.
