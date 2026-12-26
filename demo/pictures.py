@@ -237,6 +237,58 @@ def check_recording(browser, address):
     need("What went wrong in a recording", watch.bad, [])
 
 
+def check_listed(p):
+    """When a newer page cannot be drawn, the old list stays. Its Stop buttons have to name the page that they show."""
+    got = p.evaluate("""async () => {
+      const real = { page: api.page, ask: api.ask, cancel: api.cancel, drawRow }, out = [];
+      const row = page.rows.find((r) => r.label === "Speed up the search page"), key = list.id(row);
+      const button = (part) => [...document.querySelectorAll("#list [data-stop]")].find((b) =>
+        part ? b.dataset.focus.startsWith("stop" + key + "|") : b.dataset.focus === "stop" + key);
+      const closed = () => new Promise((done) => {
+        document.getElementById("ask").addEventListener("close", done, { once: true });
+        document.getElementById("ask").close();
+      });
+      let asked = null;
+      api.ask = async (id, pid) => { asked = id; return { ...await real.ask(id, pid), page: "question of " + id }; };
+      api.cancel = async () => {};
+      const look = async () => {
+        const said = [page.id];
+        button(false).click();
+        said.push(asking.page);
+        await closed();
+        button(true).click();
+        for (let i = 0; !asking; i++) {
+          if (i > 1000) throw new Error("no question about the process");
+          await new Promise((done) => setTimeout(done, 5));
+        }
+        said.push(asked, asking.page);
+        await closed();
+        out.push(said);
+      };
+      const read = async (id) => {
+        api.page = async (fresh) => ({ ...await real.page(fresh), id });
+        await load(false);
+      };
+      open.add(key);
+      await read("first");
+      await look();
+      drawRow = () => { throw new TypeError("a row that cannot be drawn"); };
+      await read("second");
+      out.push(document.getElementById("notice").textContent.startsWith("This page could not be updated"));
+      await look();
+      drawRow = real.drawRow;
+      await read("third");
+      await look();
+      open.delete(key);
+      api.page = real.page; api.ask = real.ask; api.cancel = real.cancel;
+      await load(false);
+      return out;
+    }""")
+    need("The newest page, and the page that each Stop button names", got,
+         [["first", "first", "first", "question of first"], True, ["second", "first", "first", "question of first"],
+          ["third", "third", "third", "question of third"]])
+
+
 def check_escape(p):
     """Escape does not close the question during a stop, and the result appears even if something else closes it."""
     p.evaluate("""() => {
@@ -314,6 +366,7 @@ def check_demo(browser, address):
 
     check_combined(p)
     check_pointer(p)
+    check_listed(p)
     check_escape(p)
 
     p.click("#openSettings")

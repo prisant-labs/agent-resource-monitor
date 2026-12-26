@@ -5,7 +5,8 @@
 const REFRESH_MS = 30_000;
 const ALIVE_MS = 60_000;
 
-let page = null;          // what is drawn now
+let page = null;          // the newest reading
+let listed = null;        // the number of the page that the list shows. An error can leave an older list there
 let busy = false;         // a reading is under way
 let closed = false;       // the server did not answer the last time
 let asking = null;        // {target, page, at} while the question is open
@@ -90,7 +91,7 @@ const COLUMNS = 9;
 function stopCell(t) {
   if (t.problems.length) return cell(el("span", { class: "why" }, t.problems[0]), true);
   return cell(el("button", { class: "btn small", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + list.id(t),
-    "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, page.id) }, "Stop…"), true);
+    "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, listed) }, "Stop…"), true);
 }
 
 // Rows that gather processes of one name, which are no tree.
@@ -228,6 +229,7 @@ function drawList(hold) {
     el("thead", {}, el("tr", {}, head("Name"), head("Status"), sortHead("Idle for", "idle"), head("Processes", true),
       sortHead("Committed", "commit"), head("Last 24 h"), sortHead("Would free", "free"), sortHead("CPU", "cpu"), el("td", {}))), ...bodies)
     : el("p", { class: "empty" }, "Nothing matches."));
+  listed = page.id;  // only now, so that a Stop button never sends a newer number than its row shows
   // When its row is gone, the focus must not land on another row's button.
   if (!again(focused) && inside) $("list").focus({ preventScroll: true });
 }
@@ -523,7 +525,7 @@ async function askPart(pid) {
   const mine = ++wanted;
   let target;
   try {
-    target = await api.ask(page.id, pid);
+    target = await api.ask(listed, pid);
   } catch (e) {
     if (mine !== wanted || asking) return;
     if (e.closed) return gone();

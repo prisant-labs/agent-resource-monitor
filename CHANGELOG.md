@@ -34,6 +34,10 @@ All notable changes to this project are documented in this file. The format foll
 - Reading the list of processes takes a fraction of a second and no longer several seconds. The recorder uses less of your PC, and the page and each stop answer sooner. If the fast way fails or takes longer than 20 seconds, the tool reads the list as before, and the activity log says so once a day. For an administrator, the tool always reads it as before.
 - A program is now judged by the folder where its file really is, and no longer by the link that it was started through. If the file is in the Windows folder, the program cannot be stopped by its name. If only the link is there, it now can.
 
+### Fixed
+
+- When a newer reading could not be drawn, the older list stayed on the page, but its Stop buttons named the newer reading. The check before a stop then compared with something you had not seen. They now name the reading that the list shows.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
