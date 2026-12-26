@@ -261,6 +261,8 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   .owners > thead > tr > :last-child { background: var(--surface-2); }
   .procs tr > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line-soft); }
   .owners .why { max-width: 104px; }
+  .facts.wide { grid-template-columns: max-content auto; justify-content: start; gap: 4px 24px; }
+  .facts.wide dt, .facts.wide dd { grid-row: auto; }
 }
 @media (max-width: 640px) {
   .folders button { grid-template-columns: minmax(0, 1fr) 76px 84px; }

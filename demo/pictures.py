@@ -157,8 +157,24 @@ def set_number(p, key, value):
     p.click("#closeSettings")
 
 
+# The names of the figures that do not stand below or beside their name, or that are cut off.
+ASTRAY = """() => {
+  const edge = document.getElementById("combinedPart").getBoundingClientRect().right + 1;
+  return [...document.querySelectorAll("#combinedFacts dt")].filter((dt) => {
+    const a = dt.getBoundingClientRect(), b = dt.nextElementSibling.getBoundingClientRect();
+    const below = Math.abs(a.left - b.left) < 2 && b.top >= a.bottom - 1, beside = b.left >= a.right - 1 && b.top < a.bottom && a.top < b.bottom;
+    return !(below || beside) || Math.max(a.right, b.right) > edge;
+  }).map((dt) => dt.textContent);
+}"""
+
+
 def check_combined(p):
     """ChatGPT and Codex together: it leads to a row of the list, keeps the focus, and stops nothing."""
+    before = p.viewport_size
+    for width in (390, 640, 800, 1000, 1180):
+        p.set_viewport_size({"width": width, "height": 800})
+        need("Figures of the summary away from their names at %d" % width, p.evaluate(ASTRAY), [])
+    p.set_viewport_size(before)
     need("Buttons to stop something in the summary", p.locator("#combinedPart [data-stop], #combinedPart [data-pid]").count(), 0)
     arrow = p.locator("[data-focus='originclaude']")
     arrow.focus()
