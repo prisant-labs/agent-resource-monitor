@@ -23,7 +23,7 @@ APPS = ("session", "codex", "browser", "claude-desktop")  # rows that hold a per
 CONSOLES = {"conhost.exe", "openconsole.exe"}
 # Every risk that a person can accept, and every way a stop can end. tests/test_words.py fails when
 # the code uses one that is not here.
-RISKS = ("working", "unknown", "codex", "unsaved", "below")
+RISKS = ("working", "unknown", "codex", "unsaved", "commands", "below")
 OUTCOMES = ("started", "stopped", "partly stopped", "refused", "cancelled")
 # Every reason why something can never be stopped. They are logged, so none quotes a title or a folder.
 LIMITS = {
@@ -44,6 +44,7 @@ WINDOW_INSIDE = "A browser window or the Claude app was opened from it, and woul
 TAB_INSIDE = "It is part of a browser window or of the Claude app. Unsaved work in it is lost, and this tool cannot see whether there is any."
 PART_OF_CODEX = "It is part of Codex. A task may be using it, and this tool cannot see that."
 CODEX_INSIDE = "Codex is running here. A task may be using it, and this tool cannot see that."
+BASH_STARTED = "Git Bash started programs for it. They would end too, and what they are doing is lost."
 ALSO_RUNNING = "It is also running %s. That can be background work, and it would end too."
 ALSO_HOLDS = "It also contains %s, which would close."
 SCRIPT_USES_IT = "A running script or session may still be using it."
@@ -78,6 +79,11 @@ class Now:
     @functools.cached_property
     def kids(self):
         return owners.children_map(self.procs)
+
+    @functools.cached_property
+    def newest(self):
+        """When the youngest process of this reading started. Whatever is older was running by then."""
+        return max((r["start"] for r in self.procs.values()), default=0)
 
     @functools.cached_property
     def _elsewhere(self):
@@ -241,6 +247,11 @@ def risks(target, now):
             add("unsaved", "It may hold unsaved work.", TAB_INSIDE)  # such as one tab
         elif any(owners.is_own_app(procs[p]) for p in pids):
             add("unsaved", WINDOW_INSIDE, WINDOW_INSIDE)
+    # Windows does not know that these belong to it, so a person may not expect them here either. A session
+    # at work starts commands all the time, and its own risk speaks of that already.
+    quiet = kind == "leftover" or bool(row["session"]) and row["session"]["status"] == "idle"
+    if quiet and owners.through_bash(procs, pids):
+        add("commands", "Git Bash started programs for it that are still running.", BASH_STARTED)
     below = collections.Counter(k for k, _ in now.apps_below(target))
     if below:
         names = [("%d Claude session" + ("s" if below["session"] > 1 else "")) % below["session"]] if below["session"] else []
@@ -332,8 +343,9 @@ def identity(target, now):
     """What must not change between drawing the page and stopping, and the risks that the question named."""
     procs, row = now.procs, row_of(target)
     s, start = row["session"], lambda p: (p, procs[p]["start"])
-    return {"name": procs[target["pids"][0]]["name"], "root": None if target["kind"] in BY_NAME else start(target["pids"][0]),
+    return {"row": ident(row), "newest": now.newest, "name": procs[target["pids"][0]]["name"], "root": None if target["kind"] in BY_NAME else start(target["pids"][0]),
             "pids": {start(p) for p in target["pids"]},
+            "commands": {start(p) for p in owners.through_bash(procs, target["pids"])},
             "session": start(row["pids"][0]) if s else None,
             "idle": bool(s) and s["status"] == "idle",
             "status_at": s["status_at_ms"] if s else None,
@@ -357,11 +369,19 @@ def changes(then, now, accepted):
     """Reasons that what the person confirmed is no longer what is there."""
     if then["root"] != now["root"]:
         return ["It was restarted after this page was drawn."]
+    if then["row"] != now["row"]:  # the question gave the terms of another row
+        return ["It belongs to something else than when this page was drawn."]
     out = []
     if then["idle"] and then["status_at"] != now["status_at"]:
         out.append("Its status changed after this page was drawn.")
-    if now["pids"] - then["pids"] and accepted.isdisjoint(GROWS):
+    new = now["pids"] - then["pids"]
+    if "commands" in accepted:  # a loop in Git Bash starts its next command at any moment, but nothing else is to be expected
+        new -= now["commands"]
+    if new and accepted.isdisjoint(GROWS):
         out.append("It started something after this page was drawn. If this keeps happening, it is still doing work.")
+    # Whoever accepts new processes accepts what the target starts, and not what ran elsewhere before.
+    if any(start <= then["newest"] for _, start in now["pids"] - then["pids"]):
+        out.append("Something that was running already belongs to it only since this page was drawn.")
     if now["apps_below"] - then["apps_below"] or now["guests"] - then["guests"]:
         out.append("Another session or app was started from it after this page was drawn.")
     return out
@@ -406,6 +426,8 @@ def run(con, key, then, look, status_now, me, accept=(), only=None, hold=machine
     only: for tests. When given, nothing but these processes and what is below them can ever be stopped.
     """
     accepted = set(accept) & then["risks"]  # nobody can accept what the question did not name
+    # Work that was accepted includes its commands. They get a risk of their own once the session is idle.
+    covered = accepted | ({"commands"} if accepted & {"working", "unknown"} else set())
 
     def note(outcome, **more):
         return log(con, key, outcome, name=then["name"], **more)
@@ -436,13 +458,13 @@ def run(con, key, then, look, status_now, me, accept=(), only=None, hold=machine
     pids = target["pids"]
     there = risks(target, now)
     why = [*problems(target, now, store.settings(con)["never_stop"], me), *changes(then, identity(target, now), accepted),
-           *(r["why"] for r in there if r["code"] not in accepted)]
+           *(r["why"] for r in there if r["code"] not in covered)]
     if only is not None and outside(procs, pids, only):
         why.append("This copy of the monitor may only stop its own test processes.")
     if why:
         return refuse(why, pids=pids)
 
-    said = agreed({r["code"] for r in there})
+    said = agreed({r["code"] for r in there} & accepted)
     held = {}
     try:
         try:
@@ -481,6 +503,9 @@ def run(con, key, then, look, status_now, me, accept=(), only=None, hold=machine
             if h is not None:
                 h.close()
     outcome = "partly stopped" if failed else "stopped"
+    left = sum(1 for p, start in then["pids"] if p not in held and p in procs and procs[p]["start"] == start)
+    if left:  # such as when Git Bash's list could not be read this time
+        failed.append("%d of the processes in the question no longer belonged to it and went on." % left)
     unlogged = settle(row, outcome, detail=said + failed)
     return {"outcome": outcome, "problems": failed + unlogged, "ended": len(ended), "free_mb": free,
             "commit_mb": sum(procs[p]["priv"] for p in ended), "pids": {(p, procs[p]["start"]) for p in pids},

@@ -42,7 +42,7 @@ def setUpModule():
     """One sample PC for all tests here. Every way to the real PC is blocked while it is built."""
     global world, pc, monitor, con, data, real
     blocked = [mock.patch.object(machine, name, not_here) for name in (
-        "read", "read_processes", "read_gpu", "totals", "memory_totals", "cpu_totals", "wall_ft", "uss_mb", "hold", "notify", "_powershell")]
+        "read", "read_processes", "read_gpu", "bash_parents", "totals", "memory_totals", "cpu_totals", "wall_ft", "uss_mb", "hold", "notify", "_powershell")]
     blocked += [mock.patch.object(machine, "awake_clock", lambda: 0), mock.patch.object(sessions, "read", not_here)]
     blocked += [mock.patch.object(paths, name, not_here) for name in ("data_dir", "db_path", "log_path", "lock_path", "claude_sessions_dir")]
     for b in blocked:

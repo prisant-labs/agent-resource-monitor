@@ -12,7 +12,21 @@ This page says what the tool may read, store and do. A change that breaks a rule
 - `~/.claude/sessions/*.json`, the small files Claude Code writes for each running session. It never opens the `.key` files beside them.
 - The private memory of the processes in sessions, leftovers and Codex, and of a process that a person asks to stop, to show what stopping them would free.
 - Command lines, in memory only, to tell what kind of program a process is.
+- Git Bash's own list of the programs that it runs for you, as described below. It holds process numbers and the paths of programs, and no arguments.
 - By the tray program only: the list of installed browsers in the Windows registry, the state of the recorder's scheduled task, and whether Windows starts the tray program at sign-in.
+
+It never reads the environment variables of another process, because they can hold passwords and keys.
+
+### Git Bash's list
+
+When Git Bash starts one of its own programs, such as `timeout.exe` or another `bash.exe`, a process in between exits at once. Windows then names a parent that no longer exists, and everything below that program is cut off from its session. Only Git Bash still knows which program really started it. Other programs that Git Bash starts, such as `node.exe`, keep their parent in Windows, and nothing changes for them.
+
+On this page, a **command** is a program whose parent only Git Bash's list knows, and everything below it.
+
+- **It starts one program for this,** `ps.exe` of Git for Windows, once for each reading of the PC. It starts it only while a program from the same folder is running.
+- **It has to be the Git that was installed for the whole PC.** Its installer enters the folder in the part of the registry that only an administrator can change. The folder must also be below Program Files, and must not lead somewhere else. Any other Git, and MSYS2, is left out.
+- **It gets no window, no input and two seconds.** If it is missing or slow, or prints anything unexpected, its list is not used. The tool then knows only the parents that Windows names.
+- **Nothing from the list is stored.** It only decides which row a process belongs to.
 
 ## What it stores
 
@@ -53,6 +67,13 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 
 Windows reuses process numbers, so a number alone never identifies a process. The tool uses the number together with the start time, and both must match within one millisecond. A process counts as a child only when its parent started before it, or at most one second after it, because a clock correction can make a child look older.
 
+A parent from Git Bash's list counts only where Windows names no parent that is still running. Each of these must hold as well:
+
+- Both processes have the program names that the list gives them.
+- Both still have the start time from the process table after the list was read. Their numbers were therefore not given to other programs in between.
+- The parent started before the child, without the second of tolerance.
+- The link does not close a circle.
+
 ## The screen
 
 `python -m agent_resource_monitor screen` starts a small web server and opens its page.
@@ -77,7 +98,7 @@ The screen can stop any row of its list, or one process of a row, one at a time.
 2. Every check runs again at the moment of the stop, not only when the page was drawn.
 3. A stop ends an explicit list of processes. All of them are opened and checked before the first one is ended. Each start time is checked on an open handle, and the stop goes through that same handle, so a reused number can never be hit. If one cannot be opened, nothing is ended.
 4. `taskkill /T` is never used. It can follow a reused number into an unrelated program.
-5. **A stop never leaves its row.** For one process, it ends that process and what is below it in the same row. What was started from it but belongs to another row is named in the question and goes on. Ending a launcher therefore does not close the programs that it opened. A program may still close by itself when the one that started it is gone.
+5. **A stop never leaves its row.** For one process, it ends that process and what is below it in the same row. What was started from it but belongs to another row is named in the question and goes on. Ending a launcher therefore does not close the programs that it opened. A program may still close by itself when the one that started it is gone. The commands of a session belong to its row and end with it. The exceptions are a browser that a person uses and the Claude app. When only Git Bash's list ties them to the session, they keep their own row and go on.
 6. A row that gathers processes by name, such as `python.exe`, ends only the processes that were on the page, and what these have started under the same name since.
 7. Children end first, so that nothing is orphaned when a stop fails half-way. With an accepted risk the parents end first, because a program at work would start its children again.
 8. Every stop, refusal and cancellation goes into the activity log, which is never deleted. A stop is written down before it begins. Accepted risks are logged as fixed words. A request that names something the screen never showed is refused without a row. So is an answer to a page or question that more than 200 newer ones have replaced.
@@ -103,6 +124,7 @@ The question names each of these risks, and **Stop** works only after a box is t
 | `unknown` | The status of the session is not known, or a Claude program without a readable session file would end |
 | `codex` | It is Codex in use, or a part of it, or a part of a session that has Codex in it or was started by it. The tool cannot see whether a task is running. For a whole session or a leftover, the question names Codex without asking for this |
 | `unsaved` | It is a browser, the Claude app or another program, or a part of one, or a browser window or the Claude app was opened from it. The program is not asked to close, so unsaved work is lost |
+| `commands` | An idle session or a leftover, or a part of one, has commands that would end too. For a session at work, `working` covers this, also when the session becomes idle before the stop. Programs that Windows itself ties to the session do not count here. The question names them without asking for this |
 | `below` | Another session, Codex, a browser or the Claude app was started from it. That may end too, or be left running. A browser that a script runs does not count here, and the question names it as something that goes on |
 
 ### What must not have changed
@@ -111,8 +133,11 @@ Each question about one process has a number of its own. What another window ask
 
 - A target that was restarted is refused.
 - A session that was idle in the question must still be idle, with the same time of its last change, whatever else was accepted. This is read once more after the stop is written down, right before the first process ends.
-- A new process prevents the stop, unless `working`, `unknown`, `codex` or `unsaved` was accepted. Programs at work start processes all the time. What the listed processes started in the same row then ends too, and the question says so.
+- A new process prevents the stop, unless `working`, `unknown`, `codex` or `unsaved` was accepted. With `commands` accepted, only a new command does not prevent it. Programs at work start processes all the time. What the listed processes started in the same row then ends too, and the question says so.
 - A session or app, Codex included, that was started from the target since the question was opened prevents the stop, whatever was accepted. It does not matter whether it would end or go on.
+- A process that was already running when the question was drawn, but was not in it, prevents the stop, whatever was accepted. This happens when Git Bash's list could be read only the second time.
+- A process that now belongs to another row than in its question is refused.
+- A process that was in the question and no longer belongs to the target goes on. This happens when Git Bash's list cannot be read the second time. The result says how many go on.
 
 An idle session can still have background work under it. The question names whatever is not a known helper server, and says so when a leftover may still be in use.
 
@@ -121,6 +146,8 @@ An idle session can still have background work under it. The question names what
 - A session file that cannot be read is skipped and noted as an event.
 - The recorder works at normal priority. Below normal, Windows gives it no time at all while other programs use the whole processor.
 - Samples that are missing although the PC was awake are noted as an event.
+- A command that was started right before a stop can keep running, and the result does not count it. Git Bash's list no longer names a parent that has ended.
+- Without Git Bash's list, or once the shell that started a command has ended, the command appears apart from its session, as a leftover, a browser run by a script or a plain program.
 - Missing GPU counters leave the GPU figures empty. An empty figure means "not known" and is never shown as zero.
 - If the direct reading of the process table fails, takes longer than 20 seconds, or gives a result that looks wrong, PowerShell reads the table instead. That takes seconds and not a fraction of one. The recorder notes the kind of error as an event, at most once a day. PowerShell also reads it when the tool runs as administrator, because there the two ways may see different things. This is not noted.
 - If the process table cannot be read completely, or the reading takes too long, no sample is stored. The PC's totals from just before are kept instead, and the page says so. An error goes to `collector.log` beside the database.

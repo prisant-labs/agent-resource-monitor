@@ -14,10 +14,12 @@ import struct
 import subprocess
 import threading
 import time
+import uuid
+import winreg
 from dataclasses import dataclass, field
 from xml.sax.saxutils import escape
 
-from .owners import SAME_START
+from .owners import SAME_START, adopt
 
 MB = 1024 * 1024
 FILETIME_EPOCH_S = 11644473600
@@ -25,6 +27,7 @@ QUERY_TIMEOUT_S = 60
 DIRECT_TIMEOUT_S = 20
 FEWEST_READABLE = 5
 NOTIFY_TIMEOUT_S = 20
+BASH_TIMEOUT_S = 2
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # PowerShell 5.1 writes redirected output in the console's old code page. That turns a curly
@@ -559,6 +562,114 @@ def hold(row):
         raise
 
 
+# ---------- what Git Bash started ----------
+
+_BASH_HEADER = "PID PPID PGID WINPID TTY UID STIME COMMAND".split()
+# A state, the four numbers, the terminal, the user, the start, and the path of the program.
+_BASH_ROW = re.compile(r"[ SIO] *(\d+) +(\d+) +\d+ +(\d+) +\S+ +\d+ +(?:\d\d:\d\d:\d\d|[A-Z][a-z]{2} +\d+) (.+)", re.ASCII)
+_PROGRAM_FILES = ("905e63b6-c1bf-494e-b29c-65b732d3d21a", "7c5a40ef-a0fb-4bfc-874a-c0f2e0b9fa8e")  # and the one for 32 bit
+
+
+def parse_bash(text):
+    """{Windows pid: (program, parent's Windows pid, parent's program)} from the output of ps.exe -l.
+
+    One line that looks different makes the whole list worthless, because then the columns may have
+    changed. A program that has ended is called <defunct> there, which matches no process.
+    """
+    # Not splitlines(), which also breaks at characters that a folder name may hold. Such a name could forge a line.
+    lines = text.replace("\r\n", "\n").removesuffix("\n").split("\n")
+    found = [_BASH_ROW.fullmatch(line) for line in lines[1:]]
+    if lines[0].split() != _BASH_HEADER or not all(found):
+        return {}
+    rows = {int(m[1]): (int(m[2]), int(m[3]), m[4].rsplit("/", 1)[-1].lower()) for m in found}
+    if len(rows) != len(found) or len({win for _, win, _ in rows.values()}) != len(found):
+        return {}
+    return {win: (name, *rows[ppid][1:]) for ppid, win, name in rows.values() if ppid in rows}
+
+
+def _program_files():
+    """Where Windows keeps installed programs. Not from the environment, which whoever starts this tool can set."""
+    shell, ole, out = ctypes.WinDLL("shell32"), ctypes.WinDLL("ole32"), []
+    ole.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    for folder in _PROGRAM_FILES:
+        path = ctypes.c_wchar_p()
+        if shell.SHGetKnownFolderPath(uuid.UUID(folder).bytes_le, 0, None, ctypes.byref(path)) == 0:
+            out.append(path.value)
+        ole.CoTaskMemFree(path)
+    return out
+
+
+def _bash_folder(procs):
+    """The usr\\bin folder of Git for Windows whose ps.exe may be started, or None.
+
+    Only the Git that its installer entered for the whole PC, which takes an administrator, and only
+    below Program Files. A program that merely runs from a folder there does not make it trusted,
+    because some programs leave their folder open for everybody to write.
+    """
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\GitForWindows", access=winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            folder = os.path.normpath(os.path.join(winreg.QueryValueEx(key, "InstallPath")[0], "usr", "bin")).lower()
+    except OSError:
+        return None
+    if not folder.startswith(tuple(os.path.join(f, "").lower() for f in _program_files())) or os.path.realpath(folder).lower() != folder:
+        return None  # the second one is a folder that leads somewhere else
+    # Windows gives some of these paths with a .. in them.
+    running = any(os.path.dirname(os.path.normpath(r["exe"])).lower() == folder for r in procs.values() if r["exe"])
+    return folder if running and all(os.path.isfile(os.path.join(folder, name)) for name in ("ps.exe", "msys-2.0.dll")) else None
+
+
+def _bash_list(folder):
+    """What ps.exe prints, or an empty text when anything about it is odd."""
+    try:
+        # Without -a it lists the programs of this user only, and without -f it reads no arguments.
+        run = subprocess.run(
+            [os.path.join(folder, "ps.exe"), "-l"], stdin=subprocess.DEVNULL, capture_output=True, timeout=BASH_TIMEOUT_S,
+            creationflags=NO_WINDOW, cwd=folder, env={"SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"), "LC_ALL": "C.UTF-8"})
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return "" if run.returncode or run.stderr else run.stdout.decode("utf-8", "replace")
+
+
+def _started(pid):
+    """The start time of the process that has this number now, or None."""
+    api = _process_api()
+    limited, synchronize = 0x1000, 0x100000
+    handle = api.OpenProcess(limited | synchronize, False, pid)
+    if not handle:
+        return None
+    held = Held(handle, api)
+    try:
+        return None if held.exited() else held.start()
+    except StopError:
+        return None
+    finally:
+        held.close()
+
+
+def bash_parents(procs):
+    """{pid: parent's pid} as Git Bash knows them, for `owners.adopt`. Empty when nothing is certain.
+
+    When Git Bash starts one of its own programs, such as timeout.exe or another bash.exe, a process
+    in between exits at once, and Windows then names a parent that is gone.
+    """
+    try:
+        folder = _bash_folder(procs)
+        claims = parse_bash(_bash_list(folder)) if folder else {}
+
+        def same(pid, program):
+            # The list keeps a number until Git Bash notices that its program has ended, and Windows may
+            # have given it to another one by then. The name shows that. And the list is younger than the
+            # table, so only a start time read after both proves that they mean the same process.
+            row = procs.get(pid)
+            if row is None or program not in (row["name"], row["name"].removesuffix(".exe")):
+                return False
+            start = _started(pid)
+            return start is not None and abs(start - row["start"]) <= SAME_START
+        return {pid: c[1] for pid, c in claims.items() if same(pid, c[0]) and same(c[1], c[2])}
+    except Exception:  # the reading is worth having without it, as it is without the GPU
+        return {}
+
+
 def read():
     """One reading of the whole machine."""
     failed = []
@@ -568,6 +679,7 @@ def read():
     memory = memory_totals()
     # Move the awake clock back to the moment the table was read.
     lag = min(max(now - done, 0), QUERY_TIMEOUT_S * 10_000_000)
+    adopt(procs, bash_parents(procs))
     return Reading(
         procs=procs, wall_ft=now - lag, awake=awake - lag, boot=procs.get(4, {}).get("start", 0),
         idle=idle, total=total, cpus=os.cpu_count() or 1, memory=memory, gpu=read_gpu(),

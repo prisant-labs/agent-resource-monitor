@@ -15,9 +15,10 @@ SESSION_CMD = "C:\\Users\\x\\AppData\\Roaming\\Claude\\claude-code\\2.1\\claude.
 HEADLESS = 'msedge.exe --headless --remote-debugging-port=0 --user-data-dir="C:\\Users\\x\\AppData\\Local\\Temp\\hm-1"'
 
 
-def proc(pid, ppid, name, age_h=5.0, cmd="", priv=10.0, ws=8.0, cpu=0, exe="", start=None):
+def proc(pid, ppid, name, age_h=5.0, cmd="", priv=10.0, ws=8.0, cpu=0, exe="", start=None, bash=None):
+    """bash: the parent that only Git Bash knows, as `owners.adopt` leaves it in a row."""
     return {"pid": pid, "ppid": ppid, "name": name, "start": int(NOW - age_h * HOUR) if start is None else start,
-            "ws": ws, "priv": priv, "cpu": cpu, "cmd": cmd, "exe": exe}
+            "ws": ws, "priv": priv, "cpu": cpu, "cmd": cmd, "exe": exe, **({"bash_parent": bash} if bash else {})}
 
 
 IDLE = proc(0, 0, "system idle process", start=BOOT, priv=0, ws=0)
