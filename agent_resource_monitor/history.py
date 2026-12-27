@@ -76,18 +76,20 @@ def steps(con, start, end, size):
         apps = parts.get(t, {})
         out[t] = {
             "from": t if size else t - weight, "to": t + size if size else t, "covered": weight,
-            "commit": {a: v[0] / weight for a, v in apps.items()}, "none": none / weight, "commit_used": commit / weight,
+            "codex": None, "commit": {a: v[0] / weight for a, v in apps.items()}, "none": none / weight, "commit_used": commit / weight,
             "commit_peak": commit_peak, "limit": limit,
             "cpu": {a: v[1] / known for a, v in apps.items()} if known else None, "unowned": unowned / known if known else None,
             "cpu_used": cpu / known if known else None, "cpu_peak": cpu_peak,
         }
+    for t, codex in _together(con, start, end, size).items():
+        out[t]["codex"] = codex
     # Moments at which only the PC's totals could be read. They say nothing about owners.
     for t, commit, cpu, commit_peak, cpu_peak, limit in con.execute(
             "SELECT %s, AVG(commit_used_mb), AVG(cpu_pct), MAX(commit_used_mb), MAX(cpu_pct), MIN(commit_limit_mb) "
             "FROM totals WHERE ts_ms >= ? AND ts_ms < ? GROUP BY 1" % _step("ts_ms", size), (start, end)):
         step = out.get(t)
         if step is None:
-            out[t] = {"from": t if size else t - MINUTE_MS, "to": t + size if size else t, "covered": 0, "commit": None, "none": None,
+            out[t] = {"from": t if size else t - MINUTE_MS, "to": t + size if size else t, "covered": 0, "codex": None, "commit": None, "none": None,
                       "commit_used": commit, "commit_peak": commit_peak, "limit": limit, "cpu": None, "unowned": None,
                       "cpu_used": cpu, "cpu_peak": cpu_peak}
         else:
@@ -95,6 +97,68 @@ def steps(con, start, end, size):
             step["cpu_peak"] = max((x for x in (step["cpu_peak"], cpu_peak) if x is not None), default=None)
             step["limit"] = min(step["limit"], limit)
     return out, peaks
+
+
+def _together(con, start, end, size):
+    """ChatGPT and Codex, by what started them, for each step that has such figures.
+
+    An average divides by the time of the samples that looked for them, and `covered` says how much that is.
+    """
+    sums = {}
+    parts = [("SELECT %s, o.origin, SUM(s.weight_ms), TOTAL(s.weight_ms * (o.cpu_pct IS NOT NULL)), TOTAL(o.commit_mb * s.weight_ms), "
+              "TOTAL(o.cpu_pct * s.weight_ms), TOTAL(o.copies * s.weight_ms) FROM origin_sample o JOIN sample s ON s.ts_ms = o.ts_ms "
+              "WHERE o.ts_ms >= ? AND o.ts_ms < ? GROUP BY 1, 2" % _step("o.ts_ms", size))]
+    if size:
+        parts.append("SELECT %s, origin, SUM(weight_ms), SUM(cpu_weight_ms), SUM(commit_sum), SUM(cpu_sum), SUM(copies_sum) FROM origin_hour "
+                     "WHERE hour_ms >= ? AND hour_ms < ? GROUP BY 1, 2" % _step("hour_ms", size))
+    for sql in parts:
+        for t, origin, *row in con.execute(sql, (start, end)):
+            old = sums.setdefault(t, {}).setdefault(origin, [0] * 5)
+            old[:] = [a + b for a, b in zip(old, row)]
+    out = {}
+    for t, of in sums.items():
+        weight, known = (max(v[i] for v in of.values()) for i in (0, 1))
+        out[t] = {"covered": weight, "commit": {o: v[2] / weight for o, v in of.items()}, "copies": sum(v[4] for v in of.values()) / weight,
+                  "cpu": sum(v[3] for v in of.values()) / known if known else None}
+    return out
+
+
+def tools(con, start, end, size):
+    """What Codex started in rows of every kind, for each step: {time: [weight, {name: figures}]}.
+
+    figures: weighted copies, weighted memory, the most copies at one moment, when that was, and the memory then.
+    Only samples that looked for it in every row count. In these, a tool without a row was not there.
+    Hours hold nothing about tools, so this ends where the samples end.
+    """
+    since = (store.note(con, "helpers") or {}).get("since")
+    if since is None:
+        return {}
+    span = (max(start, since), end)
+    out = {t: [weight, {}] for t, weight in con.execute(
+        "SELECT %s, SUM(weight_ms) FROM sample WHERE ts_ms >= ? AND ts_ms < ? GROUP BY 1" % _step("ts_ms", size), span)}
+    for t, name, *figures in con.execute(
+            "WITH one AS (SELECT ts_ms AS t, name, SUM(copies) AS copies, SUM(commit_mb) AS mb FROM helper_sample "
+            "WHERE ts_ms >= ? AND ts_ms < ? AND name <> ? GROUP BY 1, 2) "
+            # Next to one MAX, SQLite takes the other columns from the row that holds it.
+            "SELECT %s, name, TOTAL(copies * weight_ms), TOTAL(mb * weight_ms), MAX(copies), t, mb "
+            "FROM one JOIN sample ON ts_ms = t GROUP BY 1, 2" % _step("t", size), (*span, owners.CODEX_ITSELF)):
+        out[t][1][name] = figures
+    return out
+
+
+def _tools_together(con, found, start):
+    """One row for each tool over the whole period, the one with the most memory first."""
+    covered, names = sum(weight for weight, _ in found.values()), {}
+    for _, (_, of) in sorted(found.items()):
+        for name, (copies, mb, most, at, then) in of.items():
+            row = names.setdefault(name, {"name": name, "copies": 0.0, "commit": 0.0, "most": 0, "at": None, "then": None})
+            row["copies"] += copies / covered
+            row["commit"] += mb / covered
+            if most > row["most"]:
+                row.update(most=most, at=at, then=then)
+    since = (store.note(con, "helpers") or {}).get("since")
+    return {"since": since, "covered": covered, "whole": since is not None and since <= start,
+            "rows": sorted(names.values(), key=lambda r: (-r["commit"], r["name"]))}
 
 
 def _joined(found, start, end):
@@ -129,7 +193,7 @@ class History:
 
     def __init__(self):
         self.lock = threading.Lock()  # its own, so that a chart never holds up a stop
-        self.kept = {}  # {days: (until when, {time: step}, {time: peaks})}
+        self.kept = {}  # {days: (until when, {time: step}, {time: peaks}, {time: tools}, since when tools are complete)}
 
     def period(self, con, days, now):
         size = PERIODS[days]
@@ -137,18 +201,23 @@ class History:
         if size:
             start = start // size * size
         with self.lock, _one_moment(con):
-            until, found, peaks = self.kept.get(days, (start, {}, {}))
-            if not start <= until <= now:  # too long ago, or the clock was moved back
-                until, found, peaks = start, {}, {}
+            since = (store.note(con, "helpers") or {}).get("since")
+            nothing = (start, {}, {}, {}, since)
+            until, found, peaks, used, complete = self.kept.get(days, nothing)
+            if not start <= until <= now or complete != since:  # too long ago, or the clock was moved back
+                until, found, peaks, used, _ = nothing
             fresh, fresh_peaks = steps(con, until, now + 1, size)
             found = {t: s for t, s in found.items() if t >= start} | fresh
             peaks = {t: p for t, p in peaks.items() if t >= start} | fresh_peaks
+            used = {t: u for t, u in used.items() if t >= start} | tools(con, until, now + 1, size)
             if size:
                 settled = max(start, (now - SETTLED_MS) // size * size)
-                self.kept[days] = (settled, {t: s for t, s in found.items() if t < settled}, {t: p for t, p in peaks.items() if t < settled})
+                self.kept[days] = (settled, {t: s for t, s in found.items() if t < settled}, {t: p for t, p in peaks.items() if t < settled},
+                                   {t: u for t, u in used.items() if t < settled}, since)
             first = con.execute("SELECT MIN(t) FROM (SELECT MIN(ts_ms) t FROM sample UNION ALL SELECT MIN(hour_ms) FROM sample_hour)").fetchone()[0]
-            return {"from": start, "to": now, "first": first, "step": size, "steps": _joined(found, start, now),
-                    "largest": largest(con, peaks, size), "slowdowns": store.slowdowns(con, start, now)}
+            codex = con.execute("SELECT MIN(t) FROM (SELECT MIN(ts_ms) t FROM origin_sample UNION ALL SELECT MIN(hour_ms) FROM origin_hour)").fetchone()[0]
+            return {"from": start, "to": now, "first": first, "codex_first": codex, "step": size, "steps": _joined(found, start, now),
+                    "largest": largest(con, peaks, size), "tools": _tools_together(con, used, start), "slowdowns": store.slowdowns(con, start, now)}
 
     def lines(self, con, now):
         with _one_moment(con):

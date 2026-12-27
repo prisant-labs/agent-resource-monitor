@@ -95,6 +95,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .chart .over { stroke: var(--surface); stroke-width: 4px; paint-order: stroke; pointer-events: none; }
 .grid { stroke: var(--line); stroke-width: 1; }
 .layer { stroke: var(--surface); stroke-width: 1; }
+.f-desktop { fill: var(--s3); } .f-standalone { fill: var(--s4); } .f-unknown { fill: var(--s5); }
 .f-claude { fill: var(--s1); } .f-codex { fill: var(--s2); } .f-chatgpt { fill: var(--s3); }
 .f-browsers { fill: var(--s4); } .f-leftovers { fill: var(--s5); } .f-other { fill: var(--other); } .f-paper { fill: var(--surface); }
 .gapped { fill: var(--gap); }
@@ -112,6 +113,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .readout dt { color: var(--ink-2); }
 .readout dd { margin: 0; text-align: right; font-weight: 600; }
 .readout i { display: inline-block; width: 12px; height: 3px; margin-right: 7px; vertical-align: 4px; }
+.k-desktop { background: var(--s3); } .k-standalone { background: var(--s4); } .k-unknown { background: var(--s5); }
 .k-claude { background: var(--s1); } .k-codex { background: var(--s2); } .k-chatgpt { background: var(--s3); }
 .k-browsers { background: var(--s4); } .k-leftovers { background: var(--s5); } .k-other { background: var(--other); }
 .k-none { background: repeating-linear-gradient(90deg, var(--other) 0 3px, transparent 3px 5px); }
@@ -137,6 +139,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .setting > :first-child { flex: 1 1 280px; }
 .setting code { font-size: 12.5px; overflow-wrap: anywhere; }
 .entry { display: flex; align-items: center; gap: 8px; }
+#recordPart .entry { flex-wrap: wrap; }
 .entry input { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; }
 .entry input[type="number"] { width: 84px; text-align: right; }
 .entry input[type="text"] { flex: 1; min-width: 0; }
@@ -204,6 +207,13 @@ td.r.num { white-space: nowrap; }
 .inside > td { border-top: 0; background: var(--surface-2); padding: 0 12px 14px 42px; }
 .inside .note { margin: 0 0 8px; overflow-wrap: anywhere; }
 .procs { font-size: 13px; background: var(--surface); border: 1px solid var(--line-soft); }
+#combinedPart details { margin-top: 14px; }
+#combinedPart details .note { margin-top: 8px; }
+#combined .inside table + .note { margin-top: 16px; }
+#recorded table + .note, #recorded .scroll + .note { margin-top: 10px; }
+#recorded thead td { background: var(--surface-2); }
+#combined .inside thead td { background: var(--surface-2); border: 0; }
+#combined .inside table { font-size: 13px; background: var(--surface); border: 1px solid var(--line-soft); }
 .procs + .procs, .procs + .btn { margin-top: 10px; }
 .procs th, .procs td { padding: 4px 12px; }
 .owners .procs thead td { background: none; }
@@ -223,6 +233,7 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px 16px; margin: 0 0 14px; }
 .facts dt { grid-row: 1; font-size: 13px; color: var(--ink-2); }
 .facts dd { grid-row: 2; margin: 0; font-size: 17px; }
+.facts.wide { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .cautions { margin: 0 0 14px; padding: 10px 14px 10px 30px; border-radius: 8px; background: var(--banner); color: var(--banner-ink); }
 .dlg summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .tree { margin-top: 8px; max-height: 220px; overflow: auto; font-size: 13px; border: 1px solid var(--line-soft); border-radius: 6px; padding: 6px 10px; }
@@ -243,10 +254,13 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   .owners > thead > tr > :last-child { background: var(--surface-2); }
   .procs tr > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line-soft); }
   .owners .why { max-width: 104px; }
+  .facts.wide { grid-template-columns: max-content auto; justify-content: start; gap: 4px 24px; }
+  .facts.wide dt, .facts.wide dd { grid-row: auto; }
 }
 @media (max-width: 640px) {
   .folders button { grid-template-columns: minmax(0, 1fr) 76px 84px; }
   .folders .track { display: none; }
+  #combined .inside .note { max-width: calc(100vw - 100px); }
   .top, main { padding-left: 16px; padding-right: 16px; }
   .busiest { grid-template-columns: 1fr; }
   #slowdowns thead { display: none; }

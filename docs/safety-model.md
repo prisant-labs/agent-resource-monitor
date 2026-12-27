@@ -15,6 +15,8 @@ This page says what the tool may read, store and do. A change that breaks a rule
 - Git Bash's own list of the programs that it runs for you, as described below. It holds process numbers and the paths of programs, and no arguments.
 - By the tray program only: the list of installed browsers in the Windows registry, the state of the recorder's scheduled task, and whether Windows starts the tray program at sign-in.
 
+- Only while the setting `codex_jobs` is 1: two small files of the Codex plugin of Claude Code, as described below. It is 0 by default, and nothing of this is then opened.
+
 It never reads the environment variables of another process, because they can hold passwords and keys.
 
 ### Git Bash's list
@@ -28,6 +30,19 @@ On this page, a **command** is a program whose parent only Git Bash's list knows
 - **It gets no window, no input and two seconds.** If it is missing or slow, or prints anything unexpected, its list is not used. The tool then knows only the parents that Windows names.
 - **Nothing from the list is stored.** It only decides which row a process belongs to.
 
+### The jobs of the Codex plugin
+
+The Codex plugin of Claude Code keeps one server for each project, and it can outlive the session that started it. The plugin writes down which session gave it which job. With `codex_jobs` at 1, the screen reads that, and shows the jobs of a project since its running server started. The recorder never reads it.
+
+- **It looks in one place only,** `~/.claude/plugins/data/codex-openai-codex/state`. The plugin can be told to keep its files elsewhere, and the page then says that it found no record.
+- **It opens two files for a project,** `broker.json` and `state.json`, and only while a server of the plugin runs. It never opens the logs or job files beside them, whatever these two name.
+- **It believes a record only when three things agree** with the running server: the process number, the address that stands in the server's own command line, and a file that is not older than the server. A record that fits two servers, or two that fit one, counts as unclear.
+- **It keeps four things of a job:** the session's ID, the last status, and the times when it was created and last changed. `state.json` also holds a title and a short piece of the task that was given to Codex. Reading the file puts them into memory for a moment. They are dropped at once, and never shown, stored or logged. **This is the reason why it is off by default.**
+- **It refuses** links and other redirections below `~/.claude`, folders on other computers, files over 1 MB, files that change while they are read, and more than 200 projects. It stops after half a second. When it did not get to see every project, it names no session.
+- **Nothing of it is stored.** The page gets the name and folder of a session only when this tool knows the session already, so a forgotten title stays forgotten. A session that it does not know has no name and no ID there.
+- **A job need not have run on that server.** While the server is busy, the plugin starts another Codex for a job, and does not write that down. The page says so.
+- **A status is what the plugin wrote last.** It does not say what runs now, and the memory of a server is not divided among its sessions.
+
 ## What it stores
 
 One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR_HOME` environment variable moves it.
@@ -37,7 +52,8 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **Processes:** numbers, start times, and CPU and GPU totals from the last run only.
 - **Your settings** and each change to them, including the words on the never-stop list. A word stays readable in the activity log after it is removed from the list.
 - **How you arranged the page:** the tab, the app and state filters, the grouping and the row height, as fixed words. What you type into the search box and the folders you look at are never stored.
-- **Codex helpers:** the name of each kind of helper, with its number of copies, their figures, and when the oldest and newest started. The name is a package, an MCP server or a program, never a script that Codex ran.
+- **Codex helpers:** the name of each kind of helper that Codex started, with its number of copies, their figures, and when the oldest and newest started. They are stored for each row that Codex runs in: its own, a session or a leftover. The recorder also notes since when it does so. The name is a package, an MCP server or a program, never a script that Codex ran.
+- **ChatGPT and Codex together:** for each sample and each kind of launcher, the number of processes and tool copies, their memory and their processor use. After the retention time only the averages for each hour are kept. It holds no name, no project and no session.
 - **Slowdowns:** when one began and ended, its peak, and up to three main causes, each with its owner's number, its program, its share, and the file name of the script it ran. A slowdown holds no session title. Slowdowns are kept, like the hourly averages, and are not deleted after the retention time.
 - **Script file names,** such as `simulate.cjs`, for the main causes of a slowdown. The only other place that can hold one is the short label of a leftover, described below. The name never comes with its folder or arguments. It is left out when it is shaped like a key, or when the command does not make clear which word is the script. While a slowdown lasts, other candidates are kept without a script name, under a short hash that tells them apart. They and all hashes are deleted when it ends.
 - **The PC's totals,** when the processes could not be read. The owners at that moment are not known, and the database keeps such moments apart from samples.
@@ -89,6 +105,28 @@ A parent from Git Bash's list counts only where Windows names no parent that is 
 - **It shows the stored history,** with the titles and folders of sessions that have ended, for up to 90 days back. `forget-titles` removes those names here too.
 - **It cannot delete history.** A lower `retention_days`, or any `title_days` but 0, deletes something for good, so the page shows these two and leaves changing them to the command line.
 - **It shows every process** with its name, its number and the package it runs, such as `@playwright/mcp`. Command lines never reach the page.
+
+### ChatGPT and Codex together
+
+This part of the page adds up the processes of ChatGPT and Codex, in whichever rows they are, and says what started them.
+
+- **It is for reading only.** It has no button to stop something. The server knows its targets from the rows of the list alone, so nothing from this part can name one. A button leads to the row, where every check and question is the same as before.
+- **It reads nothing more** than the list does, unless `codex_jobs` is 1. The recorder stores its sums, as described above. It works out what started a process from the same parents that the list uses.
+- **The list does not depend on it.** After an error in this part, the page and the recorder go on without it, and say so.
+- **What started a process is not who uses it now.** When the launcher has ended or is not known, the page says so and does not guess.
+- **It counts a program only for a reason:** its exact name, its place below Codex or the app, the exact shape of the Codex plugin's server, or that it only started Codex, as a shell or npm does. A program or browser that a person opened from there is named and not counted.
+
+### The short recording
+
+A sample every few minutes cannot show a burst of a few seconds. A person can therefore start a recording of 30 seconds on the page. The recorder never does this by itself.
+
+- **It reads less than a sample does, once a second:** the PC's totals, Windows' own process table, and Windows' counters for paging and for the physical disks. It opens no process and starts no program. From the table it takes the start time, the processor time, and how much each process has read and written in all. It never sees which files.
+- **It holds everything in memory.** Nothing goes into the database, the log or a file. A finished recording is dropped after 10 minutes, also when no page is open any more, or when the screen closes. One that did not finish is dropped at once.
+- **It holds no titles.** It names rows by their kind and number, and the page finds the names in its own list. A name that was forgotten meanwhile is not shown.
+- **Only one runs at a time.** It ends by itself after 30 seconds. It also ends when a person cancels it, when no page has asked for it for 10 seconds, when the PC sleeps, and when a reading fails.
+- **It needs the token,** like every other request, and `POST` with JSON to start or cancel.
+- **It cannot stop anything,** and a stop never waits for it.
+- **It does not say what caused something.** It shows what happened in the same seconds. What could not be read is said to be unknown, and a tool without any change may still be needed.
 
 ## Rules for stopping
 

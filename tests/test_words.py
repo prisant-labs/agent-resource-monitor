@@ -9,7 +9,7 @@ import re
 import unittest
 from pathlib import Path
 
-from agent_resource_monitor import owners, sessions, stop, store
+from agent_resource_monitor import capture, codex_jobs, origins, owners, sessions, stop, store
 
 CODE = Path(owners.__file__).parent
 
@@ -103,6 +103,41 @@ class Lists(unittest.TestCase):
                     for side in n.comparators:
                         found += [c.value for c in getattr(side, "elts", [side]) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
         self.same(found, sessions.STATUSES, "sessions.STATUSES")
+
+    def test_what_started_codex_and_what_a_process_is_in_it(self):
+        launch, find = function("origins.py", "_launch"), function("origins.py", "find")
+        found = [w for n in ast.walk(launch) if isinstance(n, ast.Return) for w in words(n.value.elts[0])]
+        self.same(found, origins.ORIGINS, "origins.ORIGINS")
+        self.same(calls(find, "Member", 1), origins.ROLES, "origins.ROLES")
+        parts = [w for n in ast.walk(function("origins.py", "part_of")) if isinstance(n, ast.DictComp) for w in words(n.value) if w]
+        self.same(parts, origins.PARTS, "origins.PARTS")
+        found = [w for n in ast.walk(function("usage.py", "activity")) if isinstance(n, ast.Return) for w in words(n.value)]
+        self.same(found, origins.ACTIVITY, "origins.ACTIVITY")
+        text = (CODE / "web" / "combined.js").read_text(encoding="utf-8")
+        for start, listed in (("ORIGIN", origins.ORIGINS), ("ROLE", origins.ROLES)):
+            self.assertLessEqual(set(listed), set(re.findall(r"(\w+): [\[\"]", re.search(r"const %s = \{(.*?)\};" % start, text, re.S)[1])))
+        for word in origins.ACTIVITY:
+            self.assertIn("h." + word, text)
+
+    def test_jobs_of_the_codex_plugin(self):
+        read = function("codex_jobs.py", "read")
+        found = [w for n in ast.walk(read) if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values) if getattr(k, "value", "") == "found" for w in words(v)]
+        found += [w for n in ast.walk(read) if isinstance(n, ast.Assign) and "found" in ast.unparse(n.targets[0]) and isinstance(n.value, ast.Constant) for w in words(n.value)]
+        self.same(found, codex_jobs.FOUND, "codex_jobs.FOUND")
+        text = (CODE / "web" / "combined.js").read_text(encoding="utf-8")
+        for start, listed in (("JOB", (*codex_jobs.STATUSES, "unknown")), ("FITS", codex_jobs.FOUND)):
+            self.assertEqual(set(re.findall(r'"?([\w-]+)"?: "', re.search(r"const %s = \{(.*?)\};" % start, text, re.S)[1])), set(listed))
+
+    def test_the_short_recording(self):
+        code = tree("capture.py")
+        found = [w for n in ast.walk(code) if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) in ("state", "self.state") for w in words(n.value) if w]
+        found += [w for n in ast.walk(code) if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]).startswith(("(self.state", "(self.count")) for w in words(n.value.elts[0 if "count" not in ast.unparse(n.targets[0]) else 1]) if w]
+        self.assertEqual({w for w in found + calls(code, "_end", 0) if isinstance(w, str)}, set(capture.STATES))
+        line = next(n.value for n in ast.walk(function("capture.py", "step")) if isinstance(n, ast.Return))
+        self.assertEqual({k.value for k in line.keys} - {"at_ms", "s", "late", "took_ms"}, set(capture.FIGURES))
+        text = (CODE / "web" / "record.js").read_text(encoding="utf-8")
+        for start, listed in (("FIGURE", capture.FIGURES), ("RECORDED", capture.STATES), ("HINT", capture.HINTS)):
+            self.assertEqual(set(re.findall(r"(\w+): [\[\"]", re.search(r"const %s = \{(.*?)\n?\};" % start, text, re.S)[1])), set(listed))
 
     def test_the_page_has_words_for_each(self):
         page = "\n".join((CODE / "web" / name).read_text(encoding="utf-8") for name in ("page.js", "list.js", "history.js"))

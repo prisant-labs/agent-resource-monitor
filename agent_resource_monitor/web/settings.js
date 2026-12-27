@@ -3,6 +3,7 @@
 "use strict";
 
 const EAGER = ["pressure_commit_pct", "slow_cpu_pct", "slow_ram_pct"];
+const FOR_THE_PAGE = ["idle_hours", "codex_jobs"];  // the recorder does not use these
 const DELETES = {
   retention_days: "A lower value deletes older samples for good, so this is changed on the command line: ",
   title_days: "Any value but 0 deletes titles, folders and script names for good, so this is changed on the command line: ",
@@ -50,7 +51,7 @@ function numberRow(s) {
     if (save.disabled) return;
     // An empty or broken field is sent as it is, so that one place decides what is allowed.
     const value = input.value === "" ? null : Number(input.value);
-    const done = s.name + (s.key === "idle_hours" ? ": saved. This page uses it now." : ": saved. The recorder uses it from its next run.");
+    const done = s.name + (FOR_THE_PAGE.includes(s.key) ? ": saved. This page uses it now." : ": saved. The recorder uses it from its next run.");
     const redrawn = (now) => $(id).closest(".setting").replaceWith(numberRow(now.numbers.find((n) => n.key === s.key)));
     if (await settingsChange(() => api.setting(s.key, value), redrawn, done)) $(id).focus();
     else input.focus();

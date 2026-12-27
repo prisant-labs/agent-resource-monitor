@@ -10,13 +10,13 @@ from . import paths
 from .owners import APPS
 from .usage import Previous
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 BUSY_TIMEOUT_S = 30
 HOUR_MS = 3_600_000
 DAY_MS = 24 * HOUR_MS
 
 HELPER_SAMPLE = """
-CREATE TABLE helper_sample (           -- what a Codex tree consists of. Not rolled up into hours
+CREATE TABLE helper_sample (           -- what Codex started in a row of any kind. Not rolled up into hours
   ts_ms INTEGER NOT NULL, owner_id INTEGER NOT NULL, name TEXT NOT NULL,
   copies INTEGER NOT NULL, procs INTEGER NOT NULL,
   ram_mb REAL NOT NULL, commit_mb REAL NOT NULL, uss_mb REAL, cpu_pct REAL,
@@ -44,6 +44,20 @@ CREATE TABLE slowdown_cause (          -- three for each slowdown, and more cand
   script TEXT,                         -- a file name, for the three main causes only
   cpu_sum REAL NOT NULL, ram_sum REAL NOT NULL,
   UNIQUE (slowdown_id, owner_id, hash));
+"""
+
+# Every sample since version 4 has a row for each origin, also when it used nothing. A sample without rows
+# was stored by an older version, so nobody looked: that is not the same as none.
+ORIGINS = """
+CREATE TABLE origin_sample (           -- what ChatGPT and Codex used together, by what started them
+  ts_ms INTEGER NOT NULL, origin TEXT NOT NULL, procs INTEGER NOT NULL, copies INTEGER NOT NULL,
+  commit_mb REAL NOT NULL, cpu_pct REAL,
+  PRIMARY KEY (ts_ms, origin)) WITHOUT ROWID;
+CREATE TABLE origin_hour (             -- its weights are those of the samples that have such rows
+  hour_ms INTEGER NOT NULL, origin TEXT NOT NULL, weight_ms INTEGER NOT NULL, cpu_weight_ms INTEGER NOT NULL,
+  procs_sum REAL NOT NULL, copies_sum REAL NOT NULL, commit_sum REAL NOT NULL, cpu_sum REAL NOT NULL,
+  commit_max REAL, cpu_max REAL,
+  PRIMARY KEY (hour_ms, origin)) WITHOUT ROWID;
 """
 
 SCHEMA = """
@@ -105,15 +119,15 @@ CREATE TABLE activity (                -- what was done in this tool. Rows are n
 CREATE TABLE event (id INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT);
 CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE note (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- the collector's own memory
-""" + HELPER_SAMPLE + SLOWDOWN
+""" + HELPER_SAMPLE + SLOWDOWN + ORIGINS
 
 # Every kind of event and of activity. tests/test_words.py fails when the code uses one that is not here.
 EVENTS = ("memory-warning", "warning-not-shown", "samples-missed", "clock-moved-back", "session-files-unreadable",
-          "session-fields-missing", "session-fields-new", "titles-not-scrubbed", "slow-reading")
+          "session-fields-missing", "session-fields-new", "titles-not-scrubbed", "slow-reading", "summary-failed")
 ACTIVITIES = ("stop", "setting", "forget-titles")
 
 # What brings a database of each older version up to the next one.
-MIGRATIONS = {1: HELPER_SAMPLE, 2: SLOWDOWN}
+MIGRATIONS = {1: HELPER_SAMPLE, 2: SLOWDOWN, 3: ORIGINS}
 
 
 class SchemaError(Exception):
@@ -206,6 +220,7 @@ NUMBER_SETTINGS = {
     "retention_days": (90, 1, 3650),
     "title_days": (0, 0, 3650),       # 0 keeps session titles and folders
     "idle_hours": (24, 1, 8760),
+    "codex_jobs": (0, 0, 1),          # 1 lets the screen read which sessions gave jobs to the Codex plugin
 }
 DEFAULTS = {**{k: v[0] for k, v in NUMBER_SETTINGS.items()}, "never_stop": []}
 # What a person reads about each: a name, the unit, and what it does.
@@ -218,6 +233,8 @@ SETTING_TEXT = {
     "slow_cpu_pct": ("A slowdown starts at", "% processor use", "Recorded after about two minutes at this level. 100 turns it off."),
     "slow_ram_pct": ("A slowdown also starts at", "% RAM in use", "Recorded after about two minutes at this level. 100 turns it off."),
     "idle_hours": ("A session is idle for long after", "hours", "Marks sessions on this page. Nothing is stopped by itself."),
+    "codex_jobs": ("Read the jobs of the Codex plugin", "0 for no, 1 for yes",
+                   "Shows which Claude sessions gave jobs to the Codex plugin since its server started. The file that says so also holds a piece of each task, which is not kept."),
     "retention_days": ("Keep every sample for", "days", "After that, only an average for each hour is kept."),
     "title_days": ("Forget session titles after", "days", "Deletes titles, folders and script names. 0 keeps them."),
     "never_stop": ("Never stop", "", "Nothing with one of these words in its title, folder or program names can be stopped. Whatever it was started from is protected too."),
@@ -482,6 +499,13 @@ SELECT o.ts_ms / 3600000 * 3600000 AS hour, o.owner_id, COUNT(*),
   MAX(o.ram_mb), MAX(o.commit_mb), MAX(o.uss_mb), MAX(o.cpu_pct), MAX(o.gpu_pct), MAX(o.gpu_mb)
 FROM owner_sample o JOIN sample s USING (ts_ms) WHERE o.ts_ms >= ? AND o.ts_ms < ? GROUP BY hour, o.owner_id
 """
+_ROLL_ORIGIN = """
+INSERT INTO origin_hour
+SELECT o.ts_ms / 3600000 * 3600000 AS hour, o.origin, SUM(s.weight_ms), TOTAL(s.weight_ms * (o.cpu_pct IS NOT NULL)),
+  TOTAL(o.procs * s.weight_ms), TOTAL(o.copies * s.weight_ms), TOTAL(o.commit_mb * s.weight_ms), TOTAL(o.cpu_pct * s.weight_ms),
+  MAX(o.commit_mb), MAX(o.cpu_pct)
+FROM origin_sample o JOIN sample s USING (ts_ms) WHERE o.ts_ms >= ? AND o.ts_ms < ? GROUP BY hour, o.origin
+"""
 
 
 # Moments with totals only add no weight and no owners, but an hour keeps their peaks and limit.
@@ -517,6 +541,7 @@ def roll_up(con, now, retention_days):
     """
     cutoff = (now - retention_days * DAY_MS) // HOUR_MS * HOUR_MS
     owner_sql = _ROLL_OWNER + _merge(con, "owner_hour", ("hour_ms", "owner_id"))
+    origin_sql = _ROLL_ORIGIN + _merge(con, "origin_hour", ("hour_ms", "origin"))
     sample_sql = _ROLL_SAMPLE + _merge(con, "sample_hour", ("hour_ms",))
     moved = 0
     while True:
@@ -531,9 +556,11 @@ def roll_up(con, now, retention_days):
         span = (first, min(first // DAY_MS * DAY_MS + DAY_MS, cutoff))
         with transaction(con):
             con.execute(owner_sql, span)
+            con.execute(origin_sql, span)
             con.execute(sample_sql, span)
             con.execute("DELETE FROM owner_sample WHERE ts_ms >= ? AND ts_ms < ?", span)
             con.execute("DELETE FROM helper_sample WHERE ts_ms >= ? AND ts_ms < ?", span)
+            con.execute("DELETE FROM origin_sample WHERE ts_ms >= ? AND ts_ms < ?", span)
             moved += con.execute("DELETE FROM sample WHERE ts_ms >= ? AND ts_ms < ?", span).rowcount
 
 

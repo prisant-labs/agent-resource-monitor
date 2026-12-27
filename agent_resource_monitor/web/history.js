@@ -29,14 +29,23 @@ const CHARTS = {
     parts: (s) => s.commit, total: (s) => s.commit_used, peak: (s) => s.commit_peak, limit: (s) => s.limit,
   },
   cpu: {
-    title: "Processor use", unit: 1, show: pct, rest: "unowned", restName: "Too short-lived to name",
+    title: "Processor use", unit: 1, show: pct, rest: "unowned", restName: "Unattributed CPU",
     parts: (s) => s.cpu, total: (s) => s.cpu_used, peak: (s) => s.cpu_peak, limit: null,
   },
+  // Some of the same memory once more, so it is a chart of its own. An older sample has no figure, which is a gap.
+  codex: {
+    title: "ChatGPT and Codex together", unit: 1024, show: gb, layers: ["desktop", "claude", "standalone", "unknown"], names: (layer) => ORIGIN[layer][0],
+    parts: (s) => s.codex && s.codex.commit, total: (s) => s.codex && Object.values(s.codex.commit).reduce((a, b) => a + b, 0), peak: null, limit: null,
+    first: () => past.codex_first,
+    more: (s) => [["copies", "Tool copies", s.codex.copies.toFixed(1)], ["processor", "Processor", s.codex.cpu === null ? "Not known" : pct(s.codex.cpu)],
+      ...(s.codex.covered < 0.95 * s.covered ? [["part", "Recorded for", span(s.codex.covered) + " of " + span(s.covered)]] : [])],
+  },
 };
-const LAYERS = [...list.APPS.map(([app]) => app), "none"];
+const APP_LAYERS = [...list.APPS.map(([app]) => app), "none"];
+const layersOf = (c) => c.layers || APP_LAYERS;
 
 const partOf = (c, s, layer) => (layer === "none" ? s[c.rest] : c.parts(s)[layer]) || 0;
-const layerName = (c, layer) => (layer === "none" ? c.restName : list.APPS.find(([app]) => app === layer)[1]);
+const layerName = (c, layer) => (c.names ? c.names(layer) : layer === "none" ? c.restName : list.APPS.find(([app]) => app === layer)[1]);
 
 function stepTime(s) {
   const same = new Date(s.from).toDateString() === new Date(s.to).toDateString();
@@ -48,10 +57,11 @@ function stepFacts(c, s) {
   const out = [];
   if (c.total(s) === null) return out;
   out.push(["total", past.step ? "Average" : "In use", c.show(c.total(s))]);
-  if (past.step) out.push(["peak", "Highest", c.show(c.peak(s))]);
+  if (past.step && c.peak) out.push(["peak", "Highest", c.show(c.peak(s))]);
   if (c.limit) out.push(["limit", "Commit limit", c.show(c.limit(s))]);
   if (!c.parts(s)) out.push(["unknown", "The programs could not be read", ""]);
-  else for (const layer of LAYERS) out.push([layer, layerName(c, layer), c.show(partOf(c, s, layer))]);
+  else for (const layer of layersOf(c)) out.push([layer, layerName(c, layer), c.show(partOf(c, s, layer))]);
+  if (c.more) out.push(...c.more(s));
   return out;
 }
 
@@ -88,7 +98,7 @@ function drawChart(kind) {
   const left = 62, right = width - 12, top = 26, bottom = height - 26;
   const steps = past.steps, hatch = "hatch-" + kind;
   if (width < 100) return;
-  const highest = Math.max(c.limit ? 4 * c.unit : 1, ...steps.map((s) => Math.max(c.peak(s) || 0, c.limit ? c.limit(s) : 0)));
+  const highest = Math.max(c.limit ? 4 * c.unit : 1, ...steps.map((s) => Math.max((c.peak || c.total)(s) || 0, c.limit ? c.limit(s) : 0)));
   const scale = kind === "cpu" ? { max: 100, at: [0, 25, 50, 75, 100] } : charts.ticks(highest, c.unit);
   const x = charts.scaleX(past.from, past.to, left, right), y = charts.scaleY(scale.max, top, bottom);
   const picture = svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" },
@@ -111,14 +121,14 @@ function drawChart(kind) {
   }
   // A step without this figure is a gap here too. Left blank, it would look like a zero.
   const thin = steps.length > 1 && x(steps[0].to) - x(steps[0].from) < 3;  // an outline would hide such steps
-  for (const g of charts.gaps(steps.filter((s) => c.total(s) !== null), past.from, past.to, past.first)) {
+  for (const g of charts.gaps(steps.filter((s) => c.total(s) !== null), past.from, past.to, c.first ? c.first() : past.first)) {
     const a = x(g.from), b = x(g.to), words = g.before ? "Not recorded yet" : "No figures";
     put(svg("rect", { x: a, y: top, width: b - a, height: bottom - top, class: "gapped" }, svg("title", {}, words + ", " + span(g.to - g.from))));
     if (b - a > 110) put(text([(a + b) / 2, (top + bottom) / 2], words, { class: "tick", "text-anchor": "middle" }));
   }
   for (const run of charts.runs(steps, (s) => c.total(s) !== null && c.parts(s))) {
     const under = new Map(run.map((s) => [s, 0]));
-    for (const layer of LAYERS) {
+    for (const layer of layersOf(c)) {
       const low = new Map(under);
       for (const s of run) under.set(s, low.get(s) + partOf(c, s, layer));
       if (run.every((s) => under.get(s) === low.get(s))) continue;
@@ -128,7 +138,7 @@ function drawChart(kind) {
   }
   // Where only the PC's totals are known, its own line is all there is.
   for (const run of charts.runs(steps, (s) => c.total(s) !== null && !c.parts(s))) put(svg("path", { d: charts.line(run, c.total, x, y), class: "total" }));
-  if (past.step) for (const run of charts.runs(steps, (s) => c.peak(s) !== null)) put(svg("path", { d: charts.line(run, c.peak, x, y), class: "peak" }));
+  if (past.step && c.peak) for (const run of charts.runs(steps, (s) => c.peak(s) !== null)) put(svg("path", { d: charts.line(run, c.peak, x, y), class: "peak" }));
   if (c.limit && steps.length) {
     for (const run of charts.runs(steps, () => true)) put(svg("path", { d: charts.line(run, c.limit, x, y), class: "limit" }));
   }
@@ -167,10 +177,11 @@ function drawChart(kind) {
 function drawTable(kind) {
   const c = CHARTS[kind], box = $(kind + "Table");
   if (!box.open) return box.lastElementChild.replaceChildren();
-  const names = [past.step ? "Average" : "In use", ...(past.step ? ["Highest"] : []), ...(c.limit ? ["Limit"] : []), ...LAYERS.map((layer) => layerName(c, layer))];
+  const peak = past.step && c.peak;
+  const names = [past.step ? "Average" : "In use", ...(peak ? ["Highest"] : []), ...(c.limit ? ["Limit"] : []), ...layersOf(c).map((layer) => layerName(c, layer))];
   const cells = (s) => {
     const parts = c.parts(s), total = c.total(s);
-    return [total, ...(past.step ? [c.peak(s)] : []), ...(c.limit ? [c.limit(s)] : []), ...LAYERS.map((layer) => (parts ? partOf(c, s, layer) : null))];
+    return [total, ...(peak ? [c.peak(s)] : []), ...(c.limit ? [c.limit(s)] : []), ...layersOf(c).map((layer) => (parts ? partOf(c, s, layer) : null))];
   };
   return box.lastElementChild.replaceChildren(el("table", {},
     el("thead", {}, el("tr", {}, head("When"), ...names.map((name) => head(name, true)))),
@@ -213,16 +224,33 @@ function drawCauses() {
     }), "Nothing slowed it in this period.");
 }
 
+// Over the time that was covered. What was not recorded is said, and never counts as nothing.
+function drawTools() {
+  const t = past.tools;
+  $("pastToolsNote").textContent = t.since === null ? "Not recorded yet. The recorder looks for them in every row from its next sample on."
+    : "In all rows together: Codex, Claude sessions and leftovers. " + (t.covered ? "The averages cover " + span(t.covered) + " of this period." : "No sample of this period covers it.") +
+      (t.whole ? "" : " It is recorded since " + clock(t.since, true) + ", and not known for the time before.") + " It is kept as long as each sample is, and not in the averages of hours.";
+  table("pastTools", [head("Tool or program"), head("Copies, average", true), head("Most at once", true), head("When", true), head("Committed then", true), head("Committed, average", true)],
+    t.rows.map((r) => el("tr", {}, el("td", { class: "name" }, r.name), cell(r.copies.toFixed(1), true), cell(plain(r.most), true), cell(clock(r.at, true), true),
+      cell(gb(r.then), true), cell(gb(r.commit), true))), t.covered ? "Codex started no tools in this period." : "Nothing is known about this period.");
+}
+
 function drawPast() {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   $("pastNote").textContent = past.first === null ? "The recorder has not stored anything yet."
     : (past.step ? "Each step is an average over " + (past.step === 3_600_000 ? "one hour" : "6 hours") + ", and the thin line above it is the highest value in that time."
-      : "Each step is one sample.") + " A helper whose session has ended counts under Other for its first 30 minutes, and then under Leftovers.";
+      : "Each step is one sample.") + " A helper whose session has ended counts under Other for its first 30 minutes, and then under Leftovers." +
+      " Codex that a Claude session started counts under Claude, and detached Codex under Leftovers." +
+      " Unattributed CPU is what no program was seen to use: programs that ended between two samples, those that a sample saw for the first time, and the moments between two readings.";
+  $("codexNote").textContent = past.codex_first === null ? "Not recorded yet. The recorder adds it to every sample from its next one on."
+    : "Committed memory of the desktop app and of Codex in all rows, by what started it. It is part of the memory in the first chart, so do not add the two. " +
+      (past.codex_first > past.from ? "It is recorded since " + clock(past.codex_first, true) + ". Before that it is not known." : "");
   for (const kind of Object.keys(CHARTS)) {
     drawChart(kind);
     drawTable(kind);
   }
   drawCauses();
+  drawTools();
   $("pastSlow").replaceChildren(...(past.slowdowns.length ? past.slowdowns.map((s) => {
     const on = Boolean(picked && picked.includes(s.start_ms));
     return el("li", {}, el("button", { type: "button", class: "arrowed", "data-focus": "slow" + s.start_ms, "aria-expanded": String(on), onclick: () => pick([s]) },
@@ -388,8 +416,9 @@ function startHistory() {
     } }, name)));
   choosePeriod(pastDays);
   $("pastLegend").replaceChildren(...list.APPS.map(([app, name]) => el("li", {}, el("i", { class: "g-" + app }), name)),
-    el("li", {}, el("i", { class: "g-none" }), "Not in any program, or too short-lived to name"), el("li", {}, el("i", { class: "k-slow" }), "Slowdown"),
+    el("li", {}, el("i", { class: "g-none" }), "Memory in no program, or unattributed CPU"), el("li", {}, el("i", { class: "k-slow" }), "Slowdown"),
     el("li", {}, el("i", { class: "k-gap" }), "No figures, as while the PC sleeps"));
+  $("codexLegend").replaceChildren(...CHARTS.codex.layers.map((layer) => el("li", {}, el("i", { class: "k-" + layer }), layerName(CHARTS.codex, layer))));
   for (const kind of Object.keys(CHARTS)) $(kind + "Table").addEventListener("toggle", () => { if (past) drawTable(kind); });
   let width = 0;
   new ResizeObserver(([entry]) => {

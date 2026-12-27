@@ -7,7 +7,7 @@ const list = (() => {
   const APPS = [["claude", "Claude"], ["codex", "Codex"], ["chatgpt", "ChatGPT"], ["browsers", "Browsers"],
     ["leftovers", "Leftovers"], ["other", "Other"]];
   const APP = Object.fromEntries(APPS);
-  const KIND = { "headless-browser": "Browser started by a script", "codex-runtime": "Codex plugin runtime",
+  const KIND = { "headless-browser": "Browser started by a script", "codex-runtime": "Detached Codex server, launcher not known",
     "mcp-server": "MCP server", "dev-tool": "Developer tool", shell: "Command line" };
 
   const id = (r) => r.kind + "|" + r.key;

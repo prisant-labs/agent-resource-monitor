@@ -40,6 +40,8 @@ const api = (() => {
     view: (choices) => ask("/api/view", choices),
     history: (days) => ask("/api/history/" + days),
     lines: () => ask("/api/lines"),
+    recording: () => ask("/api/record"),
+    record: (what, id) => ask("/api/record", { do: what, id }),
     settings: () => ask("/api/settings"),
     setting: (key, value) => ask("/api/setting", { key, value }),
     neverStop: (add, word, confirm) => ask("/api/never-stop", { add, word, confirm }),

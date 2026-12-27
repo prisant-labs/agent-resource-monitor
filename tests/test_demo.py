@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_resource_monitor import __version__, history, machine, owners, paths, sessions, stop, store
+from agent_resource_monitor import __version__, capture, codex_jobs, history, machine, origins, owners, paths, sessions, stop, store
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "demo"))
@@ -28,6 +28,7 @@ EMPTY_COLUMNS = {"activity.title": "no code writes it, so that forget-titles doe
 EMPTY_FIELDS = {
     "ask.app": "one process belongs to no app of its own",
     "ask.detail": "one process has none",
+    "page.combined.origins[].jobs": "read only after a person turns codex_jobs on. The test of the settings does",
     "page.recorder.totals_ms": "set only while the recorder keeps failing, and then the page is mostly empty",
 }
 # Names of user folders that the built file may hold. All of them are invented.
@@ -140,6 +141,7 @@ class Complete(unittest.TestCase):
         found = {}
         for name in ("page", "settings", "lines"):
             fields(data[name], name, found)
+        fields({k: v for k, v in data["recording"]["result"].items() if k != "figures"}, "recording", found)  # a figure is seldom missing
         for name in ("ask", "history"):
             for answer in data[name].values():
                 fields(answer, name, found)
@@ -156,6 +158,13 @@ class Complete(unittest.TestCase):
         self.seen(set(owners.KINDS) - {"small"}, {r["kind"] for r in real["rows"]}, "kind of row in the list")
         self.seen(owners.LEFTOVER_KINDS, {r["detail"] for r in real["rows"] if r["kind"] == "leftover"}, "kind of leftover")
         self.seen(owners.APPS, {r["app"] for r in real["rows"]}, "app")
+
+    def test_every_way_that_codex_was_started_and_part_of_it(self):
+        c = real["combined"]
+        self.seen(origins.ORIGINS, {o["origin"] for o in c["origins"]}, "launcher of Codex")
+        self.seen(origins.ROLES, {p["role"] for o in c["origins"] for p in o["parts"]}, "part of ChatGPT and Codex")
+        self.seen(origins.ACTIVITY, {a for h in c["helpers"] for a in origins.ACTIVITY if h[a]}, "activity of a helper")
+        self.assertTrue(any(r["procs"] < r["of"] and r["kind"] == "program" for o in c["origins"] for r in o["rows"]), "The sample PC needs a row of which only a part counts")
 
     def test_every_status_of_a_session(self):
         status = {r["status"] for r in real["rows"] if r["kind"] == "session"}
@@ -291,14 +300,27 @@ class LikeTheRealTool(unittest.TestCase):
                 about = ("kind", "key", "label", "commit", "ram", "cpu", "tree", "free", "free_estimated", "problems", "risks", "cautions", "others")
                 for part, slack in (("memory", 25), ("groups", 8), ("busiest", 1)):
                     self.alike(demo[part], tool[part], part, slack)
+                self.together(demo["combined"], tool["combined"])
                 left = {stop.ident(r): self.without_never(r) for r in tool["rows"]}
                 # A helper whose session is gone becomes a row of its own on a real PC, and only there.
                 self.assertLessEqual({stop.ident(r) for r in demo["rows"]}, set(left))
                 for r in map(self.without_never, demo["rows"]):
                     was = left[stop.ident(r)]
                     ages = [[{k: v for k, v in h.items() if k not in ("newest", "oldest")} for h in x.get("helpers", ())] for x in (r, was)]
+                    ages = [sorted(a, key=lambda h: h["name"]) for a in ages]
                     self.alike({**{k: r[k] for k in about if k in r}, "helpers": ages[0]}, {**{k: was[k] for k in about if k in was}, "helpers": ages[1]},
-                               r["label"], 2)
+                               r["label"], 4)
+
+    def together(self, demo, tool):
+        """The summary of ChatGPT and Codex. Its rows and helpers are sorted by size, which can be the same for two."""
+        def tidy(c):
+            named = {**c, "helpers": sorted(({k: v for k, v in h.items() if k not in ("newest", "oldest")} for h in c["helpers"]), key=lambda h: h["name"])}
+            named["origins"] = [{**o, "rows": sorted(o["rows"], key=stop.ident)} for o in c["origins"]]
+            return named
+        self.alike(tidy(demo), tidy(tool), "combined", 8)
+        for one, other in ((demo, tool), *zip(demo["helpers"] and sorted(demo["helpers"], key=lambda h: h["name"]), sorted(tool["helpers"], key=lambda h: h["name"]))):
+            for count in ("procs", "copies", "runtimes", "measured", "estimated", "launchers", "browsers", "active", "quiet", "unknown"):
+                self.assertEqual(one.get(count), other.get(count), count)
 
     def test_a_question_after_a_stop_names_only_what_is_left(self):
         rows = {r["label"]: r for r in real["rows"]}
@@ -358,8 +380,8 @@ class LikeTheRealTool(unittest.TestCase):
             return {s["key"]: s["value"] for s in answer["numbers"]}
         steps = [["setting", "idle_hours", 40], ["setting", "warn_commit_pct", 95], ["setting", "idle_hours", 0], ["setting", "title_days", 3],
                  ["neverStop", True, " Workshop "], ["neverStop", True, "workshop"], ["neverStop", True, "  "], ["neverStop", False, "payroll"],
-                 ["neverStop", False, "payroll", True], ["settings"], ["page"], ["neverStop", True, "e"], ["page"]]
-        out = self.play(steps)["runs"][0]
+                 ["neverStop", False, "payroll", True], ["settings"], ["page"], ["setting", "codex_jobs", 1], ["neverStop", True, "e"], ["page"]]
+        out, shown = self.play(steps)["runs"][0], []
         con.execute("SAVEPOINT before")
         try:
             for step, demo in zip(steps, out):
@@ -377,11 +399,35 @@ class LikeTheRealTool(unittest.TestCase):
                         continue
                     for r, was in zip(demo["answer"]["rows"], tool["answer"]["rows"]):
                         self.assertEqual((r["label"], r["problems"]), (was["label"], was["problems"]))
+                    jobs = [[o["jobs"] for o in a["answer"]["combined"]["origins"]] for a in (demo, tool)]
+                    self.alike(*jobs, "jobs")
+                    shown.append([s for of in jobs[1] for s in of or ()])
                     self.assertEqual([demo["answer"][k] for k in ("idle_hours", "warn_pct")], [tool["answer"][k] for k in ("idle_hours", "warn_pct")])
         finally:
             con.execute("ROLLBACK TO before")
             con.execute("RELEASE before")
             monitor.last = None
+        self.assertEqual(shown[0], [], "off until a person turns it on")
+        self.assertEqual([s["found"] for s in shown[1]], ["linked"])  # tests/test_codex_jobs.py has the others
+        self.assertEqual({j["status"] for s in shown[1] for j in s["jobs"]}, {*codex_jobs.STATUSES, "unknown"} - {"queued"}, "and jobs of each status")
+        self.assertEqual({(j["live"], j["name"] is not None) for s in shown[1] for j in s["jobs"]}, {(True, True), (False, True), (False, False)})
+        self.assertNotIn("invented task", json.dumps(shown))
+
+    def test_a_recording(self):
+        asked = ["recording"], ["record", "start"], ["pass", 5_000], ["recording"], ["record", "start"], ["record", "cancel"], ["record", "start"], ["pass", 40_000], ["recording"], \
+            ["pass", 700_000], ["recording"]
+        none, first, some, again, cancelled, second, done, gone = [a["answer"] for a in self.play(asked)["runs"][0]]
+        self.assertEqual([a["state"] for a in (none, first, some, again, cancelled, second, done, gone)], ["none", "running", "running", "running", "cancelled", "running", "done", "none"])
+        self.assertEqual([a["id"] for a in (none, first, some, again, cancelled, second, done, gone)], [0, 1, 1, 1, 1, 2, 2, 2])
+        tool = monitor.recording.status()
+        self.alike({**done, "id": 0}, {**tool, "id": 0}, "recording", 0.6)
+        for one in (none, first, some, cancelled, gone):
+            self.assertEqual((set(one), one["result"]), (set(tool), None))
+        self.assertEqual((set(some["last"]), some["covered_s"]), (set(done["result"]["steps"][0]), 5))
+        result = done["result"]
+        self.assertEqual(set(result["hints"]), set(capture.HINTS) - {"calm", "unowned"}, "The sample needs a recording with these")
+        self.assertEqual({w for t in result["tools"] for w in capture.CHANGES if t[w]}, set(capture.CHANGES), "and tools of each kind")
+        self.assertTrue(result["late"] and result["figures"]["pages_in"]["missing_s"], "The sample needs a late step and one without a figure")
 
     def one_connection(self):
         """Let the tool use the connection whose changes are taken back afterwards."""

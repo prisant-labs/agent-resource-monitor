@@ -32,6 +32,9 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/machine.py` | Reads Windows and shows notifications. The only module with system calls |
 | `agent_resource_monitor/sessions.py` | Reads Claude Code's session files, trusting nothing in them |
 | `agent_resource_monitor/owners.py` | Gives each process one owner. Pure functions |
+| `agent_resource_monitor/origins.py` | Which processes belong to ChatGPT and Codex, and what started them. For reading only. Pure functions |
+| `agent_resource_monitor/codex_jobs.py` | Reads which sessions gave work to a server of the Codex plugin, trusting nothing in its files. Off by default |
+| `agent_resource_monitor/capture.py` | The short recording that a person starts: one thread, in memory only |
 | `agent_resource_monitor/usage.py` | CPU and GPU averages between two readings. Pure functions |
 | `agent_resource_monitor/warning.py` | When to warn about memory, and the text. Pure functions |
 | `agent_resource_monitor/slowdown.py` | When the PC counts as slow, from its totals alone. Pure functions |
@@ -39,6 +42,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/screen.py` | The screen's local web server. The page is in `web/` |
 | `agent_resource_monitor/web/list.js` | Search, filters, order and groups of the list. Pure functions, tested by `tests/list_test.js` |
 | `agent_resource_monitor/web/charts.js` | The geometry of the charts. Pure functions, tested by `tests/charts_test.js` |
+| `agent_resource_monitor/web/combined.js`, `record.js` | ChatGPT and Codex together, and the short recording. Nothing in them may lead to a stop |
 | `agent_resource_monitor/web/history.js`, `settings.js`, `ui.js`, `page.js` | The History tab and the small charts, the settings panel, shared helpers, and the rest. `page.js` loads last and starts the others |
 | `tray/Tray.cs` | The tray program. It starts and stops the screen, and turns the recorder's task and its own start with Windows on and off. `scripts/build-tray.ps1` builds it, and `tests/test_tray.py` checks that it compiles |
 | `agent_resource_monitor/history.py` | The figures behind the charts, from raw samples and hours together |
@@ -77,8 +81,11 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - `owners.script_from_cmdline` must return nothing when it is unsure. A wrong word could be an argument.
 - Tests of `collect` must pass `read_totals`, as `take` does. Otherwise they depend on how busy this PC is.
 - A schema change needs a new `SCHEMA_VERSION` and a step in `MIGRATIONS`. People's history cannot be recreated.
+- A sample without rows in `origin_sample` is from before version 4 of the schema, so nobody looked. It is not a sample without Codex, and must not count as one.
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
 - To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Only these and what is below them can then be stopped. A row such as `python.exe` also holds programs of the user, and is then refused.
+- `origins.py` never changes an owner, its label or its processes. A stop, the never-stop list and the history hang on them.
+- `capture.py` never takes `Monitor.lock` and never opens the database, so that neither a reading nor a stop waits for a recording.
 - `demo/index.html` is built. After a merge conflict in it, build it again instead of resolving it.
 - The demo has to come out the same on every PC. `demo/pc.py` uses fixed random numbers, and no sine or logarithm.
 - A new reason not to stop something is either a limit (`stop.problems`) or a risk that a person can accept (`stop.risks`). Its `why` is logged, so it must not quote a title or a folder.

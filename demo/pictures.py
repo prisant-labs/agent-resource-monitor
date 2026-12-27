@@ -149,6 +149,146 @@ def check_pointer(p):
     p.locator(".owners > tbody > tr").filter(has_text="Speed up the search page").first.locator(".arrow").click()
 
 
+def set_number(p, key, value):
+    p.click("#openSettings")
+    p.fill("#set-" + key, str(value))
+    p.locator("form.setting").filter(has=p.locator("#set-" + key)).locator("button").click()
+    p.wait_for_function("document.getElementById('settingsSaid').textContent.includes('saved')")
+    p.click("#closeSettings")
+
+
+# The names of the figures that do not stand below or beside their name, or that are cut off.
+ASTRAY = """() => {
+  const edge = document.getElementById("combinedPart").getBoundingClientRect().right + 1;
+  return [...document.querySelectorAll("#combinedFacts dt")].filter((dt) => {
+    const a = dt.getBoundingClientRect(), b = dt.nextElementSibling.getBoundingClientRect();
+    const below = Math.abs(a.left - b.left) < 2 && b.top >= a.bottom - 1, beside = b.left >= a.right - 1 && b.top < a.bottom && a.top < b.bottom;
+    return !(below || beside) || Math.max(a.right, b.right) > edge;
+  }).map((dt) => dt.textContent);
+}"""
+
+
+def check_combined(p):
+    """ChatGPT and Codex together: it leads to a row of the list, keeps the focus, and stops nothing."""
+    before = p.viewport_size
+    for width in (390, 640, 800, 1000, 1180):
+        p.set_viewport_size({"width": width, "height": 800})
+        need("Figures of the summary away from their names at %d" % width, p.evaluate(ASTRAY), [])
+    p.set_viewport_size(before)
+    for broken in ("null", "{ procs: 1 }"):  # the list has to follow the newest page all the same
+        got = p.evaluate("""() => {
+          const whole = page.combined, label = page.rows[0].label;
+          page.combined = %s; page.rows[0].label = "Changed meanwhile";
+          redraw();
+          const out = [document.getElementById("combinedNote").textContent.startsWith("This could not"), document.getElementById("list").textContent.includes("Changed meanwhile")];
+          page.combined = whole; page.rows[0].label = label;
+          redraw();
+          return [...out, document.querySelectorAll("#combinedFacts dt").length];
+        }""" % broken)
+        need("A broken summary leaves the list alone", got, [True, True, 6])
+    need("Buttons to stop something in the summary", p.locator("#combinedPart [data-stop], #combinedPart [data-pid]").count(), 0)
+    arrow = p.locator("[data-focus='originclaude']")
+    arrow.focus()
+    p.keyboard.press("Enter")
+    need("The part that was opened with a key", (arrow.get_attribute("aria-expanded"), p.locator("#origin-claude tbody tr").count()), ("true", 1))
+    p.evaluate("() => load(true)")
+    p.wait_for_function("!document.getElementById('fresh').textContent.startsWith('Reading')")
+    need("The focus after a refresh", p.evaluate("document.activeElement.dataset.focus"), "originclaude")
+    need("Only a part of the row counts", "The row also holds 1 other process" in p.text_content("#origin-claude"), True)
+    p.locator("#origin-claude button").click()
+    need("Where the row leads", p.evaluate("document.activeElement.closest('tr').textContent.includes('Ask Codex for a second opinion')"), True)
+    p.keyboard.press("Enter")  # close it again
+    arrow.click()
+    p.locator("[data-focus='originunknown']").click()
+    need("Jobs before the setting is on", ("A setting turns that on" in p.text_content("#origin-unknown"), "Write the release notes" in p.text_content("#origin-unknown")), (True, False))
+    set_number(p, "codex_jobs", 1)
+    p.wait_for_selector("#origin-unknown table >> text=Write the release notes")
+    need("A session that has ended, and one that nobody knows", ("Resize the product photos" in p.text_content("#origin-unknown"),
+         "does not know" in p.text_content("#origin-unknown")), (True, True))
+    set_number(p, "codex_jobs", 0)
+    p.wait_for_function("!document.getElementById('origin-unknown').textContent.includes('Write the release notes')")
+    p.locator("[data-focus='originunknown']").click()
+    p.click("#repeatedName")
+    first = p.locator("#repeated tbody tr").first.text_content()
+    need("The tool with the most copies", ("@playwright/mcp" in first, "for a browser it drives" in first), (True, True))
+    p.click("#repeatedName")
+
+
+def check_recording(browser, address):
+    """The short recording: start it with a key, cancel it, and read a finished one. On a page of its own, whose clock can jump."""
+    watch = Watch(browser, address)
+    p = watch.page
+    p.clock.install()
+    p.goto(address)
+    p.wait_for_selector("#recordPart:visible")
+    p.locator("#recordStart").focus()
+    p.keyboard.press("Enter")
+    p.wait_for_function("document.getElementById('recordSaid').textContent.startsWith('Recording, ')")
+    p.click("#recordCancel")
+    p.wait_for_function("document.getElementById('recordSaid').textContent.startsWith('Cancelled')")
+    need("After a cancel", (p.locator("#recorded").is_visible(), p.evaluate("document.activeElement.id")), (False, "recordStart"))
+    p.click("#recordStart")
+    p.wait_for_function("document.getElementById('recordSaid').textContent.startsWith('Recording, ')")
+    p.clock.fast_forward(40_000)
+    p.wait_for_selector("#recorded table")
+    text = p.text_content("#recorded")
+    need("It names no cause, shows a gap, and has its charts", ("not what caused it" in text, "Not known" in p.text_content("#recorded .scroll"), p.locator("#recorded .small-chart").count()), (True, True, 4))
+    need("Nothing to stop in it", p.locator("#recorded [data-stop], #recorded [data-pid]").count(), 0)
+    need("What went wrong in a recording", watch.bad, [])
+
+
+def check_listed(p):
+    """When a newer page cannot be drawn, the old list stays. Its Stop buttons have to name the page that they show."""
+    got = p.evaluate("""async () => {
+      const real = { page: api.page, ask: api.ask, cancel: api.cancel, drawRow }, out = [];
+      const row = page.rows.find((r) => r.label === "Speed up the search page"), key = list.id(row);
+      const button = (part) => [...document.querySelectorAll("#list [data-stop]")].find((b) =>
+        part ? b.dataset.focus.startsWith("stop" + key + "|") : b.dataset.focus === "stop" + key);
+      const closed = () => new Promise((done) => {
+        document.getElementById("ask").addEventListener("close", done, { once: true });
+        document.getElementById("ask").close();
+      });
+      let asked = null;
+      api.ask = async (id, pid) => { asked = id; return { ...await real.ask(id, pid), page: "question of " + id }; };
+      api.cancel = async () => {};
+      const look = async () => {
+        const said = [page.id];
+        button(false).click();
+        said.push(asking.page);
+        await closed();
+        button(true).click();
+        for (let i = 0; !asking; i++) {
+          if (i > 1000) throw new Error("no question about the process");
+          await new Promise((done) => setTimeout(done, 5));
+        }
+        said.push(asked, asking.page);
+        await closed();
+        out.push(said);
+      };
+      const read = async (id) => {
+        api.page = async (fresh) => ({ ...await real.page(fresh), id });
+        await load(false);
+      };
+      open.add(key);
+      await read("first");
+      await look();
+      drawRow = () => { throw new TypeError("a row that cannot be drawn"); };
+      await read("second");
+      out.push(document.getElementById("notice").textContent.startsWith("This page could not be updated"));
+      await look();
+      drawRow = real.drawRow;
+      await read("third");
+      await look();
+      open.delete(key);
+      api.page = real.page; api.ask = real.ask; api.cancel = real.cancel;
+      await load(false);
+      return out;
+    }""")
+    need("The newest page, and the page that each Stop button names", got,
+         [["first", "first", "first", "question of first"], True, ["second", "first", "first", "question of first"],
+          ["third", "third", "third", "question of third"]])
+
+
 def check_escape(p):
     """Escape does not close the question during a stop, and the result appears even if something else closes it."""
     p.evaluate("""() => {
@@ -224,7 +364,9 @@ def check_demo(browser, address):
     p.click("#clear")
     need("Rows after stopping a part", state()[1], rows - 1)
 
+    check_combined(p)
     check_pointer(p)
+    check_listed(p)
     check_escape(p)
 
     p.click("#openSettings")
@@ -241,6 +383,8 @@ def check_demo(browser, address):
         p.locator("#periods button").nth(i).click()
         p.wait_for_function("document.querySelectorAll('#commitChart svg').length === 1 && !document.querySelector('.waiting')")
     need("Rows of the table of sessions", p.locator("#largest tbody tr").count(), 10)
+    need("The chart of ChatGPT and Codex", (p.locator("#codexChart svg").count(), "It is recorded since" in p.text_content("#codexNote"), "Not recorded yet" in p.text_content("#codexChart")), (1, True, True))
+    need("The tools of Codex say what they cover", ("The averages cover" in p.text_content("#pastToolsNote"), "@playwright/mcp" in p.text_content("#pastTools")), (True, True))
     cause = p.locator("#pastCauses tbody tr").first
     part = int(cause.locator("td").last.text_content())
     cause.locator("button").click()
@@ -253,6 +397,7 @@ def check_demo(browser, address):
     p.wait_for_selector(".owners")
     need("A reload brings everything back", state(), (gb, rows, held))
     need("What went wrong in the demo", watch.bad, [])
+    check_recording(browser, address)
 
 
 def check_site(browser, address):

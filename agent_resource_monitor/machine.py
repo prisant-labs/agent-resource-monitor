@@ -402,6 +402,84 @@ def read_processes(failed=None):
     return query_processes()
 
 
+# ---------- for the short recording ----------
+
+_TRANSFERS = 232  # bytes read and written since the start, of files, pipes and the network together
+
+
+def parse_activity(data, base):
+    """{pid: (start, processor time, bytes read, bytes written, parent, name)} from the bytes of the process table."""
+    out, at, more = {}, 0, True
+    while more:
+        more, threads = struct.unpack_from("<II", data, at + _NEXT_AND_THREADS)
+        start, user, kernel = struct.unpack_from("<3q", data, at + _TIMES)
+        pid, ppid = struct.unpack_from("<2Q", data, at + _NUMBERS)
+        if pid in out or _THREADS + threads * _THREAD_SIZE > (more or len(data) - at):
+            raise ReadError("the process table does not look as expected")
+        out[pid] = (start // 10 * 10, kernel + user, *struct.unpack_from("<2Q", data, at + _TRANSFERS), ppid,
+                    _text(data, base, at + _NAME).lower() if pid else "system idle process")
+        at += more
+    return out
+
+
+def activity():
+    """What every process has used since it started, in one call to Windows. No process is opened."""
+    if ctypes.sizeof(ctypes.c_void_p) != 8:
+        raise ReadError("the process table is only known for 64 bit")
+    nt = ctypes.WinDLL("ntdll")
+    nt.NtQuerySystemInformation.argtypes = [ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+    data, base, _ = _ask(lambda *out: nt.NtQuerySystemInformation(5, *out), 4 * MB)
+    return parse_activity(data, base)
+
+
+class Rates:
+    """Paging and the physical disks, as averages that Windows makes between two calls of `read`.
+
+    A counter that this PC does not have or does not give is None, which is not the same as 0.
+    """
+    SINGLE = {"pages_in": r"\Memory\Pages Input/sec", "pages_out": r"\Memory\Pages Output/sec"}
+    DISKS = {"read": r"\PhysicalDisk(*)\Disk Read Bytes/sec", "write": r"\PhysicalDisk(*)\Disk Write Bytes/sec",
+             "transfers": r"\PhysicalDisk(*)\Disk Transfers/sec", "seconds": r"\PhysicalDisk(*)\Avg. Disk sec/Transfer"}
+
+    def __init__(self):
+        self.query, self.counters = None, {}
+        try:
+            import win32pdh
+            self.pdh, self.query = win32pdh, win32pdh.OpenQuery()
+        except Exception:  # no pywin32 or no counters: the rest is still worth having
+            return
+        for name, path in {**self.SINGLE, **self.DISKS}.items():
+            try:
+                self.counters[name] = win32pdh.AddEnglishCounter(self.query, path)
+            except win32pdh.error:
+                pass
+
+    def read(self):
+        """{pages_in, pages_out: per second, disks: {name: {read, write: bytes per second, transfers, seconds}}}"""
+        out = {**dict.fromkeys(self.SINGLE), "disks": {}}
+        if self.query is None:
+            return out
+        try:
+            self.pdh.CollectQueryData(self.query)
+        except self.pdh.error:
+            return out
+        for name, counter in self.counters.items():
+            try:
+                if name in self.SINGLE:
+                    out[name] = self.pdh.GetFormattedCounterValue(counter, self.pdh.PDH_FMT_DOUBLE)[1]
+                else:
+                    for disk, value in self.pdh.GetFormattedCounterArray(counter, self.pdh.PDH_FMT_DOUBLE).items():
+                        out["disks"].setdefault(disk, {})[name] = value
+            except self.pdh.error:
+                pass  # the first call has nothing to compare with
+        return out
+
+    def close(self):
+        if self.query is not None:
+            self.pdh.CloseQuery(self.query)
+            self.query = None
+
+
 # ---------- GPU ----------
 
 PDH_NO_DATA = 0x800007D5

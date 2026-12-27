@@ -13,9 +13,10 @@ No trigonometry and no logarithm: those can differ in the last digit from one PC
 import contextlib
 import datetime
 import random
+import time
 import uuid
 
-from agent_resource_monitor import collector, machine, owners, screen, stop, store
+from agent_resource_monitor import capture, codex_jobs, collector, machine, owners, screen, stop, store
 
 SECOND = owners.SECOND
 MINUTE = 60 * SECOND
@@ -131,6 +132,7 @@ class PC:
         self._leftovers()
         self._scripted()
         self._git_bash()
+        self._more_codex()
 
     def _programs(self, explorer, services, up):
         add, rnd = self.add, self.rnd
@@ -274,6 +276,32 @@ class PC:
         limit = self.add(None, "timeout.exe", 5, "timeout.exe 90000 python import_orders.py", "C:\\Program Files\\Git\\usr\\bin\\timeout.exe", 31.1, bash=shell)
         self.add(limit, "python.exe", 34, "python.exe import_orders.py", "C:\\Python312\\python.exe", 31.1, 0.1)
 
+    def _more_codex(self):
+        """Codex and ChatGPT in the rows of others: what one page shows together, and the list in many places."""
+        add = self.add
+
+        def tool(parent, starter, package, program, priv, hours):
+            """A helper that is not started with npx: these have a small starter of their own."""
+            first = add(parent, starter, 6, '"%s\\tools\\%s" %s' % (USER, starter, package), USER + "\\tools\\" + starter, hours)
+            return add(first, program, priv, '"%s\\tools\\%s" server' % (USER, program), USER + "\\tools\\" + program, hours)
+
+        # The desktop app: one of its small helpers, and a program that it opened for the person.
+        chatgpt = next(r for r in self.rows if r["name"] == "chatgpt.exe")
+        add(add(chatgpt, "node.exe", 44, '"%s" local-bridge.js' % NODE, NODE, 0.4), "conhost.exe", 6, exe=SYSTEM32 + "conhost.exe", hours=0.4)
+        add(chatgpt, "notepad.exe", 27, exe=SYSTEM32 + "notepad.exe", hours=3)
+        # What the plugin of Claude Code keeps after its work. A shell stands between the two.
+        broker = add(None, "node.exe", 61, '"%s" "%s\\.claude\\plugins\\codex\\scripts\\app-server-broker.mjs" serve --endpoint pipe:\\\\.\\pipe\\cxc-sample-codex-app-server' % (NODE, USER), NODE, 6.5)
+        shell = add(broker, "cmd.exe", 4, SYSTEM32 + 'cmd.exe /d /s /c "codex app-server"', SYSTEM32 + "cmd.exe", 6.4)
+        server = add(shell, "codex.exe", 190, '"%s" app-server' % CODEX, CODEX, 6.4, 0.1)
+        tool(server, "bunx.exe", "@playwright/mcp", "bun.exe", 84, 6)
+        add(tool(server, "bunx.exe", "@playwright/mcp", "bun.exe", 86, 5), "chrome-headless-shell.exe", 132, '"%s" --headless --remote-debugging-pipe' % SHELL, SHELL, 0.4, 0.4)
+        # Below a session, and one of its tools started only a moment ago.
+        asked = next(r for s in self.sessions if s["title"] == "Ask Codex for a second opinion" for r in self.rows if r["ppid"] == s["pid"] and r["name"] == "codex.exe")
+        tool(asked, "bunx.exe", "@playwright/mcp", "bun.exe", 81, 0.39)
+        tool(asked, "uvx.exe", "mcp-server-git", "python.exe", 47, 10 / 3600)
+        # One that a person started in a terminal.
+        tool(add(self.shell, "codex.exe", 240, '"%s"' % CODEX, CODEX, 2.2, 0.3), "uvx.exe", "mcp-server-git", "python.exe", 52, 2.1)
+
     # ---------- what it says about itself at a moment ----------
 
     def _load(self, r, ago):
@@ -339,6 +367,67 @@ class PC:
         r = self.reading(ft, tight)
         return machine.Totals(at_ms=machine.ft_to_ms(ft), wall_ft=ft, awake=r.awake, boot_ms=machine.ft_to_ms(r.boot), idle=r.idle, total=r.total,
                               memory=r.memory)
+
+    def codex_jobs(self, servers, now):
+        """What the Codex plugin wrote down, as codex_jobs.read gives it."""
+        ids = {s["title"]: s["session_id"] for s in self.sessions}
+        given = (("Write the release notes", "running", 2.3, 0.1), ("Resize the product photos", "completed", 6.2, 5.8),
+                 ("Resize the product photos", "failed", 6.6, 6.4), (None, "cancelled", 6.1, 6.0), ("Write the release notes", "archived", 2.2, 1.9),
+                 ("Resize the product photos", "completed", 30, 29))
+
+        def at(hours):
+            return datetime.datetime.fromtimestamp((self.at_ms - int(hours * 3_600_000)) / 1000, datetime.timezone.utc).isoformat()
+        notes = {"version": 1, "jobs": [{"id": "task-%d" % i, "sessionId": ids[title] if title else str(uuid.UUID(int=7 * 2 ** 100, version=4)), "status": status,
+                                         "createdAt": at(created), "updatedAt": at(changed), "title": "Codex Task", "summary": "A piece of an invented task"}
+                                        for i, (title, status, created, changed) in enumerate(given)]}
+        return {pid: {"found": "linked", "jobs": codex_jobs._jobs(notes, start, now)} for pid, (start, _) in servers.items()}
+
+    def recorder(self, real_time):
+        """The short recording of this PC: 30 seconds in which the test browsers read a lot. Nothing of the real PC is read."""
+        rnd, mb = random.Random(30), 1024 * 1024
+        at = {"clock": 0.0, "awake": 0.0, "looks": 0, "busy": 0.0}
+        rows = [r for r in self.rows if r["pid"] and (r["end"] is None or r["end"] > self.now)]
+        sums = {r["pid"]: [self.used.get(r["pid"], 0), r["pid"] * 1000, r["pid"] * 300] for r in rows}
+        leaves = rows[-1]["pid"]
+
+        def look(_):
+            at["looks"] += 1
+            n, awake = at["looks"], time.monotonic() if real_time else at["awake"]
+            s, burst = awake - at.get("last", awake), 12 <= n <= 18
+            at["last"] = awake
+            for r in rows:
+                load, own = self._load(r, 0), sums[r["pid"]]
+                fast = burst and r["name"] == "chrome-headless-shell.exe"
+                spent = load * rnd.uniform(0.7, 1.3) * (1.3 if fast else 0.4) / 100 * CPUS * s
+                own[0] += int(spent * SECOND)
+                own[1] += int(load * (9 if fast else 0.4) * mb * s)
+                own[2] += int(load * 0.2 * mb * s)
+                at["busy"] += spent
+            at["busy"] += 0.02 * CPUS * s
+            total = int(awake * CPUS * SECOND)
+            memory = {**self.reading(self.now).memory}
+            memory["ram_used"] += 2_000 if burst else 0
+            c, d = (190 * mb if burst else 3 * mb) * rnd.uniform(0.8, 1.2), 1.5 * mb * rnd.uniform(0.5, 1.5)
+            disks = {"0 C:": {"read": c, "write": d, "transfers": c / 65_536, "seconds": 0.031 if burst else 0.0008},
+                     "1 E:": {"read": 0.0, "write": 0.0, "transfers": 0.0, "seconds": 0.0}}
+            disks["_Total"] = dict(disks["0 C:"])
+            rates = {"pages_in": None if n == 6 else 2_400.0 if burst else 30.0, "pages_out": None if n == 6 else 4.0 * (n % 3), "disks": disks}
+            procs = {r["pid"]: (r["start"], *sums[r["pid"]], r["ppid"], r["name"]) for r in rows if r["pid"] != leaves or n < 25}
+            return capture.Moment(time.monotonic() if real_time else at["clock"], int(awake * SECOND), self.at_ms + int(1000 * (awake - at.setdefault("first", awake))),
+                                  total - int(at["busy"] * SECOND), total, memory, procs, rates, 21.0)
+
+        def wait(_, s):
+            s += 0.9 if at["looks"] == 21 else 0  # one step is late
+            at["clock"] += s
+            at["awake"] += s
+            made.heard = at["clock"]
+            return False
+
+        class Rates:
+            def close(self):
+                at.update(looks=0)
+        made = capture.Capture(look, Rates) if real_time else capture.Capture(look, Rates, clock=lambda: at["clock"], wait=wait)
+        return made
 
     def session_files(self, ft):
         """What reading the session files gives. One file cannot be read any more since an hour ago."""
@@ -456,6 +545,12 @@ def _older(con, pc):
     with store.transaction(con):
         con.executemany("INSERT INTO sample VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", samples)
         con.executemany("INSERT INTO owner_sample VALUES (?,?,?,?,?,?,?,?,?,?)", parts)
+    # The recorder has kept these figures for 40 days only, so the longest period begins without them.
+    of_codex = [(ts, origin, procs, copies, mb, c) for ts, o, _, _, mb_all, *_, c_all, _, _ in parts if o == codex and pc.at_ms - ts < 40 * store.DAY_MS
+                for origin, procs, copies, mb, c in (("desktop", 40, 18, mb_all + 1_100, c_all), ("claude", 5, 2, 260.0, 0.2), ("standalone", 0, 0, 0.0, 0.0),
+                                                     ("unknown", 9, 3, 0.12 * mb_all, 0.1))]
+    with store.transaction(con):
+        con.executemany("INSERT INTO origin_sample VALUES (?,?,?,?,?,?)", of_codex)
     for days, minutes, why, cpu, ram, main in ((28.2, 95, ["cpu"], 99.0, 78.0, 11), (60.1, 42, ["cpu", "ram"], 97.0, 97.0, 5), (9.2, 24, ["ram"], 71.0, 98.0, 14)):
         at = int(pc.at_ms - days * store.DAY_MS)
         state = {"start_ms": at, "end_ms": at + minutes * 60_000, "why": why, "cpu": cpu, "ram": ram}
@@ -473,7 +568,7 @@ def _log(con, pc):
     session = con.execute("SELECT key FROM owner WHERE label = 'Fix the broken links'").fetchone()[0]
     for days, kind, detail in ((64, "clock-moved-back", "3600 s"), (52, "titles-not-scrubbed", "the database was in use, or the disk is nearly full"),
                                (31, "session-fields-new", "contextUsage"), (30.5, "session-fields-missing", "statusUpdatedAt"),
-                               (30.1, "session-fields-missing", "none"), (26, "slow-reading", "TimeoutError"), (20, "samples-missed", "34 min without a sample while the PC was awake"),
+                               (30.1, "session-fields-missing", "none"), (26, "slow-reading", "TimeoutError"), (24, "summary-failed", "KeyError"), (20, "samples-missed", "34 min without a sample while the PC was awake"),
                                (9.2, "memory-warning", "Memory is 86% committed. 41 of 48 GB in use. Largest: 9 Claude sessions 14.2 GB, Codex 7.7 GB."),
                                (9.2, "warning-not-shown", "Windows is set not to show notifications.")):
         store.add_event(con, at(days), kind, detail)
@@ -509,6 +604,7 @@ def monitor(pc, connect, present=None):
     count = iter(range(1, 1 << 30))
     now = present or (lambda: pc.now)
     m = screen.Monitor(connect=connect, read=lambda: pc.reading(now()), read_sessions=lambda: pc.session_files(now()), me=pc.me, only=set(),
-                       uss_of=pc.uss, new_id=lambda: "%016x" % next(count))
+                       uss_of=pc.uss, new_id=lambda: "%016x" % next(count), read_jobs=pc.codex_jobs)
     m.clock = lambda: machine.ft_to_ms(now())
+    m.recording = pc.recorder(present is not None)
     return m

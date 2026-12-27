@@ -10,6 +10,8 @@
 <script src="/list.js" defer></script>
 <script src="/charts.js" defer></script>
 <script src="/history.js" defer></script>
+<script src="/combined.js" defer></script>
+<script src="/record.js" defer></script>
 <script src="/settings.js" defer></script>
 <script src="/page.js" defer></script>
 </head>
@@ -60,6 +62,29 @@
     <h2>Busiest now</h2>
     <p class="note" id="busiestNote"></p>
     <ol class="busiest" id="busiest"></ol>
+  </section>
+
+  <section id="combinedPart" hidden>
+    <h2>ChatGPT and Codex together</h2>
+    <p class="note" id="combinedNote"></p>
+    <dl class="facts wide" id="combinedFacts"></dl>
+    <div class="scroll" id="combined" role="region" aria-label="ChatGPT and Codex by what started them" tabindex="0"></div>
+    <details id="repeatedPart">
+      <summary id="repeatedName"></summary>
+      <p class="note" id="repeatedNote"></p>
+      <div class="scroll" id="repeated" role="region" aria-label="Tools that Codex started" tabindex="0"></div>
+    </details>
+  </section>
+
+  <section id="recordPart" hidden>
+    <h2>Record 30 seconds</h2>
+    <p class="note">A sample every few minutes misses short bursts. This looks once a second at the processor, paging and the disks. It is kept in memory only, and it stops nothing.</p>
+    <div class="entry">
+      <button class="btn" type="button" id="recordStart">Start recording</button>
+      <button class="btn" type="button" id="recordCancel" hidden>Cancel</button>
+      <span id="recordSaid" role="status"></span>
+    </div>
+    <div id="recorded" hidden></div>
   </section>
 
   <section id="listPart" hidden>
@@ -114,11 +139,19 @@
       <h3>Processor use by app</h3>
       <div class="chart" id="cpuChart" data-focus="cpuChart" tabindex="0" role="group" aria-label="Processor use by app. Left and right arrow keys read the figures."></div>
       <details class="figures" id="cpuTable"><summary>Show as a table</summary><div class="scroll tall"></div></details>
+      <h3>ChatGPT and Codex together</h3>
+      <p class="note" id="codexNote"></p>
+      <ul class="legend" id="codexLegend"></ul>
+      <div class="chart" id="codexChart" data-focus="codexChart" tabindex="0" role="group" aria-label="Committed memory of ChatGPT and Codex by what started them. Left and right arrow keys read the figures."></div>
+      <details class="figures" id="codexTable"><summary>Show as a table</summary><div class="scroll tall"></div></details>
       <h3>What slowed this PC most</h3>
       <p class="note" id="pastCausesNote"></p>
       <div class="scroll" id="pastCauses"></div>
       <h3>Slowdowns in this period</h3>
       <ul class="slowlist" id="pastSlow"></ul>
+      <h3>Tools that Codex started</h3>
+      <p class="note" id="pastToolsNote"></p>
+      <div class="scroll" id="pastTools" role="region" aria-label="Tools that Codex started" tabindex="0"></div>
       <h3>Sessions that held the most memory</h3>
       <div class="scroll" id="largest"></div>
     </div>

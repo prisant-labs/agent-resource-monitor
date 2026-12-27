@@ -5,7 +5,8 @@
 const REFRESH_MS = 30_000;
 const ALIVE_MS = 60_000;
 
-let page = null;          // what is drawn now
+let page = null;          // the newest reading
+let listed = null;        // the number of the page that the list shows. An error can leave an older list there
 let busy = false;         // a reading is under way
 let closed = false;       // the server did not answer the last time
 let asking = null;        // {target, page, at} while the question is open
@@ -90,7 +91,7 @@ const COLUMNS = 9;
 function stopCell(t) {
   if (t.problems.length) return cell(el("span", { class: "why" }, t.problems[0]), true);
   return cell(el("button", { class: "btn small", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + list.id(t),
-    "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, page.id) }, "Stop…"), true);
+    "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, listed) }, "Stop…"), true);
 }
 
 // Rows that gather processes of one name, which are no tree.
@@ -159,7 +160,7 @@ function drawRow({ row: r, hits }, number) {
 
 // The inside of an open row. `only` limits it to what a search found.
 function drawInside(r, only, hits, key) {
-  const facts = [gb(r.ram) + " of RAM", r.age_ms === null ? "" : "running for " + span(r.age_ms), where(r)].filter(Boolean);
+  const facts = ["Working sets " + gb(r.ram) + ", with shared pages counted in each process", r.age_ms === null ? "" : "running for " + span(r.age_ms), where(r)].filter(Boolean);
   const out = [el("p", { class: "note" }, facts.join(" · "))];
   if (!only) out.push(rowCharts(r, key));  // a search can open many rows at once, and those show only what it found
   if (r.helpers) out.push(drawHelpers(r.helpers));
@@ -182,13 +183,12 @@ function drawInside(r, only, hits, key) {
 }
 
 function drawHelpers(helpers) {
-  const ago = (ms) => (ms === null ? "–" : span(page.at_ms - ms));
   return el("table", { class: "procs", "aria-label": "Helpers that Codex started" },
     el("thead", {}, el("tr", {}, head("Helper"), head("Copies", true), head("Processes", true), head("Committed", true),
-      head("CPU", true), head("Newest", true), head("Oldest", true))),
+      head("Private RAM", true), head("CPU", true), head("Newest", true), head("Oldest", true))),
     el("tbody", {}, ...[...helpers].sort((a, b) => b.commit - a.commit).map((h) => el("tr", {},
-      el("td", {}, h.name), cell(plain(h.copies), true), cell(plain(h.procs), true), cell(gb(h.commit), true), cell(pct(h.cpu), true),
-      cell(ago(h.newest), true), cell(ago(h.oldest), true)))));
+      el("td", {}, h.name), cell(plain(h.copies), true), cell(plain(h.procs), true), cell(gb(h.commit), true), cell(helperRam(h), true),
+      cell(pct(h.cpu), true), cell(lastTime(h.newest), true), cell(lastTime(h.oldest), true)))));
 }
 
 const groupId = (g) => view.group + "|" + g.key;
@@ -229,6 +229,7 @@ function drawList(hold) {
     el("thead", {}, el("tr", {}, head("Name"), head("Status"), sortHead("Idle for", "idle"), head("Processes", true),
       sortHead("Committed", "commit"), head("Last 24 h"), sortHead("Would free", "free"), sortHead("CPU", "cpu"), el("td", {}))), ...bodies)
     : el("p", { class: "empty" }, "Nothing matches."));
+  listed = page.id;  // only now, so that a Stop button never sends a newer number than its row shows
   // When its row is gone, the focus must not land on another row's button.
   if (!again(focused) && inside) $("list").focus({ preventScroll: true });
 }
@@ -309,9 +310,9 @@ function peakText(s) {
   return parts.join(", ");
 }
 
-// Processes that start and end between two samples belong to nobody, and can be most of the load.
+// Programs that start and end between two samples are the usual reason, but not the only one.
 const unseen = (s) => (s.why !== "ram" && s.unowned >= 10
-  ? "Another " + whole(s.unowned) + " of the processor went to programs too short-lived to name." : "");
+  ? "Another " + whole(s.unowned) + " of the processor could not be attributed. Programs that ended between two samples are the usual reason." : "");
 
 function drawSlow() {
   const s = page.slowdowns.find((x) => x.running);
@@ -374,7 +375,8 @@ const EVENT = { "memory-warning": "Memory warning", "warning-not-shown": "A warn
   "forget-titles": "Titles deleted", "session-files-unreadable": "Session files that could not be read",
   "session-fields-missing": "Session files lack a field this tool uses",
   "session-fields-new": "Session files have a new field", "titles-not-scrubbed": "Deleted titles are still in the file",
-  "slow-reading": "The fast reading of the processes failed, and the slow one was used" };
+  "slow-reading": "The fast reading of the processes failed, and the slow one was used",
+  "summary-failed": "ChatGPT and Codex together could not be worked out. The rest of the sample was stored" };
 
 function activityWhat(a) {
   if (a.kind === "setting") return ["Setting changed: ", el("b", {}, a.name)];
@@ -406,6 +408,7 @@ function redraw() {
   drawSlow();
   drawTop();
   drawBlocks();
+  drawCombined();
   if (folder && !list.folders(page.rows).some((f) => f.key === folder)) folder = "";  // its last session is gone
   const focused = document.activeElement && document.activeElement.dataset.focus;
   drawFolders();
@@ -423,7 +426,8 @@ function redraw() {
   if (now) scrollBy(0, now.getBoundingClientRect().top - was);
   drawSlowdowns();
   drawActivity();
-  for (const id of ["busiestPart", "listPart", "activityPart"]) $(id).hidden = false;
+  if ($("recordPart").hidden) followRecording(api.recording);  // one may run already, started before a reload
+  for (const id of ["busiestPart", "recordPart", "listPart", "activityPart"]) $(id).hidden = false;
   tick();
 }
 
@@ -521,7 +525,7 @@ async function askPart(pid) {
   const mine = ++wanted;
   let target;
   try {
-    target = await api.ask(page.id, pid);
+    target = await api.ask(listed, pid);
   } catch (e) {
     if (mine !== wanted || asking) return;
     if (e.closed) return gone();
@@ -695,4 +699,5 @@ setInterval(() => { if (!reads() || Date.now() - looked > ALIVE_MS) api.alive().
 setInterval(tick, 5_000);
 startHistory();
 startSettings();
+startRecord();
 load(false);

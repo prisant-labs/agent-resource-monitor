@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from importlib import resources
 
-from . import collector, history, machine, owners, sessions, stop, store, usage
+from . import capture, codex_jobs, collector, history, machine, origins, owners, sessions, stop, store, usage
 
 FRESH_S = 3               # two requests within this time share one reading
 QUIET_MIN = 10            # close after this long without a request, not counting sleep
@@ -28,9 +28,10 @@ MAX_BODY = 4096
 BUSIEST = 3
 SLOW_DAYS = 7
 RECENT = 12
+JOBS_SHOWN = 8            # of each server of the Codex plugin
 FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
          **{"/" + name: (name, "text/javascript") for name in (
-             "api.js", "ui.js", "list.js", "charts.js", "history.js", "settings.js", "page.js")}}
+             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "record.js", "settings.js", "page.js")}}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -43,10 +44,10 @@ class Monitor:
     """What the page can ask for. Knows nothing about HTTP."""
 
     def __init__(self, connect=store.connect, read=machine.read, read_sessions=sessions.read, me=None, only=None,
-                 log=lambda text: None, uss_of=None, new_id=lambda: secrets.token_hex(8)):
+                 log=lambda text: None, uss_of=None, new_id=lambda: secrets.token_hex(8), read_jobs=codex_jobs.read):
         self.connect, self.read, self.read_sessions = connect, read, read_sessions
         self.me = os.getpid() if me is None else me
-        self.log, self.new_id = log, new_id
+        self.log, self.new_id, self.read_jobs = log, new_id, read_jobs
         self.uss_of = uss_of or (lambda row: machine.uss_mb(row))
         self.only = only  # for tests: nothing but these processes and what is below them may ever be stopped
         self.drawn = collections.OrderedDict()  # {page id: {(kind, key): identity}}
@@ -58,6 +59,7 @@ class Monitor:
         self.latest = None  # (stop.Now, usage, time) of the newest page
         self.changes = 0  # how often a setting was changed here
         self.past = history.History()
+        self.recording = capture.Capture(log=log)  # its own lock and thread: neither a reading nor a stop waits for it
         self.clock = store.now_ms
 
     def _look(self, con):
@@ -95,11 +97,12 @@ class Monitor:
         groups = dict.fromkeys(owners.APPS, 0.0)
         for r in rows:
             groups[owners.app_of(r["kind"], r["key"])] += r["commit"]
+        found = origins.find_safely(procs, rows, there.kids)
         listed = []
         for r in rows:
             row = self._row(r, procs, now, use) | self._target(r, there, now, settings["never_stop"])
-            if r["kind"] == "codex":
-                row["helpers"] = collector.helper_rows(procs, r, use, uss)
+            if r["kind"] in collector.USS_KINDS and (helpers := collector.helper_rows(procs, r, use, uss, found)):
+                row["helpers"] = helpers
             listed.append(row)
         busiest = sorted((r for r in rows if r["cpu"]), key=lambda r: -r["cpu"])[:BUSIEST]
         last = store.last_sample(con)
@@ -114,10 +117,41 @@ class Monitor:
                          "program": _busiest_program(r["pids"], procs, use)} for r in busiest],
             "slowdowns": store.slowdowns(con, now - SLOW_DAYS * store.DAY_MS, now),
             "rows": listed,
+            "combined": self._combined(con, found, procs, use, uss, rows, now, settings),  # for reading only: a stop knows rows
             "activity": recent(con),
         }
         self.last = (machine.awake_clock(), page) if changes == self.changes else None
         return page
+
+    def _combined(self, con, found, procs, use, uss, rows, now, settings):
+        """ChatGPT and Codex together, or None after an error. The list, and what can be stopped, must not depend on it."""
+        failed = found.failed
+        if not failed:
+            try:
+                return origins.view(found, procs, use, uss, machine.ft_to_ms,
+                                    self._jobs(con, found, procs, rows, now) if settings["codex_jobs"] else None)
+            except Exception as e:
+                failed = type(e).__name__
+        self.log("ChatGPT and Codex together: %s" % failed)
+        return None
+
+    def _jobs(self, con, found, procs, rows, now):
+        """The jobs in the project of each server of the Codex plugin: {its process: what the page shows}.
+
+        A name comes only from what this tool knows already, so that a forgotten title stays forgotten.
+        """
+        servers = {r.broker: (machine.ft_to_ms(procs[r.broker]["start"]), procs[r.broker]["cmd"])
+                   for r in found.runtimes if r.broker is not None and procs[r.broker]["start"]}
+        live = {r["key"]: (r["label"], (r["session"] or {}).get("cwd")) for r in rows if r["kind"] == "session"}
+
+        def job(j):
+            sid = j["session"]
+            name, folder = live.get(sid) or (sid and con.execute(
+                "SELECT o.label, s.cwd FROM owner o LEFT JOIN session s ON s.session_id = o.key WHERE o.kind = 'session' AND o.key = ?",
+                (sid,)).fetchone()) or (None, None)
+            return {"name": name, "folder": folder, "live": sid in live, "status": j["status"], "created_ms": j["created_ms"], "changed_ms": j["changed_ms"]}
+        return {pid: {"found": r["found"], "jobs": [job(j) for j in r["jobs"][:JOBS_SHOWN]], "more": max(0, len(r["jobs"]) - JOBS_SHOWN)}
+                for pid, r in self.read_jobs(servers, now).items()}
 
     @staticmethod
     def _row(r, procs, now, use):
@@ -256,6 +290,18 @@ class Monitor:
         with contextlib.closing(self.connect()) as con:
             return self.past.lines(con, self.clock())
 
+    def record(self, do, number=None):
+        """Start or cancel a short recording. It takes the rows from the newest page and leaves them as they are."""
+        if do == "cancel":
+            return self.recording.cancel(number)
+        latest = self.latest
+        if latest is None:
+            raise store.Refused("The page has to be read once before a recording.")
+        out = self.recording.start(latest[0])
+        if out["state"] != "running":
+            raise store.Refused("The last recording has not ended yet. Try again in a moment.")
+        return out
+
     def settings(self):
         """Every setting with what a person needs to know about it."""
         with contextlib.closing(self.connect()) as con:
@@ -343,6 +389,7 @@ class Server(http.server.ThreadingHTTPServer):
 
         def watch():
             while not done.wait(every_s):
+                self.monitor.recording.expire()
                 if machine.awake_clock() - self.asked > QUIET_MIN * usage.MINUTE and not self.monitor.lock.locked():
                     self.shutdown()
                     return
@@ -404,6 +451,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(403, {"error": "refused"})
         m = self.server.monitor
         work = {"/api/page": m.page, "/api/page?fresh": lambda: m.page(fresh=True), "/api/alive": dict, "/api/lines": m.lines,
+                "/api/record": m.recording.status,
                 "/api/settings": m.settings, **{"/api/history/%d" % d: lambda d=d: m.history(d) for d in history.PERIODS}}.get(self.path)
         return self._answer(work) if work else self._json(404, {"error": "not found"})
 
@@ -416,7 +464,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(403, {"error": "refused"})
         monitor = self.server.monitor
         work = {"/api/stop": monitor.stop, "/api/ask": monitor.ask, "/api/cancel": monitor.cancel, "/api/view": monitor.keep_view,
-                "/api/setting": monitor.change_setting, "/api/never-stop": monitor.change_never_stop}.get(self.path)
+                "/api/setting": monitor.change_setting, "/api/never-stop": monitor.change_never_stop,
+                "/api/record": monitor.record}.get(self.path)
         if work is None:
             return self._json(404, {"error": "not found"})
         try:
@@ -434,6 +483,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/never-stop":
                 args = [data["add"], data["word"], data.get("confirm")]
                 if not isinstance(args[0], bool) or not isinstance(args[1], str):
+                    raise ValueError
+            elif self.path == "/api/record":
+                args = [data["do"], data.get("id")]
+                if args[0] not in ("start", "cancel") or type(args[1]) not in (int, type(None)):
                     raise ValueError
             elif self.path == "/api/ask":
                 args = [data["page"], data["pid"]]
@@ -480,5 +533,6 @@ def serve(say, log, browser=True, monitor=None, until_input_closes=False):
             pass
         finally:
             done.set()
+            server.monitor.recording.cancel()
             # Let a stop that is under way finish and reach the page, and let no other begin.
             server.answering.acquire(timeout=CLOSING_S)
