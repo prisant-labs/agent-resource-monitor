@@ -13,9 +13,6 @@ All notable changes to this project are documented in this file. The format foll
 - The History tab has a chart of ChatGPT and Codex together, by what started them. It begins with the first sample of this version, and shows the time before as not recorded.
 - The History tab shows how many copies of each tool Codex ran in a period and how much memory they held. It says how much of the period this covers.
 - The table of these tools shows their private RAM, with a "~" when a part of it is estimated.
-- The History tab ranks what slowed this PC most in the chosen period. It adds up the slowdowns by program, wherever it ran, and names sessions, Codex and others below. A click on a program marks its slowdowns in the charts.
-- The README says how to pause the recording without the tray program, and what to do with an error message.
-- What an agent starts through Git Bash now belongs to the row of its session. Windows can lose the parent of such a program. It then appeared as a leftover, a browser run by a script or a plain program. For this, the tool starts `ps.exe` of Git for Windows with each reading. It does so only while Git Bash runs, and only if Git was installed for the whole PC.
 
 ### Changed
 
@@ -23,20 +20,28 @@ All notable changes to this project are documented in this file. The format foll
 - An open row calls the sum of its working sets by that name, because shared pages count in each process. It was called RAM.
 - Processor use that no program was seen to use is called unattributed CPU, and the page names more reasons for it than programs that ended early.
 - A leftover with a Codex server is called "Detached Codex server, launcher not known". It was called a Codex plugin runtime, which its shape alone does not prove.
+
+### Fixed
+
+- When a newer reading could not be drawn, the older list stayed on the page, but its Stop buttons named the newer reading. The check before a stop then compared with something you had not seen. They now name the reading that the list shows.
+
+## [0.6.0] - 2026-12-26
+
+### Added
+
+- The History tab ranks what slowed this PC most in the chosen period. It adds up the slowdowns by program, wherever it ran, and names sessions, Codex and others below. A click on a program marks its slowdowns in the charts.
+- The README says how to pause the recording without the tray program, and what to do with an error message.
+- What an agent starts through Git Bash now belongs to the row of its session. Windows can lose the parent of such a program. It then appeared as a leftover, a browser run by a script or a plain program. For this, the tool starts `ps.exe` of Git for Windows with each reading. It does so only while Git Bash runs, and only if Git was installed for the whole PC.
+
+### Changed
+
 - A stop of a session also ends these programs. When the session is idle, the question asks for a second yes. A leftover with such programs needs it too. A browser of yours that was opened this way keeps its own row and goes on.
 - A session can no longer be stopped when it started this tool in this way. Before, that was refused only when Windows knew the parent.
 - The figures of a session can rise with this version, and those of leftovers and programs fall, because the same programs are counted elsewhere. Older samples stay as they are.
 - A stop is refused when it would end a process that was already running but was not in the question, whatever was accepted. It is also refused for one process that moved to another row since.
 - When a process of the question no longer belongs to the target, it goes on, and the result says so.
-
-### Changed
-
 - Reading the list of processes takes a fraction of a second and no longer several seconds. The recorder uses less of your PC, and the page and each stop answer sooner. If the fast way fails or takes longer than 20 seconds, the tool reads the list as before, and the activity log says so once a day. For an administrator, the tool always reads it as before.
 - A program is now judged by the folder where its file really is, and no longer by the link that it was started through. If the file is in the Windows folder, the program cannot be stopped by its name. If only the link is there, it now can.
-
-### Fixed
-
-- When a newer reading could not be drawn, the older list stayed on the page, but its Stop buttons named the newer reading. The check before a stop then compared with something you had not seen. They now name the reading that the list shows.
 
 ## [0.5.0] - 2026-12-25
 
