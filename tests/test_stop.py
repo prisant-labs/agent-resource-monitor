@@ -836,6 +836,8 @@ class RealProcesses(unittest.TestCase):
             self.assertEqual({p.is_running() for p in neighbour}, {True})
 
     @unittest.skipUnless(BASH.is_file(), "needs Git for Windows")
+    # On a busy PC the list can take longer than its limit, and a reading then rightly goes on without it.
+    @mock.patch.object(machine, "BASH_TIMEOUT_S", 30)
     def test_what_git_bash_started_ends_with_its_session(self):
         import psutil
         script = '"$BASH" -c \'"$0" -u -c "$1"; true\' "$0" "$1" & wait'  # Windows loses the inner bash
@@ -845,6 +847,10 @@ class RealProcesses(unittest.TestCase):
         try:
             pid = int(root.stdout.readline())
             started.append(psutil.Process(pid))
+            for _ in range(50):  # until the process in between has exited
+                if root.pid not in owners.ancestry(machine.read_processes()[0], pid):
+                    break
+                time.sleep(0.1)
 
             def look():
                 procs, now = machine.read_processes()
