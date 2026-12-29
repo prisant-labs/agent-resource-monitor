@@ -75,13 +75,13 @@ function serverJobs(s) {
   return out;
 }
 
-// An error here must not keep the list below from being drawn: its Stop buttons would then ask about an older page.
+// An error here must not keep the list from being drawn: its Stop buttons would then ask about an older page.
 function drawCombined() {
   try {
     if (page.combined) return drawTogether(page.combined);
   } catch { /* said below */ }
   $("combinedPart").hidden = false;
-  $("combinedNote").textContent = "This could not be worked out. The list below does not depend on it.";
+  $("combinedNote").textContent = "This could not be worked out. The list under Processes does not depend on it.";
   for (const id of ["combinedFacts", "combined", "repeated"]) $(id).replaceChildren();
   $("repeatedName").textContent = "Tools that Codex started (not known)";
   $("repeatedNote").textContent = "";
@@ -91,7 +91,7 @@ function drawTogether(c) {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   $("combinedPart").hidden = !c.procs;
   if (!c.procs) return;
-  $("combinedNote").textContent = "Read " + clock(page.at_ms) + ". Every process counts once here, and is also in a row of the list below, so do not add the two. " +
+  $("combinedNote").textContent = "Read " + clock(page.at_ms) + ". Every process counts once here, and is also in a row of the list under Processes, so do not add the two. " +
     (c.window_ms === null ? "Processor use is not known until the next sample." : "Processor use is an average over the last " + lastly(c.window_ms) + ".");
   $("combinedFacts").replaceChildren(...fact("Committed", gb(c.commit)), ...fact("Private RAM", privateText(c)), ...fact("Working sets, shared pages included", gb(c.ws)),
     ...fact("Processor", usedText(c)), ...fact("Processes", plain(c.procs)), ...fact("Tool copies", plain(c.copies)));

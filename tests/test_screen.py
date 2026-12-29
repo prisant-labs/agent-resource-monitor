@@ -292,13 +292,13 @@ class Combined(Case):
 
 class View(Case):
 
-    CHOSEN = {"tab": "activity", "app": "chatgpt", "state": "long", "group": "parent", "rows": "compact", "theme": "dark"}
+    CHOSEN = {"tab": "activity", "app": "chatgpt", "state": "long", "group": "parent", "rows": "compact", "theme": "dark", "nav": "narrow"}
 
     def view(self):
         return self.ask("GET", "/api/page")[1]["view"]
 
     def test_the_choices_are_there_after_a_restart_and_in_a_page_that_was_already_drawn(self):
-        self.assertEqual(self.view(), {"tab": "now", "app": "all", "state": "any", "group": "none", "rows": "comfortable", "theme": "windows"})
+        self.assertEqual(self.view(), {"tab": "overview", "app": "all", "state": "any", "group": "none", "rows": "comfortable", "theme": "windows", "nav": "wide"})
         self.assertEqual(self.ask("POST", "/api/view", self.CHOSEN)[:2], (200, {}))
         self.assertEqual((self.view(), self.reads), (self.CHOSEN, 1))
         self.monitor.last = None
@@ -312,9 +312,9 @@ class View(Case):
             self.assertEqual(self.ask("POST", "/api/view", bad)[0], 400, bad)
         with contextlib.closing(store.connect(self.path)) as con:
             self.assertIsNone(store.note(con, "view"))
-            for kept in ("text", {"tab": "gone", "app": ["x"], "group": "app"}):
+            for kept in ("text", {"tab": "now"}, {"tab": "gone", "app": ["x"], "group": "app"}):
                 store.set_note(con, "view", kept)
-                self.assertEqual(self.view()["tab"], "now")
+                self.assertEqual(self.view()["tab"], "overview")
         self.assertEqual(self.view()["group"], "app")
 
     def test_the_page_opens_in_the_chosen_theme(self):
@@ -337,7 +337,7 @@ class View(Case):
     def test_two_windows_keep_each_others_choices(self):
         self.ask("POST", "/api/view", {"group": "folder", "rows": "compact"})
         self.ask("POST", "/api/view", {"app": "codex"})
-        self.assertEqual(self.view(), {"tab": "now", "app": "codex", "state": "any", "group": "folder", "rows": "compact", "theme": "windows"})
+        self.assertEqual(self.view(), {"tab": "overview", "app": "codex", "state": "any", "group": "folder", "rows": "compact", "theme": "windows", "nav": "wide"})
 
     def test_it_does_not_hold_up_a_stop(self):
         with self.server.answering:

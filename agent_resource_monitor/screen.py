@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from importlib import resources
 
-from . import capture, codex_jobs, collector, history, machine, origins, owners, sessions, stop, store, usage
+from . import REPOSITORY, __version__, capture, codex_jobs, collector, history, machine, origins, owners, sessions, stop, store, usage
 
 FRESH_S = 3               # two requests within this time share one reading
 QUIET_MIN = 10            # close after this long without a request, not counting sleep
@@ -128,6 +128,7 @@ class Monitor:
             "rows": listed,
             "combined": self._combined(con, found, procs, use, uss, rows, now, settings),  # for reading only: a stop knows rows
             "activity": recent(con),
+            "about": {"version": __version__, "repository": REPOSITORY},
         }
         self.last = (machine.awake_clock(), page) if changes == self.changes else None
         return page

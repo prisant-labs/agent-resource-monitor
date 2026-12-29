@@ -16,20 +16,35 @@
 <script src="/page.js" defer></script>
 </head>
 <body>
-<header class="top">
-  <div class="brand">Agent Resource Monitor</div>
-  <div class="top-right">
-    <span id="fresh" role="status">Reading this PC…</span>
-    <label id="themePart" hidden>Theme
-      <select id="theme">
-        <option value="windows">As Windows</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </label>
-    <button class="btn small" type="button" id="refresh">Refresh</button>
-    <button class="btn small" type="button" id="openSettings">Settings</button>
+<div class="frame" id="frame">
+<nav class="side" aria-label="Pages">
+  <div class="side-head">
+    <div class="brand">Agent Resource Monitor</div>
+    <button class="fold" type="button" id="fold"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 4h14v12H3zM8 4v12"/></svg></button>
   </div>
+  <div class="tabs" id="tabs" role="tablist" aria-orientation="vertical" aria-label="Pages" hidden>
+      <button type="button" role="tab" id="tab-overview" data-tab="overview" aria-controls="overview"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 11l7-7 7 7M5 9.500V17h10V9.500"/></svg><span>Overview</span></button>
+      <button type="button" role="tab" id="tab-processes" data-tab="processes" aria-controls="processes"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg><span>Processes</span></button>
+      <button type="button" role="tab" id="tab-history" data-tab="history" aria-controls="history"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 16l4-6 4 3 6-9M3 3v14h14"/></svg><span>History</span></button>
+      <button type="button" role="tab" id="tab-activity" data-tab="activity" aria-controls="activityTab"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M10 3a7 7 0 1 0 .01 0M10 6v4l3 2"/></svg><span>Activity</span></button>
+      <button type="button" role="tab" id="tab-settings" data-tab="settings" aria-controls="settings"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7M12 4v4M8 12v4"/></svg><span>Settings</span></button>
+      <button type="button" role="tab" id="tab-about" data-tab="about" aria-controls="about"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M10 3a7 7 0 1 0 .01 0M10 9v5M10 6v.01"/></svg><span>About</span></button>
+  </div>
+</nav>
+
+<div class="rest">
+<header class="top">
+  <span id="fresh" role="status">Reading this PC…</span>
+  <button class="btn small" type="button" id="refresh">Refresh</button>
+  <span class="gap"></span>
+  <span id="own"></span>
+  <label id="themePart" hidden>Theme
+    <select id="theme">
+      <option value="windows">As Windows</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </label>
 </header>
 
 <main>
@@ -37,13 +52,7 @@
 
   <div class="slow" id="slow" role="region" aria-label="Slowdown" hidden></div>
 
-  <div class="tabs" id="tabs" role="tablist" aria-label="Views" hidden>
-    <button type="button" role="tab" id="tab-now" data-tab="now" aria-controls="now">Now</button>
-    <button type="button" role="tab" id="tab-history" data-tab="history" aria-controls="history">History</button>
-    <button type="button" role="tab" id="tab-activity" data-tab="activity" aria-controls="activityTab">Activity</button>
-  </div>
-
-  <div id="now" role="tabpanel" aria-labelledby="tab-now">
+  <div id="overview" role="tabpanel" aria-labelledby="tab-overview">
   <section class="hero" aria-label="Committed memory">
     <h1 id="headline">Reading this PC…</h1>
     <p id="summary"></p>
@@ -59,10 +68,6 @@
       <div class="blocks" id="blocks" role="img"></div>
       <ul class="legend"><li><i class="long-idle"></i><span id="blocksIdle"></span></li></ul>
     </div>
-    <details id="foldersPart" hidden>
-      <summary id="foldersName"></summary>
-      <ul class="folders" id="folders"></ul>
-    </details>
   </section>
 
   <section id="busiestPart" hidden>
@@ -94,8 +99,15 @@
     <div id="recorded" hidden></div>
   </section>
 
+  </div>
+
+  <div id="processes" role="tabpanel" aria-labelledby="tab-processes" hidden>
   <section id="listPart" hidden>
     <h2>What uses memory</h2>
+    <div class="slim">
+      <div class="bar-head"><span id="slimText"></span><span class="num" id="slimLeft"></span></div>
+      <div class="bar" id="slimBar" role="img"></div>
+    </div>
     <p class="note" id="listNote"></p>
     <div class="tools">
       <input type="search" id="search" aria-label="Search" placeholder="Find a session, folder, program or process number" autocomplete="off" spellcheck="false">
@@ -118,6 +130,10 @@
       </label>
       <label class="check"><input type="checkbox" id="compact"> Compact rows</label>
     </div>
+    <details id="foldersPart" hidden>
+      <summary id="foldersName"></summary>
+      <ul class="folders" id="folders"></ul>
+    </details>
     <div class="chips" id="chips" role="group" aria-label="Show one app"></div>
     <div class="shown">
       <span id="shown" role="status"></span>
@@ -173,11 +189,9 @@
     <div class="scroll" id="activity"></div>
   </section>
   </div>
-</main>
 
-<dialog id="settings" aria-labelledby="settingsTitle">
-  <div class="dlg">
-    <h2 id="settingsTitle">Settings</h2>
+  <section class="page" id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <h2>Settings</h2>
     <div id="settingsSaid" role="status"></div>
     <div id="numbers"></div>
     <h3>Never stop</h3>
@@ -188,9 +202,24 @@
       <button class="btn small" type="submit">Add</button>
     </form>
     <p class="note" id="wordsNow"></p>
-  </div>
-  <div class="dlg-foot"><button class="btn" type="button" id="closeSettings">Close</button></div>
-</dialog>
+  </section>
+
+  <section class="page" id="about" role="tabpanel" aria-labelledby="tab-about" hidden>
+    <h2>About</h2>
+    <p>Agent Resource Monitor shows which agent session, helper process or leftover uses the memory, the processor and the GPU of this PC. It keeps a history, and it stops only what you choose and confirm.</p>
+    <dl class="facts wide" id="aboutFacts"></dl>
+    <h3>On GitHub</h3>
+    <p class="note">These links leave this page and open in a tab of their own.</p>
+    <ul class="links" id="aboutLinks"></ul>
+    <h3>What it uses itself</h3>
+    <p class="note" id="aboutOwn"></p>
+    <h3>The signs</h3>
+    <ul class="legend" id="aboutSigns"></ul>
+    <p class="note">They are our own drawings. This tool does not come from the makers of these apps.</p>
+  </section>
+</main>
+</div>
+</div>
 
 <dialog id="ask" aria-labelledby="askTitle" aria-describedby="askWhat askWhere askRisks askCautions askAfter">
   <div class="dlg">

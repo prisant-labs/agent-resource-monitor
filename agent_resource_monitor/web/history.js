@@ -323,7 +323,7 @@ async function loadLines() {
 function pastIfDue() {
   if (document.hidden || asking || !page || closed) return;
   if (view.tab === "history" && Date.now() - pastAt >= PAST_MS) loadPast();
-  if (view.tab === "now" && Date.now() - linesAt >= PAST_MS) loadLines();
+  if (view.tab === "processes" && Date.now() - linesAt >= PAST_MS) loadLines();
 }
 
 // ---------- small lines and charts in the list ----------
@@ -403,7 +403,7 @@ function showRow(r) {
   drawFolders();
   open.add(list.id(r));
   shut.clear();
-  choose({ app: "all", state: "any" });
+  choose({ tab: "processes", app: "all", state: "any" });
   again("open" + list.id(r));
   document.activeElement.scrollIntoView({ block: "center" });
 }

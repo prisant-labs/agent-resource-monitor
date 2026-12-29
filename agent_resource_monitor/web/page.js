@@ -16,7 +16,7 @@ let took = 0;             // how long it took
 let sort = { by: "commit", down: true };
 let folder = "";          // the chosen folder. Never stored, because forget-titles could not delete it
 let rush = false;         // a reading was asked for while another was under way
-let view = null;          // the tab, filters, grouping, row height and theme, which the monitor remembers
+let view = null;          // the page, filters, grouping, row height, theme and navigation, which the monitor remembers
 let saving = Promise.resolve();
 const open = new Set();   // the rows and groups a person opened or closed. Never stored
 const shut = new Set();
@@ -45,12 +45,16 @@ function drawTop() {
   const sizes = { ...page.groups, none: page.no_process };
   const limit = m.commit_limit || 1;
   $("barLimit").textContent = gb(Math.max(0, m.commit_limit - m.commit_used)) + " left";
-  $("bar").replaceChildren(...GROUPS.filter(([key]) => sizes[key] > 0).map(([key, name]) => {
-    const part = el("div", { class: "g-" + key, title: name + ": " + gb(sizes[key]) });
-    part.style.width = (100 * sizes[key]) / limit + "%";
-    return part;
-  }));
-  $("bar").setAttribute("aria-label", GROUPS.map(([key, name]) => name + " " + gb(sizes[key])).join(", "));
+  for (const bar of [$("bar"), $("slimBar")]) {
+    bar.replaceChildren(...GROUPS.filter(([key]) => sizes[key] > 0).map(([key, name]) => {
+      const part = el("div", { class: "g-" + key, title: name + ": " + gb(sizes[key]) });
+      part.style.width = (100 * sizes[key]) / limit + "%";
+      return part;
+    }));
+    bar.setAttribute("aria-label", GROUPS.map(([key, name]) => name + " " + gb(sizes[key])).join(", "));
+  }
+  $("slimText").textContent = gb(m.commit_used) + " of " + gb(m.commit_limit) + " committed";
+  $("slimLeft").textContent = $("barLimit").textContent;
   $("legend").replaceChildren(...GROUPS.map(([key, name]) =>
     el("li", {}, el("i", { class: "g-" + key }), name + " ", el("b", { class: "num" }, gb(sizes[key])))));
   $("barPanel").hidden = false;
@@ -83,6 +87,27 @@ function sortHead(text, by) {
 const where = (t) => [t.folder, t.label === "Untitled session" ? "session " + t.key.slice(0, 8) : ""].filter(Boolean).join(" · ");
 
 const STATUS = { idle: "Idle", busy: "Working", waiting: "Waiting for you" };
+
+// ---------- about, and what this tool uses itself ----------
+
+const LINKS = [["The code and the README", ""], ["What it may read, store and stop", "/blob/main/docs/safety-model.md"], ["What changed in each version", "/blob/main/CHANGELOG.md"],
+  ["Report a problem", "/issues"], ["The licence, MIT", "/blob/main/LICENSE"]];
+
+function drawOwn() {
+  const own = page.rows.find((r) => r.kind === "monitor");
+  const uses = own ? gb(own.commit) + " of committed memory" + (own.cpu === null ? "" : " and " + pct(own.cpu) + " of the processor") : "";
+  $("own").textContent = own ? "This tool: " + gb(own.commit) + (own.cpu === null ? "" : ", " + pct(own.cpu) + " CPU") : "";
+  $("own").title = "The program behind this page. The recorder is not in it.";
+  $("aboutOwn").textContent = (own ? "The program behind this page uses " + uses + " now." : "What the program behind this page uses is not known.") +
+    " The browser that shows the page is not in it. The recorder runs for a few seconds with each sample, and what it uses then is not known here.";
+}
+
+function drawAbout() {
+  $("aboutFacts").replaceChildren(...fact("Version", page.about.version));
+  $("aboutLinks").replaceChildren(...LINKS.map(([name, path]) =>
+    el("li", {}, el("a", { href: page.about.repository + path, target: "_blank", rel: "noopener noreferrer" }, name + " ↗"))));
+  $("aboutSigns").replaceChildren(...list.APPS.map(([app, name]) => el("li", {}, sign(app), name)));
+}
 
 // ---------- the list ----------
 
@@ -256,17 +281,20 @@ function drawListNote() {
 // ---------- what the monitor remembers ----------
 
 function choose(change) {
+  const was = view.tab;
   view = { ...view, ...change };
   // Only what was changed, because another window may have changed the rest. One after the other,
   // so that the last choice wins. A choice that cannot be kept is not worth a message.
   saving = saving.then(() => api.view(change)).catch(() => {});
   drawView();
-  if ("tab" in change) {
+  if (view.tab !== was) {
+    scrollTo(0, 0);
     if (view.tab === "history" && past) drawPast();
+    if (view.tab === "settings") openSettings();
     refreshIfDue();
     pastIfDue();
   }
-  else if (!("theme" in change)) drawList();
+  if (["app", "state", "group", "rows"].some((key) => key in change)) drawList();
 }
 
 function drawView() {
@@ -280,6 +308,10 @@ function drawView() {
     $(tab.getAttribute("aria-controls")).hidden = !on;
   }
   $("tabs").hidden = false;
+  const narrow = view.nav === "narrow";
+  $("frame").classList.toggle("narrow", narrow);
+  for (const tab of $("tabs").children) tab.title = narrow ? tab.textContent : "";
+  $("fold").ariaLabel = $("fold").title = narrow ? "Show the names of the pages" : "Show only the icons of the pages";
   $("state").value = view.state;
   $("group").value = view.group;
   $("compact").checked = view.rows === "compact";
@@ -410,6 +442,8 @@ function redraw() {
   const was = pointed && pointed.getBoundingClientRect().top;
   drawSlow();
   drawTop();
+  drawOwn();
+  drawAbout();
   drawBlocks();
   drawCombined();
   if (folder && !list.folders(page.rows).some((f) => f.key === folder)) folder = "";  // its last session is gone
@@ -467,6 +501,7 @@ async function load(fresh) {
       if (!view) {  // later, what is on the page is newer than what was stored
         view = next.view;
         drawView();
+        if (view.tab === "settings") openSettings();
       }
       notice(recorderNotice());
       redraw();
@@ -499,7 +534,7 @@ function recorderNotice() {
 }
 
 function tick() {
-  const text = busy ? "Reading this PC…" : closed ? "No answer" : page ? "Updated " + agoText(Date.now() - page.at_ms) : "";
+  const text = busy ? "Reading this PC…" : closed ? "No answer" : page ? "Read at " + clock(page.at_ms) + ", " + agoText(Date.now() - page.at_ms) : "";
   if ($("fresh").textContent !== text) $("fresh").textContent = text;
 }
 
@@ -653,13 +688,14 @@ $("refresh").addEventListener("click", () => {
 for (const tab of $("tabs").children) tab.addEventListener("click", () => choose({ tab: tab.dataset.tab }));
 $("tabs").addEventListener("keydown", (e) => {
   const tabs = [...$("tabs").children], at = tabs.indexOf(document.activeElement);
-  const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1 }[e.key];
+  const to = { ArrowUp: at - 1, ArrowLeft: at - 1, ArrowDown: at + 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1 }[e.key];
   if (at < 0 || to === undefined) return;
   e.preventDefault();
   const next = tabs[(to + tabs.length) % tabs.length];
   choose({ tab: next.dataset.tab });
   next.focus();
 });
+$("fold").addEventListener("click", () => choose({ nav: view.nav === "narrow" ? "wide" : "narrow" }));
 $("search").addEventListener("input", () => {
   unopened.clear();
   drawList();

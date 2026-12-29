@@ -156,6 +156,7 @@ class Lists(unittest.TestCase):
         html, css = ((CODE / "web" / name).read_text(encoding="utf-8") for name in ("page.html", "page.css"))
         part = re.search(r'<select id="theme">.*?</select>', html, re.S)[0]
         self.assertEqual(re.findall(r'value="(\w+)"', part), list(store.VIEW["theme"]))
+        self.assertEqual(re.findall(r'data-tab="(\w+)"', html), list(store.VIEW["tab"]))
         self.assertEqual({"windows", *re.findall(r'data-theme="(\w+)"', css)}, set(store.VIEW["theme"]))
         for app in owners.APPS:
             for start in ("g", "f", "k", "of"):
