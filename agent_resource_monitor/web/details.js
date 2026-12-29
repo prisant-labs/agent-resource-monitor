@@ -125,23 +125,49 @@ $("list").addEventListener("keydown", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || $("ask").open || !chosen || view.tab !== "processes" || e.target.matches("input, select")) return;
+  if (e.key !== "Escape" || e.repeat || $("ask").open || !chosen || view.tab !== "processes" || e.target.matches("input, select")) return;
   unselect();
 });
 
 // ---------- holding still ----------
 
+let slipped = false;      // something else may lie under the pointer now, and the pointer has not moved since
+
 // Draw, and bring what is under the pointer back to it. Something above may have grown or gone, and the
-// next click must not land on the button of another process.
+// next click must not land on the button of another process. Where that cannot be done, a click on
+// a Stop button does nothing until the pointer moves.
 function steady(draw) {
   const panel = $("details"), box = panel.matches(":hover") ? panel : $("list");
   const pointed = [...box.querySelectorAll("[data-hold]:hover")].pop(), was = pointed && pointed.getBoundingClientRect().top;
-  draw();
-  const now = pointed && [...box.querySelectorAll("[data-hold]")].find((n) => n.dataset.hold === pointed.dataset.hold);
-  if (!now) return;
-  const off = () => now.getBoundingClientRect().top - was;
-  if (box !== panel) return void scrollBy(0, off());
-  panel.scrollTop += off();
-  // At either end the details cannot scroll any further. The next drawing takes the space away again.
-  if (Math.abs(off()) >= 1) panel.firstElementChild.style.marginTop = -off() + "px";
+  try {
+    draw();
+  } finally {  // also after an error, which can leave a part of the page changed
+    if (pointed && !hold(box, pointed.dataset.hold, was)) slipped = true;
+  }
 }
+
+function hold(box, name, was) {
+  const now = [...box.querySelectorAll("[data-hold]")].find((n) => n.dataset.hold === name);
+  if (!now) return false;
+  const off = () => now.getBoundingClientRect().top - was;
+  if (box === $("list")) scrollBy(0, off());
+  else {
+    // At either end the details cannot scroll any further without more space. The next drawing takes it away again.
+    const inner = box.firstElementChild;
+    if (off() > 0) inner.style.paddingBottom = off() + "px";
+    box.scrollTop += off();
+    if (off() < 0) inner.style.marginTop = -off() + "px";
+  }
+  return Math.abs(off()) < 2;
+}
+
+for (const type of ["pointermove", "pointerdown"]) {
+  document.addEventListener(type, (e) => { if (type === "pointermove" || e.pointerType !== "mouse") slipped = false; }, true);
+}
+// A key gives no detail. The second click of a double click may meet a button that the first one brought there.
+document.addEventListener("click", (e) => {
+  if (e.detail && (slipped || e.detail > 1) && e.target.closest("[data-stop]")) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+}, true);

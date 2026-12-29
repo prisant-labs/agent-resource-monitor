@@ -154,7 +154,9 @@ function drawRow({ row: r, hits }) {
     }
   };
   return el("tr", { class: on ? "chosen" : null, "data-hold": key, onclick: (e) => {
-    if (!e.target.closest(".btn") && !String(getSelection())) press(e);
+    const chose = getSelection();  // text that was just selected in this row
+    if (e.target.closest(".btn") || (e.detail && String(chose) && e.currentTarget.contains(chose.anchorNode))) return;
+    press(e);
   } },
   el("th", { class: "name", scope: "row" },
     el("button", { type: "button", class: "title pick", "data-focus": "open" + key, "data-row": key, "aria-expanded": String(on), "aria-controls": "details",
@@ -405,6 +407,7 @@ function redraw() {
 }
 
 function drawAll() {
+  setNotice(recorderNotice());
   drawSlow();
   drawTop();
   drawOwn();
@@ -429,7 +432,9 @@ function drawAll() {
 
 let late = "";  // the result of a stop whose question was closed before the answer came
 
-function notice(text) {
+const notice = (text) => steady(() => setNotice(text));
+
+function setNotice(text) {
   const all = [late, text].filter(Boolean).join(" ");
   $("notice").textContent = all;
   $("notice").hidden = !all;
@@ -460,7 +465,6 @@ async function load(fresh) {
         drawView();
         if (view.tab === "settings") openSettings();
       }
-      notice(recorderNotice());
       redraw();
     } else missed = true;
   } catch (e) {

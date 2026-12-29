@@ -92,14 +92,18 @@ const tests = {
   },
   "when a row was last active, and what is not known"() {
     const now = 1_000_000, at = (r, used) => { const a = list.active({ age_ms: 500_000, ...r }, now, used); return a && [a.at, a.now, a.before]; };
-    const [s1, , busy, asks, none] = ROWS, program = ROWS[6], leftover = ROWS[8], monitor = ROWS[9], used = { last: 700_000, first: 600_000 };
+    const [s1, , busy, asks, none] = ROWS, program = { ...ROWS[6], cpu: 0 }, leftover = { ...ROWS[8], cpu: 0 }, monitor = ROWS[9], used = { last: 700_000, first: 600_000 };
     assert.deepEqual(at({ ...busy, status_at_ms: 5 }, used), [now, true, false], "its status changed when the work began");
-    assert.deepEqual([at({ ...s1, status_at_ms: 5, cpu: 3 }, used), at({ ...asks, status_at_ms: 6 }, used)], [[5, false, false], [6, false, false]]);
-    assert.deepEqual([at({ ...none, status_at_ms: 7 }, used), at(none, used), at(none)], [[7, false, false], [700_000, false, false], null]);
-    assert.deepEqual([at({ ...leftover, cpu: 0.06 }, used), at({ ...leftover, cpu: 0.05 }, used), at({ ...leftover, cpu: null }, used)], [[now, true, false], [700_000, false, false], [700_000, false, false]]);
+    assert.deepEqual([at({ ...s1, status_at_ms: 5, cpu: 0.9 }, used), at({ ...asks, status_at_ms: 6 }, used)], [[5, false, false], [6, false, false]]);
+    assert.deepEqual(at({ ...s1, status_at_ms: 5, cpu: 1 }, used), [now, true, false], "idle, but something in it is at work");
+    const calm = { ...none, cpu: 0 };
+    assert.deepEqual([at({ ...calm, status_at_ms: 7 }, used), at({ ...calm, status_at_ms: 800_000 }, used), at(calm, used), at(calm)],
+      [[700_000, false, false], [800_000, false, false], [700_000, false, false], null], "the later of the two");
+    assert.deepEqual([at({ ...leftover, cpu: 0.06 }, used), at({ ...leftover, cpu: 0.05 }, used), at({ ...leftover, cpu: null }, used)], [[now, true, false], [700_000, false, false], null]);
     assert.deepEqual(at({ ...program, age_ms: 100_000 }, used), [900_000, false, false], "an earlier program of this name does not count");
     const quiet = { last: null, first: 600_000 };
-    assert.deepEqual([at(leftover, quiet), at(program, quiet), at(leftover), at(monitor, used)], [[600_000, false, true], null, null, null]);
+    assert.deepEqual([at(leftover, quiet), at(program, quiet), at(leftover), at({ ...monitor, cpu: 0 }, used)], [[600_000, false, true], null, null, null]);
+    assert.deepEqual(at({ ...leftover, age_ms: 100_000 }, quiet), [900_000, false, true], "not longer than it runs");
   },
   "a folder can be chosen, and holds its sessions only"() {
     const found = list.folders(ROWS);

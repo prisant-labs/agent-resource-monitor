@@ -165,6 +165,89 @@ def check_pointer(p):
     p.evaluate("() => { scrollTo(0, 0); return load(true); }")
 
 
+def check_slips(p):
+    """What moves under a resting pointer either comes back, or cannot be clicked until the pointer moves."""
+    size = p.viewport_size
+    p.set_viewport_size({"width": 1500, "height": 900})
+    p.evaluate("() => { scrollTo(0, 0); return load(true); }")
+    change = """async (how) => {
+      const page = api.page;
+      api.page = async (fresh) => {
+        const next = await page(fresh), codex = next.rows.find((r) => r.label === "Codex" && r.tree.length > 20);
+        if (how.fail) throw new Error("not now");
+        if (how.row) next.rows = next.rows.filter((r) => list.id(r) !== how.row);
+        if (how.pid) codex.tree = codex.tree.filter((q) => q.pid !== how.pid);
+        if (how.ends) {
+          codex.tree.pop();
+          codex.tree.splice(1, 0, { ...codex.tree[1], pid: 999990 }, { ...codex.tree[1], pid: 999991 });
+        }
+        return next;
+      };
+      await load(true);
+      api.page = page;
+    }"""
+
+    def rest(button):
+        """Leave the pointer on a button. Gives how to click there without moving it, and to say what would be stopped."""
+        button.scroll_into_view_if_needed()
+        box = button.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        p.mouse.move(x, y)
+
+        def press():
+            p.mouse.down()
+            p.mouse.up()
+            p.wait_for_timeout(150)
+            said = p.text_content("#askWhat") if p.is_visible("#ask") else None
+            if said:
+                p.keyboard.press("Escape")
+                p.wait_for_selector("#ask", state="hidden")
+            return said
+        return press, (x, y)
+
+    for how in ({"fail": True}, {"row": "browser|firefox.exe"}):
+        row = p.locator(".owners > tbody > tr[data-hold='browser|firefox.exe'] [data-stop]")
+        press, at = rest(row)
+        p.evaluate(change, how)
+        need("What a click meets after %s" % how, press() in (None, "Firefox"), True)
+        p.mouse.move(at[0] + 3, at[1])
+        need("Stop works again once the pointer has moved", press() is not None, True)
+        p.mouse.move(0, 0)
+        p.evaluate("() => load(true)")
+    pick(p, "Codex")
+    parts = p.locator("#details [data-pid]")
+    pid = int(parts.nth(6).get_attribute("data-pid"))
+    press, _ = rest(parts.nth(6))
+    p.evaluate(change, {"pid": pid})
+    need("What a click meets when the process under it has ended", press(), None)
+    p.mouse.move(0, 0)
+    p.evaluate("() => load(true)")
+    p.evaluate("() => { const d = document.getElementById('details'); d.scrollTop = d.scrollHeight; }")
+    last = parts.nth(parts.count() - 4)
+    pid = last.get_attribute("data-pid")
+    press, at = rest(last)
+    p.evaluate("() => { const d = document.getElementById('details'); d.scrollTop = d.scrollHeight; }")
+    box = p.locator("#details [data-pid='%s']" % pid).bounding_box()
+    p.mouse.move(box["x"] + 20, box["y"] + 10)
+    p.evaluate(change, {"ends": True})
+    need("At the end of the details, the process stays under the pointer", abs(p.locator("#details [data-pid='%s']" % pid).bounding_box()["y"] - box["y"]) < 2, True)
+    p.mouse.move(0, 0)
+    close = p.locator("#details .close").bounding_box() if p.evaluate("() => { document.getElementById('details').scrollTop = 0; return true; }") else None
+    p.mouse.dblclick(close["x"] + 16, close["y"] + 16)
+    p.wait_for_timeout(100)
+    need("A double click on the close button asks nothing", (p.is_visible("#details"), p.is_visible("#ask")), (False, False))
+    p.locator(".owners [data-stop]").nth(2).hover()
+    p.mouse.down(click_count=2)  # as the second half of a double click, whose first half brought the button there
+    p.mouse.up(click_count=2)
+    need("The second half of a double click on a Stop button asks nothing", p.is_visible("#ask"), False)
+    p.evaluate("() => getSelection().selectAllChildren(document.getElementById('listNote'))")
+    p.locator(".owners .pick").first.click()
+    need("Selected text elsewhere does not keep a row shut", p.is_visible("#details"), True)
+    p.keyboard.press("Escape")
+    p.set_viewport_size(size)
+    p.evaluate("() => { getSelection().removeAllRanges(); scrollTo(0, 0); return load(true); }")
+
+
 def check_details(p):
     """The details with the mouse and with the keyboard alone, over the list in a small window, and after the row has ended."""
     title = "document.querySelector('#details h2')?.textContent"
@@ -508,6 +591,7 @@ def check_demo(browser, address):
 
     check_combined(p)
     check_details(p)
+    check_slips(p)
     check_pointer(p)
     check_listed(p)
     check_escape(p)

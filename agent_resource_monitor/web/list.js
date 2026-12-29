@@ -5,6 +5,7 @@
 const list = (() => {
   const HOUR = 3_600_000;
   const ACTIVE_PCT = 0.05;  // the same as in history.py
+  const BUSY_PCT = 1;  // from here on, a session that says it is idle has something at work
   const APPS = [["claude", "Claude"], ["codex", "Codex"], ["chatgpt", "ChatGPT"], ["browsers", "Browsers"],
     ["leftovers", "Leftovers"], ["other", "Other"]];
   const APP = Object.fromEntries(APPS);
@@ -33,13 +34,15 @@ const list = (() => {
   function active(r, now, used) {
     const at = (time, more) => ({ at: time, now: false, before: false, ...more });
     if (r.kind === "session" && r.status === "busy") return at(now, { now: true });
-    if (r.kind === "session" && ["idle", "waiting"].includes(r.status) && r.status_at_ms) return at(r.status_at_ms);
-    if (r.cpu !== null && r.cpu > ACTIVE_PCT) return at(now, { now: true });
-    if (r.status_at_ms) return at(r.status_at_ms);
-    if (r.kind === "monitor" || !used) return null;  // the recorder is stored under this name, not the screen
-    if (used.last) return at(Math.max(used.last, r.age_ms === null ? 0 : now - r.age_ms));  // a program of this name may have run before
+    const said = r.kind === "session" && ["idle", "waiting"].includes(r.status) && r.status_at_ms;
+    if (r.cpu !== null && (said ? r.cpu >= BUSY_PCT : r.cpu > ACTIVE_PCT)) return at(now, { now: true });
+    if (said) return at(r.status_at_ms);
+    const from = Math.max(r.age_ms === null ? 0 : now - r.age_ms, r.status_at_ms || 0);  // a program of this name may have run before
+    // The recorder is stored under the name of the screen. Without a figure now, nobody knows what happened since the last sample.
+    if (r.kind === "monitor" || !used || r.cpu === null) return null;
+    if (used.last) return at(Math.max(used.last, from));
     // A small program has gaps in its samples, so nobody saw what it did in between.
-    return r.kind === "program" ? null : at(used.first, { before: true });
+    return r.kind === "program" ? null : at(Math.max(used.first, from), { before: true });
   }
 
   // ---------- search ----------

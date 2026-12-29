@@ -269,8 +269,12 @@ def active(con, now):
 
     `first` is its first sample with a known figure. Without a `last` it did nothing since then, as
     far as the samples show. An owner without any known figure is left out: that is not the same.
+
+    A figure covers all awake time since the sample before. A sample without one therefore hides what
+    happened until then, and nothing older than the newest of them can say when the last use was.
     """
-    return {kind + "|" + key: {"last": last, "first": first} for kind, key, last, first in con.execute(
+    hidden = con.execute("SELECT MAX(ts_ms) FROM sample WHERE ts_ms > ? AND ts_ms <= ? AND cpu_pct IS NULL", (now - store.DAY_MS, now)).fetchone()[0] or 0
+    return {kind + "|" + key: {"last": last if last and last > hidden else None, "first": max(first, hidden)} for kind, key, last, first in con.execute(
         "SELECT w.kind, w.key, MAX(CASE WHEN o.cpu_pct > ?1 THEN o.ts_ms END), MIN(o.ts_ms) FROM owner_sample o JOIN owner w ON w.id = o.owner_id "
         "WHERE o.ts_ms > ?2 AND o.ts_ms <= ?3 AND o.cpu_pct IS NOT NULL AND w.last_seen_ms >= ?4 GROUP BY o.owner_id",
         (ACTIVE_PCT, now - store.DAY_MS, now, now - 2 * store.HOUR_MS))}
