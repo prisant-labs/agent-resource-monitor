@@ -9,29 +9,25 @@
 <style>
 :root {
   color-scheme: light dark;
-  --page: #edf0f3; --surface: #ffffff; --surface-2: #f6f8fa;
-  --ink: #17212b; --ink-2: #56636f; --line: #d8dde3; --gap: #e6ebef; --line-soft: #e7eaee;
-  --app-claude: #257de0; --app-codex: #f47230; --app-chatgpt: #00b894; --app-browsers: #f2a600; --app-leftovers: #ee7fac;
-  --by-desktop: #00b894; --by-standalone: #f2a600; --by-unknown: #ee7fac;
-  --accent: #257de0; --figure: #257de0; --working: #257de0; --waiting: #f2a600;
-  --other: #b9c0c8; --free: #f6f8fa;
-  --critical: #c62f30; --critical-ink: #b3261e; --good-ink: #006c10; --warn-ink: #7a5200; --focus: #1757ac;
-  --banner: #fff4d6; --banner-ink: #5c4300; --mark: #ffe08a; --mark-ink: #17212b;
+  --page: light-dark(#edf0f3, #0f1419); --surface: light-dark(#ffffff, #191e24); --surface-2: light-dark(#f6f8fa, #20262d);
+  --ink: light-dark(#17212b, #e8ecf0); --ink-2: light-dark(#56636f, #a3adb8); --line: light-dark(#d8dde3, #2f3740);
+  --gap: light-dark(#e6ebef, #272e36); --line-soft: light-dark(#e7eaee, #262d35); --free: light-dark(#f6f8fa, #20262d);
+  /* A colour of an app stands for that app and nothing else, so what is chosen, at work or drawn as a line is ink. */
+  --app-claude: light-dark(#f47230, #e76624); --app-codex: light-dark(#00b894, #00ae8c); --app-chatgpt: light-dark(#007a5e, #007a5c);
+  --app-browsers: light-dark(#257de0, #338ced); --app-leftovers: light-dark(#c2559d, #c556a8); --other: light-dark(#b9c0c8, #4a535d);
+  /* What started ChatGPT and Codex. Claude keeps its own colour there. */
+  --by-desktop: light-dark(#00b894, #00ae8c); --by-standalone: light-dark(#257de0, #338ced); --by-unknown: light-dark(#c2559d, #c556a8);
+  --accent: light-dark(#17212b, #e8ecf0); --figure: light-dark(#56636f, #a3adb8); --working: light-dark(#17212b, #e8ecf0);
+  --waiting: light-dark(#f2a600, #d28e05); --focus: light-dark(#1757ac, #84b9f3);
+  --critical: #c62f30; --critical-ink: light-dark(#b3261e, #ff8f88); --good-ink: light-dark(#006c10, #53c556);
+  --warn-ink: light-dark(#7a5200, #f0c060); --banner: light-dark(#fff4d6, #3a2f10); --banner-ink: light-dark(#5c4300, #f5d98a);
+  --mark: light-dark(#ffe08a, #f0c060); --mark-ink: #17212b;
   --display: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", system-ui, sans-serif;
   --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #0f1419; --surface: #191e24; --surface-2: #20262d;
-    --ink: #e8ecf0; --ink-2: #a3adb8; --line: #2f3740; --gap: #272e36; --line-soft: #262d35;
-    --app-claude: #338ced; --app-codex: #e76624; --app-chatgpt: #00a888; --app-browsers: #d28e05; --app-leftovers: #e24d8b;
-    --by-desktop: #00a888; --by-standalone: #d28e05; --by-unknown: #e24d8b;
-    --accent: #338ced; --figure: #338ced; --working: #338ced; --waiting: #d28e05;
-    --other: #4a535d; --free: #20262d;
-    --critical-ink: #ff8f88; --good-ink: #53c556; --warn-ink: #f0c060; --focus: #84b9f3;
-    --banner: #3a2f10; --banner-ink: #f5d98a; --mark: #f0c060; --mark-ink: #17212b;
-  }
-}
+/* Without one of these words the page follows Windows. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -39,6 +35,17 @@ body { background: var(--page); color: var(--ink); font: 15px/1.5 var(--text); }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 [hidden] { display: none !important; }
+
+/* The sign of an app: a circle for Claude, a square for ChatGPT and Codex, and an outline for the rest. */
+.sign { flex: none; vertical-align: -3px; margin-right: 6px; fill: none; stroke: var(--of); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sign .full { fill: var(--of); }
+.sign .cut { stroke: var(--on-app); }
+.sign .dash { stroke-dasharray: 3.2 3; }
+.of-claude { --of: var(--app-claude); } .of-codex { --of: var(--app-codex); } .of-chatgpt { --of: var(--app-chatgpt); }
+.of-browsers { --of: var(--app-browsers); } .of-leftovers { --of: var(--app-leftovers); } .of-other { --of: var(--ink-2); }
+.of-claude, .of-codex { --on-app: #17212b; } .of-chatgpt { --on-app: #ffffff; }
+.chip[aria-pressed="true"] .sign { --of: currentColor; --on-app: var(--ink); }
+
 .num { font-family: var(--display); font-variant-numeric: tabular-nums; }
 
 .top, main { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
@@ -199,6 +206,7 @@ td.r.num { white-space: nowrap; }
 .tools input[type="search"] { flex: 1 1 320px; min-width: 0; }
 .tools input[type="search"], .tools select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 .tools select { margin-left: 6px; }
+.top-right select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; margin-left: 4px; }
 .tools .check { display: flex; align-items: center; gap: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .chip { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px 13px; font-size: 14px; cursor: pointer; }
@@ -301,6 +309,13 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   <div class="brand">Agent Resource Monitor</div>
   <div class="top-right">
     <span id="fresh" role="status">Reading this PC…</span>
+    <label id="themePart" hidden>Theme
+      <select id="theme">
+        <option value="windows">As Windows</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
     <button class="btn small" type="button" id="refresh">Refresh</button>
     <button class="btn small" type="button" id="openSettings">Settings</button>
   </div>
@@ -906,7 +921,8 @@ const api = sample({"version":"0.7.0.dev0",
 "app":"all",
 "state":"any",
 "group":"none",
-"rows":"comfortable"}},
+"rows":"comfortable",
+"theme":"windows"}},
 "settings":{"numbers":[{"key":"interval_min","name":"Time between samples","unit":"minutes","text":"How often the recorder stores what uses this PC.","value":5,"default":5,"low":1,"high":60,"command_only":false},
 {"key":"pressure_interval_min","name":"Time between samples when it is tight","unit":"minutes","text":"Used while memory is nearly full, and during a slowdown.","value":1,"default":1,"low":1,"high":60,"command_only":false},
 {"key":"pressure_commit_pct","name":"Memory counts as nearly full at","unit":"% of the commit limit","text":"From here on, samples come more often.","value":85,"default":85,"low":1,"high":100,"command_only":false},
@@ -5715,6 +5731,23 @@ function svg(tag, attrs, ...children) {
   return node;
 }
 
+// Our own drawings, and not the logos of the makers. The shape says who makes it, so that colour is never
+// the only sign. `named` gives it words, for places that do not name the app beside it.
+const SIGNS = {
+  claude: [["circle", { cx: 10, cy: 10, r: 8.5, class: "full" }], ["path", { d: "M10 5.5v9M6.1 7.75l7.8 4.5M13.9 7.75l-7.8 4.5", class: "cut" }]],
+  codex: [["rect", { x: 2, y: 2, width: 16, height: 16, rx: 3, class: "full" }], ["path", { d: "M6 6.5L9.500 10 6 13.500M11 13.500h3.500", class: "cut" }]],
+  chatgpt: [["rect", { x: 2, y: 2, width: 16, height: 16, rx: 3, class: "full" }], ["path", { d: "M5.500 6h9v6.500H10L7 15v-2.500H5.500z", class: "cut" }]],
+  browsers: [["rect", { x: 2, y: 3, width: 16, height: 14, rx: 2 }], ["path", { d: "M2 7.500h16" }]],
+  leftovers: [["circle", { cx: 10, cy: 10, r: 8, class: "dash" }]],
+  other: [["rect", { x: 3, y: 3, width: 14, height: 14, rx: 2 }]],
+};
+
+function sign(app, named) {
+  const words = named && list.APPS.find(([key]) => key === app)[1];
+  return svg("svg", { viewBox: "0 0 20 20", width: 16, height: 16, class: "sign of-" + app, role: words ? "img" : null, "aria-label": words || null, "aria-hidden": words ? null : "true" },
+    words ? svg("title", {}, words) : null, ...SIGNS[app].map(([tag, attrs]) => svg(tag, attrs)));
+}
+
 // ---------- what each chart shows ----------
 
 const CHARTS = {
@@ -6523,7 +6556,7 @@ let took = 0;             // how long it took
 let sort = { by: "commit", down: true };
 let folder = "";          // the chosen folder. Never stored, because forget-titles could not delete it
 let rush = false;         // a reading was asked for while another was under way
-let view = null;          // the tab, filters, grouping and row height, which the monitor remembers
+let view = null;          // the tab, filters, grouping, row height and theme, which the monitor remembers
 let saving = Promise.resolve();
 const open = new Set();   // the rows and groups a person opened or closed. Never stored
 const shut = new Set();
@@ -6654,7 +6687,7 @@ function drawRow({ row: r, hits }, number) {
     el("th", { class: "name", scope: "row" }, el("div", { class: "opener" },
       el("button", { type: "button", class: "arrow", "data-focus": "open" + key, "aria-expanded": String(isOpen),
         "aria-controls": isOpen ? inside : null, "aria-label": "Processes of " + r.label, onclick: toggle }),
-      el("div", {}, el("div", { class: "title" }, r.label), el("div", { class: "sub", title: where(r) || null }, subText(r))))),
+      el("div", {}, el("div", { class: "title" }, sign(r.app, true), r.label), el("div", { class: "sub", title: where(r) || null }, subText(r))))),
     el("td", {}, r.kind === "session"
       ? el("span", { class: "status s-" + (STATUS[r.status] ? r.status : "unknown") }, STATUS[r.status] || "Unknown") : ""),
     cell(r.kind === "session" ? span(r.idle_ms) : "", true, list.state(r, page.idle_hours) === "long" ? "long" : ""),
@@ -6722,7 +6755,7 @@ function drawList(hold) {
   const grouped = view.group !== "none";
   $("chips").replaceChildren(...[["all", "All"], ...list.APPS].map(([app, name]) =>
     el("button", { type: "button", class: "chip", "data-focus": "app" + app, "aria-pressed": String(view.app === app),
-      onclick: () => choose({ app }) }, name + " ", el("span", { class: "num" }, plain(now.counts[app])))));
+      onclick: () => choose({ app }) }, app === "all" ? null : sign(app), name + " ", el("span", { class: "num" }, plain(now.counts[app])))));
   const shown = "Showing " + (now.shown < now.total ? plain(now.shown) + " of " + plain(now.total) : "all " + plain(now.total)) +
     (folder ? ", in one folder" : "") + ".";
   if ($("shown").textContent !== shown) $("shown").textContent = shown;  // a screen reader reads every change
@@ -6773,10 +6806,13 @@ function choose(change) {
     refreshIfDue();
     pastIfDue();
   }
-  else drawList();
+  else if (!("theme" in change)) drawList();
 }
 
 function drawView() {
+  document.documentElement.dataset.theme = view.theme;
+  $("theme").value = view.theme;
+  $("themePart").hidden = false;
   for (const tab of $("tabs").children) {
     const on = tab.dataset.tab === view.tab;
     tab.setAttribute("aria-selected", String(on));
@@ -7170,6 +7206,7 @@ $("search").addEventListener("input", () => {
 });
 $("state").addEventListener("change", (e) => choose({ state: e.target.value }));
 $("group").addEventListener("change", (e) => choose({ group: e.target.value }));
+$("theme").addEventListener("change", (e) => choose({ theme: e.target.value }));
 $("compact").addEventListener("change", (e) => choose({ rows: e.target.checked ? "compact" : "comfortable" }));
 $("clear").addEventListener("click", () => {
   $("search").value = "";

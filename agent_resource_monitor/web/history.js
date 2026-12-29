@@ -21,6 +21,23 @@ function svg(tag, attrs, ...children) {
   return node;
 }
 
+// Our own drawings, and not the logos of the makers. The shape says who makes it, so that colour is never
+// the only sign. `named` gives it words, for places that do not name the app beside it.
+const SIGNS = {
+  claude: [["circle", { cx: 10, cy: 10, r: 8.5, class: "full" }], ["path", { d: "M10 5.5v9M6.1 7.75l7.8 4.5M13.9 7.75l-7.8 4.5", class: "cut" }]],
+  codex: [["rect", { x: 2, y: 2, width: 16, height: 16, rx: 3, class: "full" }], ["path", { d: "M6 6.5L9.500 10 6 13.500M11 13.500h3.500", class: "cut" }]],
+  chatgpt: [["rect", { x: 2, y: 2, width: 16, height: 16, rx: 3, class: "full" }], ["path", { d: "M5.500 6h9v6.500H10L7 15v-2.500H5.500z", class: "cut" }]],
+  browsers: [["rect", { x: 2, y: 3, width: 16, height: 14, rx: 2 }], ["path", { d: "M2 7.500h16" }]],
+  leftovers: [["circle", { cx: 10, cy: 10, r: 8, class: "dash" }]],
+  other: [["rect", { x: 3, y: 3, width: 14, height: 14, rx: 2 }]],
+};
+
+function sign(app, named) {
+  const words = named && list.APPS.find(([key]) => key === app)[1];
+  return svg("svg", { viewBox: "0 0 20 20", width: 16, height: 16, class: "sign of-" + app, role: words ? "img" : null, "aria-label": words || null, "aria-hidden": words ? null : "true" },
+    words ? svg("title", {}, words) : null, ...SIGNS[app].map(([tag, attrs]) => svg(tag, attrs)));
+}
+
 // ---------- what each chart shows ----------
 
 const CHARTS = {

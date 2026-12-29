@@ -1,28 +1,24 @@
 :root {
   color-scheme: light dark;
-  --page: #edf0f3; --surface: #ffffff; --surface-2: #f6f8fa;
-  --ink: #17212b; --ink-2: #56636f; --line: #d8dde3; --gap: #e6ebef; --line-soft: #e7eaee;
-  --app-claude: #257de0; --app-codex: #f47230; --app-chatgpt: #00b894; --app-browsers: #f2a600; --app-leftovers: #ee7fac;
-  --by-desktop: #00b894; --by-standalone: #f2a600; --by-unknown: #ee7fac;
-  --accent: #257de0; --figure: #257de0; --working: #257de0; --waiting: #f2a600;
-  --other: #b9c0c8; --free: #f6f8fa;
-  --critical: #c62f30; --critical-ink: #b3261e; --good-ink: #006c10; --warn-ink: #7a5200; --focus: #1757ac;
-  --banner: #fff4d6; --banner-ink: #5c4300; --mark: #ffe08a; --mark-ink: #17212b;
+  --page: light-dark(#edf0f3, #0f1419); --surface: light-dark(#ffffff, #191e24); --surface-2: light-dark(#f6f8fa, #20262d);
+  --ink: light-dark(#17212b, #e8ecf0); --ink-2: light-dark(#56636f, #a3adb8); --line: light-dark(#d8dde3, #2f3740);
+  --gap: light-dark(#e6ebef, #272e36); --line-soft: light-dark(#e7eaee, #262d35); --free: light-dark(#f6f8fa, #20262d);
+  /* A colour of an app stands for that app and nothing else, so what is chosen, at work or drawn as a line is ink. */
+  --app-claude: light-dark(#f47230, #e76624); --app-codex: light-dark(#00b894, #00ae8c); --app-chatgpt: light-dark(#007a5e, #007a5c);
+  --app-browsers: light-dark(#257de0, #338ced); --app-leftovers: light-dark(#c2559d, #c556a8); --other: light-dark(#b9c0c8, #4a535d);
+  /* What started ChatGPT and Codex. Claude keeps its own colour there. */
+  --by-desktop: light-dark(#00b894, #00ae8c); --by-standalone: light-dark(#257de0, #338ced); --by-unknown: light-dark(#c2559d, #c556a8);
+  --accent: light-dark(#17212b, #e8ecf0); --figure: light-dark(#56636f, #a3adb8); --working: light-dark(#17212b, #e8ecf0);
+  --waiting: light-dark(#f2a600, #d28e05); --focus: light-dark(#1757ac, #84b9f3);
+  --critical: #c62f30; --critical-ink: light-dark(#b3261e, #ff8f88); --good-ink: light-dark(#006c10, #53c556);
+  --warn-ink: light-dark(#7a5200, #f0c060); --banner: light-dark(#fff4d6, #3a2f10); --banner-ink: light-dark(#5c4300, #f5d98a);
+  --mark: light-dark(#ffe08a, #f0c060); --mark-ink: #17212b;
   --display: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", system-ui, sans-serif;
   --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #0f1419; --surface: #191e24; --surface-2: #20262d;
-    --ink: #e8ecf0; --ink-2: #a3adb8; --line: #2f3740; --gap: #272e36; --line-soft: #262d35;
-    --app-claude: #338ced; --app-codex: #e76624; --app-chatgpt: #00a888; --app-browsers: #d28e05; --app-leftovers: #e24d8b;
-    --by-desktop: #00a888; --by-standalone: #d28e05; --by-unknown: #e24d8b;
-    --accent: #338ced; --figure: #338ced; --working: #338ced; --waiting: #d28e05;
-    --other: #4a535d; --free: #20262d;
-    --critical-ink: #ff8f88; --good-ink: #53c556; --warn-ink: #f0c060; --focus: #84b9f3;
-    --banner: #3a2f10; --banner-ink: #f5d98a; --mark: #f0c060; --mark-ink: #17212b;
-  }
-}
+/* Without one of these words the page follows Windows. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -30,6 +26,17 @@ body { background: var(--page); color: var(--ink); font: 15px/1.5 var(--text); }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 [hidden] { display: none !important; }
+
+/* The sign of an app: a circle for Claude, a square for ChatGPT and Codex, and an outline for the rest. */
+.sign { flex: none; vertical-align: -3px; margin-right: 6px; fill: none; stroke: var(--of); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sign .full { fill: var(--of); }
+.sign .cut { stroke: var(--on-app); }
+.sign .dash { stroke-dasharray: 3.2 3; }
+.of-claude { --of: var(--app-claude); } .of-codex { --of: var(--app-codex); } .of-chatgpt { --of: var(--app-chatgpt); }
+.of-browsers { --of: var(--app-browsers); } .of-leftovers { --of: var(--app-leftovers); } .of-other { --of: var(--ink-2); }
+.of-claude, .of-codex { --on-app: #17212b; } .of-chatgpt { --on-app: #ffffff; }
+.chip[aria-pressed="true"] .sign { --of: currentColor; --on-app: var(--ink); }
+
 .num { font-family: var(--display); font-variant-numeric: tabular-nums; }
 
 .top, main { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
@@ -190,6 +197,7 @@ td.r.num { white-space: nowrap; }
 .tools input[type="search"] { flex: 1 1 320px; min-width: 0; }
 .tools input[type="search"], .tools select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 .tools select { margin-left: 6px; }
+.top-right select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; margin-left: 4px; }
 .tools .check { display: flex; align-items: center; gap: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .chip { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px 13px; font-size: 14px; cursor: pointer; }

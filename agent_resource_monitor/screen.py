@@ -79,6 +79,15 @@ class Monitor:
                 page = self._draw(con, *self._look(con))
             return {**page, "view": store.view(con)}
 
+    def theme(self):
+        """The chosen theme, one of three fixed words. The page has to open without it as well."""
+        try:
+            with contextlib.closing(self.connect()) as con:
+                return store.view(con)["theme"]
+        except Exception as e:
+            self.log("screen: theme: %s" % type(e).__name__)
+            return store.VIEW["theme"][0]
+
     def _draw(self, con, reading, owned):
         changes = self.changes
         settings, procs = store.settings(con), reading.procs
@@ -446,7 +455,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.headers.get_all("Host") != [self.server.host]:
                 return self._json(403, {"error": "refused"})
             name, kind = FILES[self.path]
-            return self._send(200, resources.files(__package__).joinpath("web", name).read_bytes(), kind)
+            body = resources.files(__package__).joinpath("web", name).read_bytes()
+            if self.path == "/":  # so that it does not change its colours after the first reading
+                body = body.replace(b"<html ", b'<html data-theme="%s" ' % self.server.monitor.theme().encode("ascii"), 1)
+            return self._send(200, body, kind)
         if not self._allowed(post=False):
             return self._json(403, {"error": "refused"})
         m = self.server.monitor

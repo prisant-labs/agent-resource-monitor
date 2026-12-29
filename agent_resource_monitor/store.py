@@ -334,6 +334,7 @@ VIEW = {
     "state": ("any", "long", "busy", "waiting"),
     "group": ("none", "app", "folder", "parent", "state"),
     "rows": ("comfortable", "compact"),
+    "theme": ("windows", "light", "dark"),
 }
 
 
