@@ -13,7 +13,7 @@ All notable changes to this project are documented in this file. The format foll
 - The History tab has a chart of ChatGPT and Codex together, by what started them. It begins with the first sample of this version, and shows the time before as not recorded.
 - The History tab shows how many copies of each tool Codex ran in a period and how much memory they held. It says how much of the period this covers.
 - The table of these tools shows their private RAM, with a "~" when a part of it is estimated.
-- A switch for the theme: light, dark or as Windows. The page remembers it.
+- A switch for the theme: light, dark or as Windows. The page remembers it. It now needs Chrome or Edge 123, Firefox 120, or a newer version.
 - Each app has a sign of its own in the filter and in every row. The signs are our own drawings, and not the logos of the makers.
 
 ### Changed
