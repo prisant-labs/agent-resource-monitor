@@ -25,11 +25,10 @@ ROOT = HERE.parent
 sys.path[:0] = [str(ROOT), str(HERE)]
 
 import pc as sample  # noqa: E402
-from agent_resource_monitor import __version__, history, machine, origins, owners, screen, stop, store  # noqa: E402
+from agent_resource_monitor import REPOSITORY, __version__, history, machine, origins, owners, screen, stop, store  # noqa: E402
 
 PAGE = HERE / "index.html"
 SITE = "https://projects.prisantlabs.com/agent-resource-monitor/"
-REPOSITORY = "https://github.com/prisant-labs/agent-resource-monitor"
 COMMAND = "python demo/build.py"
 # What api.js works out itself, because it changes when something ends.
 WORKED_OUT = {"page", "tree", "commit", "ram", "cpu", "free", "free_estimated", "others"}
@@ -41,8 +40,9 @@ LINE = """<div class="demo" role="note">
 </div>
 """
 STYLE = """
-.demo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; padding: 9px max(28px, calc((100% - 1124px) / 2)); background: var(--ink); color: var(--page); font-size: 13.5px; }
+.demo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; padding: 9px 20px; background: var(--ink); color: var(--page); font-size: 13.5px; }
 .demo p { margin: 0; }
+@media (min-width: 901px) { .side { height: calc(100vh - 38px); } }
 .demo a { color: inherit; margin-right: 12px; white-space: nowrap; }
 .demo a:focus-visible { outline-color: var(--page); }
 """

@@ -329,12 +329,13 @@ def add_event(con, ts_ms, kind, detail):
 # What the page may keep between two starts. Only fixed words are ever stored: never a search or
 # a folder, which `forget-titles` could not delete here. The first word of each is the default.
 VIEW = {
-    "tab": ("now", "history", "activity"),
+    "tab": ("overview", "processes", "history", "activity", "settings", "about"),
     "app": ("all", *APPS),
     "state": ("any", "long", "busy", "waiting"),
     "group": ("none", "app", "folder", "parent", "state"),
     "rows": ("comfortable", "compact"),
     "theme": ("windows", "light", "dark"),
+    "nav": ("wide", "narrow"),
 }
 
 

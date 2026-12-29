@@ -122,20 +122,26 @@ If something fails, the command prints the reason, and `collector.log` in `~/.ag
 
 ## The page in detail
 
-**Now** lists everything that uses memory. The page reads the PC again every 30 seconds and keeps your place.
+The pages are on the left. The time of the last reading and what this tool itself uses are always at the top.
+
+**Overview** shows how full the memory is, what is busiest, and three things to open from there:
+
+- **One block for each session** shows where the memory of your sessions goes. A click leads to the row.
+- **ChatGPT and Codex together** adds up everything of theirs, in whichever rows it is: the desktop app, Codex that a Claude session started, Codex in a terminal, and Codex whose launcher is not known. It shows how many copies of each tool Codex started, what they cost, and which of them used the processor since the last sample. It is for reading only. A button leads to each row.
+- **Record 30 seconds** looks once a second at the processor, paging, the disks, and what each program reads and writes. Start it while the PC is slow. It shows what happened in the same seconds, which rows did the most, and which tools of Codex showed no change. It does not say what caused it. It is kept in memory for 10 minutes only.
+
+**Processes** lists everything that uses memory. The page reads the PC again every 30 seconds and keeps your place.
 
 - **Search** opens a row when only a process inside it matches, and marks that process.
 - **Filters** narrow the list to one app, or to sessions that are idle, working or waiting for you. Programs that several apps share, such as `node.exe`, count as Other when nothing says whose they are.
 - **Groups** gather the rows by app, folder, parent folder or state.
-- **ChatGPT and Codex together** adds up everything of theirs, in whichever rows it is: the desktop app, Codex that a Claude session started, Codex in a terminal, and Codex whose launcher is not known. It shows how many copies of each tool Codex started, what they cost, and which of them used the processor since the last sample. It is for reading only. A button leads to each row.
-- **Record 30 seconds** looks once a second at the processor, paging, the disks, and what each program reads and writes. Start it while the PC is slow. It shows what happened in the same seconds, which rows did the most, and which tools of Codex showed no change. It does not say what caused it. It is kept in memory for 10 minutes only.
-- **One block for each session** and **memory by folder** show where the memory of your sessions goes. A click leads to the rows.
+- **Memory by folder** adds up the sessions of each folder. A click shows only these.
 
 **History** shows memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit, every slowdown, and the ten sessions that held the most memory. **What slowed this PC most** ranks the programs behind the slowdowns of that time, and says where they ran. A click on one marks its slowdowns. Slowdowns from before version 0.5.0 count browsers that a script ran under the browser itself. **ChatGPT and Codex together** shows their memory by what started them, from the first sample of version 0.6.0 on. **Tools that Codex started** shows how many copies of each tool ran and what they held, and how much of the period this covers. Point at a chart to read its figures, or select it and use the arrow keys. A time without samples, such as sleep, stays empty.
 
 **Activity** lists the slowdowns of the last 7 days with their causes, and each stop, warning and changed setting.
 
-**Settings** changes the time between samples, the limits for warnings and slowdowns, when a session counts as idle for long, and the never-stop list. A word on that list protects everything that has it in its title, folder or program name. How long history is kept can only be changed on the command line, because a lower value deletes history for good.
+**Settings** has a button that sets a changed value back to its default. It changes the time between samples, the limits for warnings and slowdowns, when a session counts as idle for long, and the never-stop list. A word on that list protects everything that has it in its title, folder or program name. How long history is kept can only be changed on the command line, because a lower value deletes history for good.
 
 ### All settings
 

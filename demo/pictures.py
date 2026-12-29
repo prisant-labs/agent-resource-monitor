@@ -25,6 +25,7 @@ import build
 IMAGES = build.ROOT / "docs" / "images"
 NOTE = IMAGES / "made-from.json"
 WIDTH = 1180
+SIDE = 212  # the navigation, which the pictures leave out
 # A fixed clock, time zone and language, so that a picture changes only when the page does.
 CLOCK = datetime.datetime(2026, 12, 16, 14, 40, 20, tzinfo=datetime.timezone(datetime.timedelta(hours=-5)))
 SAME = {"timezone_id": "America/New_York", "locale": "en-US", "reduced_motion": "reduce"}
@@ -49,23 +50,26 @@ def _part(page, first, last, below=16):
     a, b = page.locator(first).bounding_box(), page.locator(last).bounding_box()
     top = a["y"] + page.evaluate("scrollY")  # a box is measured from the edge of the screen
     end = b["y"] + b["height"] + page.evaluate("scrollY")
-    return {"x": 0, "y": max(0, top - 20), "width": WIDTH, "height": end - max(0, top - 20) + below}
+    left = page.locator("main").bounding_box()["x"]
+    return {"x": left, "y": max(0, top - 20), "width": WIDTH, "height": end - max(0, top - 20) + below}
 
 
 def take(browser):
     IMAGES.mkdir(parents=True, exist_ok=True)
     for mode in ("light", "dark"):
-        page = browser.new_page(viewport={"width": WIDTH, "height": 900}, color_scheme=mode, device_scale_factor=1.5, **SAME)
+        page = browser.new_page(viewport={"width": WIDTH + SIDE, "height": 900}, color_scheme=mode, device_scale_factor=1.5, **SAME)
 
         def shot(name, **of):
             page.mouse.move(0, 0)
             page.screenshot(path=str(IMAGES / ("%s-%s.png" % (name, mode))), full_page=True, **of)
         page.clock.set_fixed_time(CLOCK)
         page.goto(build.PAGE.as_uri())
-        page.wait_for_selector(".owners .spark")
-        page.add_style_tag(content=".demo { display: none !important; } :focus-visible { outline: none !important; } #ask::backdrop { background: var(--surface); }")
+        page.wait_for_selector("#barPanel")
+        page.add_style_tag(content=".demo { display: none !important; } .top { position: static !important; } :focus-visible { outline: none !important; } #ask::backdrop { background: var(--surface); }")
         shot("overview", clip=_part(page, ".top", "#barPanel"))
 
+        page.click("#tab-processes")
+        page.wait_for_selector(".owners .spark")
         page.fill("#search", "checkout")
         page.click(".owners .arrow")
         page.wait_for_selector(".procs")
@@ -150,11 +154,12 @@ def check_pointer(p):
 
 
 def set_number(p, key, value):
-    p.click("#openSettings")
+    was = p.locator("#tabs [aria-selected=true]").get_attribute("id")
+    p.click("#tab-settings")
     p.fill("#set-" + key, str(value))
-    p.locator("form.setting").filter(has=p.locator("#set-" + key)).locator("button").click()
+    p.locator("form.setting").filter(has=p.locator("#set-" + key)).locator("button[type=submit]").click()
     p.wait_for_function("document.getElementById('settingsSaid').textContent.includes('saved')")
-    p.click("#closeSettings")
+    p.click("#" + was)
 
 
 # The names of the figures that do not stand below or beside their name, or that are cut off.
@@ -170,6 +175,7 @@ ASTRAY = """() => {
 
 def check_combined(p):
     """ChatGPT and Codex together: it leads to a row of the list, keeps the focus, and stops nothing."""
+    p.click("#tab-overview")
     before = p.viewport_size
     for width in (390, 640, 800, 1000, 1180):
         p.set_viewport_size({"width": width, "height": 800})
@@ -197,7 +203,9 @@ def check_combined(p):
     need("Only a part of the row counts", "The row also holds 1 other process" in p.text_content("#origin-claude"), True)
     p.locator("#origin-claude button").click()
     need("Where the row leads", p.evaluate("document.activeElement.closest('tr').textContent.includes('Ask Codex for a second opinion')"), True)
+    need("The page it leads to", p.is_visible("#processes"), True)
     p.keyboard.press("Enter")  # close it again
+    p.click("#tab-overview")
     arrow.click()
     p.locator("[data-focus='originunknown']").click()
     need("Jobs before the setting is on", ("A setting turns that on" in p.text_content("#origin-unknown"), "Write the release notes" in p.text_content("#origin-unknown")), (True, False))
@@ -212,6 +220,33 @@ def check_combined(p):
     first = p.locator("#repeated tbody tr").first.text_content()
     need("The tool with the most copies", ("@playwright/mcp" in first, "for a browser it drives" in first), (True, True))
     p.click("#repeatedName")
+    p.click("#tab-processes")
+
+
+def check_frame(p):
+    """The pages with the keyboard alone, the narrow navigation, and every page in windows of many widths."""
+    p.click("#tab-about")
+    links = [(a.get_attribute("href"), a.get_attribute("rel")) for a in p.locator("#aboutLinks a").all()]
+    need("The links of About", (len(links), all(h.startswith(build.REPOSITORY) and r == "noopener noreferrer" for h, r in links)), (5, True))
+    need("The version", build.__version__ in p.text_content("#aboutFacts"), True)
+    seen = []
+    p.keyboard.press("Home")
+    for _ in range(6):
+        seen.append(p.evaluate("document.activeElement.id.slice(4)"))
+        need("One page is open", p.locator("main > [role=tabpanel]:visible").count(), 1)
+        p.keyboard.press("ArrowDown")
+    need("The pages, one after the other", seen, ["overview", "processes", "history", "activity", "settings", "about"])
+    before = p.viewport_size
+    for width in (390, 800, 901, 1200, 1600, 2560):
+        p.set_viewport_size({"width": width, "height": 800})
+        for tab in seen:
+            p.click("#tab-" + tab)
+            need("The page %s fits a window of %d" % (tab, width), p.evaluate("document.documentElement.scrollWidth <= innerWidth"), True)
+    p.set_viewport_size(before)
+    wide = p.locator("main").bounding_box()["width"]
+    p.click("#fold")
+    need("More room beside the icons", (p.locator("main").bounding_box()["width"] - wide, p.locator("#tab-history").get_attribute("title")), (151, "History"))
+    p.click("#fold")
 
 
 def check_theme(browser, address):
@@ -220,7 +255,7 @@ def check_theme(browser, address):
         watch = Watch(browser, address, color_scheme=windows)
         p = watch.page
         p.goto(address)
-        p.wait_for_selector(".owners")
+        p.wait_for_selector("#theme")
         paper = "getComputedStyle(document.body).backgroundColor"
         first = p.evaluate(paper)
         p.select_option("#theme", other)
@@ -337,6 +372,7 @@ def check_demo(browser, address):
     watch = Watch(browser, address)
     p = watch.page
     p.goto(address)
+    p.click("#tab-processes")
     p.wait_for_selector(".owners .spark")
 
     def state():
@@ -387,14 +423,19 @@ def check_demo(browser, address):
     check_listed(p)
     check_escape(p)
 
-    p.click("#openSettings")
+    p.click("#tab-settings")
     p.fill("#word", "storefront")
     p.click("#addWord button")
     p.wait_for_function("(was) => Number((document.getElementById('wordsNow').textContent.match(/protects (\\d+)/) || [])[1]) > was", arg=held)
     p.fill("#set-idle_hours", "40")
-    p.locator("form.setting").filter(has=p.locator("#set-idle_hours")).locator("button").click()
+    p.locator("form.setting").filter(has=p.locator("#set-idle_hours")).locator("button[type=submit]").click()
     p.wait_for_function("document.getElementById('state').options[1].textContent.includes('40 h')")
-    p.click("#closeSettings")
+    row = p.locator("form.setting").filter(has=p.locator("#set-idle_hours"))
+    row.locator("button", has_text="Reset").click()
+    p.wait_for_function("() => document.getElementById('state').options[1].textContent.includes('24 h')")
+    need("A setting at its default has nothing to reset", (row.locator("button", has_text="Reset").count(), p.evaluate("document.activeElement.id")), (0, "set-idle_hours"))
+    need("What must not be reset", p.locator(".setting:not(form) button").count(), 0)
+    check_frame(p)
 
     p.click("#tab-history")
     for i in range(3):
@@ -412,7 +453,7 @@ def check_demo(browser, address):
     p.click("#tab-activity")
     need("The activity is there", p.locator("#activity tbody tr").count() > 5, True)
     p.reload()
-    p.wait_for_selector(".owners")
+    p.wait_for_selector(".owners", state="attached")
     need("A reload brings everything back", state(), (gb, rows, held))
     need("What went wrong in the demo", watch.bad, [])
     check_recording(browser, address)
@@ -441,7 +482,7 @@ def check_site(browser, address):
                 need("The answer for " + link, p.request.get(urllib.parse.urljoin(address, link)).status, 200)
         need("What went wrong on the website", watch.bad, [])
         p.click("a[href='demo/']")
-        p.wait_for_selector(".owners")
+        p.wait_for_selector("#tabs")
         need("The way back from the demo", p.locator(".demo a").first.get_attribute("href"), build.SITE)
         need("What went wrong on the way to the demo", watch.bad, [])
 

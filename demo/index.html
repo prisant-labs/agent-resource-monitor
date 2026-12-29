@@ -30,6 +30,7 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
+html { scroll-padding-top: 72px; }
 html, body { margin: 0; }
 body { background: var(--page); color: var(--ink); font: 15px/1.5 var(--text); }
 button { font: inherit; color: inherit; }
@@ -48,11 +49,33 @@ button { font: inherit; color: inherit; }
 
 .num { font-family: var(--display); font-variant-numeric: tabular-nums; }
 
-.top, main { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
-.top { display: flex; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap; padding-top: 18px; }
-.brand { font-family: var(--display); font-size: 18px; font-weight: 600; }
-.top-right { display: flex; gap: 14px; align-items: center; font-size: 13.5px; color: var(--ink-2); }
+.frame { display: grid; grid-template-columns: 212px minmax(0, 1fr); }
+.rest { min-height: 100vh; border-left: 1px solid var(--line); }
+.side { position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; height: 100vh; padding: 12px 10px; overflow-y: auto; }
+.side-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 14px; padding-left: 10px; }
+.side svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.brand { font-family: var(--display); font-size: 17px; line-height: 1.25; font-weight: 600; }
+.fold { display: grid; place-items: center; width: 40px; height: 34px; padding: 0; background: none; border: 0; border-radius: 6px; color: var(--ink-2); cursor: pointer; }
+.fold:hover { background: var(--surface); color: var(--ink); }
+.tabs { display: flex; flex-direction: column; flex: 1; gap: 2px; }
+.tabs button { display: flex; align-items: center; gap: 11px; padding: 8px 10px; background: none; border: 0; border-radius: 6px; box-shadow: none; color: var(--ink-2); text-align: left; cursor: pointer; }
+.tabs button:hover { background: var(--surface); color: var(--ink); }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+#tab-settings { margin-top: auto; }
+
+.top, main { padding: 0 28px; }
+.top { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 52px; background: var(--page); border-bottom: 1px solid var(--line); font-size: 13.5px; color: var(--ink-2); }
+.top .gap { flex: 1; }
+#fresh { color: var(--ink); font-weight: 600; }
 main { padding-bottom: 64px; }
+main > div > section:first-child, main > section { margin-top: 24px; }
+.page { max-width: 860px; }
+.page > p { max-width: 80ch; }
+.links { margin: 0; padding: 0; list-style: none; }
+.links li { padding: 3px 0; }
+.links a { color: inherit; text-underline-offset: 3px; }
+.slim { margin: 8px 0 12px; }
+.slim .bar { height: 14px; }
 section { margin-top: 32px; }
 h2 { margin: 0 0 2px; font-size: 18px; font-weight: 600; }
 h3 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
@@ -98,7 +121,8 @@ h3 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; color: var(--ink-2);
 .blocks div { min-width: 3px; flex-basis: 0; background: var(--app-claude); border-radius: 3px; cursor: pointer; }
 .blocks div:hover { outline: 2px solid var(--ink-2); }
 #blocksPart .legend { margin-top: 8px; }
-.panel details { margin-top: 14px; }
+#about .legend { margin: 0 0 8px; }
+#foldersPart { margin: 12px 0; }
 summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .folders { list-style: none; margin: 8px 0 0; padding: 0; max-height: 330px; overflow-y: auto; }
 .folders button { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(80px, 2fr) 76px 84px; gap: 12px; align-items: center; width: 100%; padding: 4px 8px; background: none; border: 0; border-radius: 6px; text-align: left; font-size: 14px; cursor: pointer; }
@@ -166,8 +190,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .entry input[type="number"] { width: 84px; text-align: right; }
 .entry input[type="text"] { flex: 1; min-width: 0; }
 .caution { color: var(--warn-ink); }
-#settings { width: min(720px, calc(100vw - 32px)); }
-#settingsSaid { position: sticky; top: 0; z-index: 1; padding: 6px 0; background: var(--surface); min-height: 22px; font-weight: 600; font-size: 14px; }
+#settingsSaid { position: sticky; top: 53px; z-index: 1; padding: 6px 0; background: var(--page); min-height: 22px; font-weight: 600; font-size: 14px; }
 #settingsSaid.good { color: var(--good-ink); } #settingsSaid.bad { color: var(--critical-ink); }
 .words { list-style: none; margin: 0 0 10px; padding: 0; }
 .words li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line-soft); }
@@ -197,16 +220,11 @@ td.r.num { white-space: nowrap; }
 .s-waiting::before { background: var(--waiting); border-color: var(--waiting); border-radius: 2px; }
 .s-unknown::before { border-style: dashed; }
 
-.tabs { display: flex; gap: 4px; margin-top: 18px; border-bottom: 1px solid var(--line); }
-.tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 14px; cursor: pointer; color: var(--ink-2); }
-.tabs button:hover { color: var(--ink); }
-.tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
-
 .tools { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; font-size: 14px; color: var(--ink-2); }
 .tools input[type="search"] { flex: 1 1 320px; min-width: 0; }
 .tools input[type="search"], .tools select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 .tools select { margin-left: 6px; }
-.top-right select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; margin-left: 4px; }
+.top select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; margin-left: 4px; }
 .tools .check { display: flex; align-items: center; gap: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .chip { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px 13px; font-size: 14px; cursor: pointer; }
@@ -271,8 +289,29 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
 #askResult .more { margin-top: 4px; font-weight: 400; color: var(--ink); }
 .dlg-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 20px; }
 
+/* Only the icons. The names stay for a screen reader, and show when an icon is pointed at. */
+@media (min-width: 901px) {
+  .frame.narrow { grid-template-columns: 61px minmax(0, 1fr); }
+  .narrow .brand { display: none; }
+  .narrow .side-head { padding: 0; }
+  .narrow .tabs span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+/* A small window has the pages above, in one line. */
+@media (max-width: 900px) {
+  .frame { grid-template-columns: minmax(0, 1fr); }
+  .rest { border-left: 0; }
+  .side { position: static; height: auto; padding: 12px 18px 0; }
+  .side-head { margin-bottom: 6px; }
+  .fold { display: none; }
+  .tabs { flex-direction: row; overflow-x: auto; }
+  .tabs button[aria-selected="true"] { box-shadow: inset 0 -3px 0 var(--accent); }
+  #tab-settings { margin: 0; }
+  .top { position: static; padding-top: 8px; padding-bottom: 8px; }
+  #settingsSaid { top: 0; }
+  html { scroll-padding-top: 0; }
+}
 /* The list is wider than a small window. Its last column, with the Stop buttons, stays in view. */
-@media (max-width: 1000px) {
+@media (max-width: 1216px) {
   .owners > thead > tr > :last-child, .owners > tbody > tr:not(.group):not(.inside) > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
   .owners > thead > tr > :last-child { background: var(--surface-2); }
   .procs tr > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line-soft); }
@@ -285,6 +324,7 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   .folders .track { display: none; }
   #combined .inside .note { max-width: calc(100vw - 100px); }
   .top, main { padding-left: 16px; padding-right: 16px; }
+  .side { padding-left: 6px; padding-right: 6px; }
   .busiest { grid-template-columns: 1fr; }
   #slowdowns thead { display: none; }
   #slowdowns table, #slowdowns tbody, #slowdowns tr, #slowdowns td { display: block; }
@@ -294,8 +334,9 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   .facts dt, .facts dd { grid-row: auto; }
 }
 
-.demo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; padding: 9px max(28px, calc((100% - 1124px) / 2)); background: var(--ink); color: var(--page); font-size: 13.5px; }
+.demo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; padding: 9px 20px; background: var(--ink); color: var(--page); font-size: 13.5px; }
 .demo p { margin: 0; }
+@media (min-width: 901px) { .side { height: calc(100vh - 38px); } }
 .demo a { color: inherit; margin-right: 12px; white-space: nowrap; }
 .demo a:focus-visible { outline-color: var(--page); }
 </style>
@@ -305,20 +346,35 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   <p><b>Demo of version 0.7.0.dev0.</b> This PC is invented, so try anything, also Stop. Charts and activity stay as they are. Reload to start again.</p>
   <p><a href="https://projects.prisantlabs.com/agent-resource-monitor/">About the tool</a> <a href="https://github.com/prisant-labs/agent-resource-monitor">Get it on GitHub</a></p>
 </div>
-<header class="top">
-  <div class="brand">Agent Resource Monitor</div>
-  <div class="top-right">
-    <span id="fresh" role="status">Reading this PC…</span>
-    <label id="themePart" hidden>Theme
-      <select id="theme">
-        <option value="windows">As Windows</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </label>
-    <button class="btn small" type="button" id="refresh">Refresh</button>
-    <button class="btn small" type="button" id="openSettings">Settings</button>
+<div class="frame" id="frame">
+<nav class="side" aria-label="Pages">
+  <div class="side-head">
+    <div class="brand">Agent Resource Monitor</div>
+    <button class="fold" type="button" id="fold"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 4h14v12H3zM8 4v12"/></svg></button>
   </div>
+  <div class="tabs" id="tabs" role="tablist" aria-orientation="vertical" aria-label="Pages" hidden>
+      <button type="button" role="tab" id="tab-overview" data-tab="overview" aria-controls="overview"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 11l7-7 7 7M5 9.500V17h10V9.500"/></svg><span>Overview</span></button>
+      <button type="button" role="tab" id="tab-processes" data-tab="processes" aria-controls="processes"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg><span>Processes</span></button>
+      <button type="button" role="tab" id="tab-history" data-tab="history" aria-controls="history"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 16l4-6 4 3 6-9M3 3v14h14"/></svg><span>History</span></button>
+      <button type="button" role="tab" id="tab-activity" data-tab="activity" aria-controls="activityTab"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M10 3a7 7 0 1 0 .01 0M10 6v4l3 2"/></svg><span>Activity</span></button>
+      <button type="button" role="tab" id="tab-settings" data-tab="settings" aria-controls="settings"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7M12 4v4M8 12v4"/></svg><span>Settings</span></button>
+      <button type="button" role="tab" id="tab-about" data-tab="about" aria-controls="about"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M10 3a7 7 0 1 0 .01 0M10 9v5M10 6v.01"/></svg><span>About</span></button>
+  </div>
+</nav>
+
+<div class="rest">
+<header class="top">
+  <span id="fresh" role="status">Reading this PC…</span>
+  <button class="btn small" type="button" id="refresh">Refresh</button>
+  <span class="gap"></span>
+  <span id="own"></span>
+  <label id="themePart" hidden>Theme
+    <select id="theme">
+      <option value="windows">As Windows</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </label>
 </header>
 
 <main>
@@ -326,13 +382,7 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
 
   <div class="slow" id="slow" role="region" aria-label="Slowdown" hidden></div>
 
-  <div class="tabs" id="tabs" role="tablist" aria-label="Views" hidden>
-    <button type="button" role="tab" id="tab-now" data-tab="now" aria-controls="now">Now</button>
-    <button type="button" role="tab" id="tab-history" data-tab="history" aria-controls="history">History</button>
-    <button type="button" role="tab" id="tab-activity" data-tab="activity" aria-controls="activityTab">Activity</button>
-  </div>
-
-  <div id="now" role="tabpanel" aria-labelledby="tab-now">
+  <div id="overview" role="tabpanel" aria-labelledby="tab-overview">
   <section class="hero" aria-label="Committed memory">
     <h1 id="headline">Reading this PC…</h1>
     <p id="summary"></p>
@@ -348,10 +398,6 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
       <div class="blocks" id="blocks" role="img"></div>
       <ul class="legend"><li><i class="long-idle"></i><span id="blocksIdle"></span></li></ul>
     </div>
-    <details id="foldersPart" hidden>
-      <summary id="foldersName"></summary>
-      <ul class="folders" id="folders"></ul>
-    </details>
   </section>
 
   <section id="busiestPart" hidden>
@@ -383,8 +429,15 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
     <div id="recorded" hidden></div>
   </section>
 
+  </div>
+
+  <div id="processes" role="tabpanel" aria-labelledby="tab-processes" hidden>
   <section id="listPart" hidden>
     <h2>What uses memory</h2>
+    <div class="slim">
+      <div class="bar-head"><span id="slimText"></span><span class="num" id="slimLeft"></span></div>
+      <div class="bar" id="slimBar" role="img"></div>
+    </div>
     <p class="note" id="listNote"></p>
     <div class="tools">
       <input type="search" id="search" aria-label="Search" placeholder="Find a session, folder, program or process number" autocomplete="off" spellcheck="false">
@@ -407,6 +460,10 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
       </label>
       <label class="check"><input type="checkbox" id="compact"> Compact rows</label>
     </div>
+    <details id="foldersPart" hidden>
+      <summary id="foldersName"></summary>
+      <ul class="folders" id="folders"></ul>
+    </details>
     <div class="chips" id="chips" role="group" aria-label="Show one app"></div>
     <div class="shown">
       <span id="shown" role="status"></span>
@@ -462,11 +519,9 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
     <div class="scroll" id="activity"></div>
   </section>
   </div>
-</main>
 
-<dialog id="settings" aria-labelledby="settingsTitle">
-  <div class="dlg">
-    <h2 id="settingsTitle">Settings</h2>
+  <section class="page" id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <h2>Settings</h2>
     <div id="settingsSaid" role="status"></div>
     <div id="numbers"></div>
     <h3>Never stop</h3>
@@ -477,9 +532,24 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
       <button class="btn small" type="submit">Add</button>
     </form>
     <p class="note" id="wordsNow"></p>
-  </div>
-  <div class="dlg-foot"><button class="btn" type="button" id="closeSettings">Close</button></div>
-</dialog>
+  </section>
+
+  <section class="page" id="about" role="tabpanel" aria-labelledby="tab-about" hidden>
+    <h2>About</h2>
+    <p>Agent Resource Monitor shows which agent session, helper process or leftover uses the memory, the processor and the GPU of this PC. It keeps a history, and it stops only what you choose and confirm.</p>
+    <dl class="facts wide" id="aboutFacts"></dl>
+    <h3>On GitHub</h3>
+    <p class="note">These links leave this page and open in a tab of their own.</p>
+    <ul class="links" id="aboutLinks"></ul>
+    <h3>What it uses itself</h3>
+    <p class="note" id="aboutOwn"></p>
+    <h3>The signs</h3>
+    <ul class="legend" id="aboutSigns"></ul>
+    <p class="note">They are our own drawings. This tool does not come from the makers of these apps.</p>
+  </section>
+</main>
+</div>
+</div>
 
 <dialog id="ask" aria-labelledby="askTitle" aria-describedby="askWhat askWhere askRisks askCautions askAfter">
   <div class="dlg">
@@ -917,12 +987,15 @@ const api = sample({"version":"0.7.0.dev0",
 {"ts_ms":1797250580000,"kind":"setting","outcome":"changed","name":"never_stop","free":null,"detail":"{\"added\": \"payroll\"}"},
 {"ts_ms":1797181460000,"kind":"stop","outcome":"stopped","name":"Fix the broken links","free":912,"detail":""},
 {"ts_ms":1797051860000,"kind":"stop","outcome":"partly stopped","name":"Codex","free":3120,"detail":"Accepted: codex; node.exe has not exited yet"}],
-"view":{"tab":"now",
+"about":{"version":"0.7.0.dev0",
+"repository":"https://github.com/prisant-labs/agent-resource-monitor"},
+"view":{"tab":"overview",
 "app":"all",
 "state":"any",
 "group":"none",
 "rows":"comfortable",
-"theme":"windows"}},
+"theme":"windows",
+"nav":"wide"}},
 "settings":{"numbers":[{"key":"interval_min","name":"Time between samples","unit":"minutes","text":"How often the recorder stores what uses this PC.","value":5,"default":5,"low":1,"high":60,"command_only":false},
 {"key":"pressure_interval_min","name":"Time between samples when it is tight","unit":"minutes","text":"Used while memory is nearly full, and during a slowdown.","value":1,"default":1,"low":1,"high":60,"command_only":false},
 {"key":"pressure_commit_pct","name":"Memory counts as nearly full at","unit":"% of the commit limit","text":"From here on, samples come more often.","value":85,"default":85,"low":1,"high":100,"command_only":false},
@@ -6033,7 +6106,7 @@ async function loadLines() {
 function pastIfDue() {
   if (document.hidden || asking || !page || closed) return;
   if (view.tab === "history" && Date.now() - pastAt >= PAST_MS) loadPast();
-  if (view.tab === "now" && Date.now() - linesAt >= PAST_MS) loadLines();
+  if (view.tab === "processes" && Date.now() - linesAt >= PAST_MS) loadLines();
 }
 
 // ---------- small lines and charts in the list ----------
@@ -6113,7 +6186,7 @@ function showRow(r) {
   drawFolders();
   open.add(list.id(r));
   shut.clear();
-  choose({ app: "all", state: "any" });
+  choose({ tab: "processes", app: "all", state: "any" });
   again("open" + list.id(r));
   document.activeElement.scrollIntoView({ block: "center" });
 }
@@ -6235,13 +6308,13 @@ function serverJobs(s) {
   return out;
 }
 
-// An error here must not keep the list below from being drawn: its Stop buttons would then ask about an older page.
+// An error here must not keep the list from being drawn: its Stop buttons would then ask about an older page.
 function drawCombined() {
   try {
     if (page.combined) return drawTogether(page.combined);
   } catch { /* said below */ }
   $("combinedPart").hidden = false;
-  $("combinedNote").textContent = "This could not be worked out. The list below does not depend on it.";
+  $("combinedNote").textContent = "This could not be worked out. The list under Processes does not depend on it.";
   for (const id of ["combinedFacts", "combined", "repeated"]) $(id).replaceChildren();
   $("repeatedName").textContent = "Tools that Codex started (not known)";
   $("repeatedNote").textContent = "";
@@ -6251,7 +6324,7 @@ function drawTogether(c) {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   $("combinedPart").hidden = !c.procs;
   if (!c.procs) return;
-  $("combinedNote").textContent = "Read " + clock(page.at_ms) + ". Every process counts once here, and is also in a row of the list below, so do not add the two. " +
+  $("combinedNote").textContent = "Read " + clock(page.at_ms) + ". Every process counts once here, and is also in a row of the list under Processes, so do not add the two. " +
     (c.window_ms === null ? "Processor use is not known until the next sample." : "Processor use is an average over the last " + lastly(c.window_ms) + ".");
   $("combinedFacts").replaceChildren(...fact("Committed", gb(c.commit)), ...fact("Private RAM", privateText(c)), ...fact("Working sets, shared pages included", gb(c.ws)),
     ...fact("Processor", usedText(c)), ...fact("Processes", plain(c.procs)), ...fact("Tool copies", plain(c.copies)));
@@ -6413,7 +6486,7 @@ function startRecord() {
 </script>
 <script>
 // ---------- settings.js
-// The settings panel. It is filled when it opens. After a save only the part that was saved is
+// The settings page. It is filled when it opens. After a save only the part that was saved is
 // drawn again, so that nothing a person typed elsewhere gets lost. page.js starts it.
 "use strict";
 
@@ -6455,6 +6528,11 @@ function numberRow(s) {
   const input = el("input", { type: "number", id, min: s.low, max: s.high, step: 1, value: s.value, "aria-describedby": id + "-text" });
   const eager = el("div", { class: "sub caution", hidden: true }, "At a value this low the PC nearly always counts as busy, and the recorder reads it every minute.");
   const save = el("button", { class: "btn small", type: "submit", disabled: true, "aria-label": "Save: " + s.name }, "Save");
+  const redrawn = (now) => $(id).closest(".setting").replaceWith(numberRow(now.numbers.find((n) => n.key === s.key)));
+  const uses = FOR_THE_PAGE.includes(s.key) ? " This page uses it now." : " The recorder uses it from its next run.";
+  const reset = s.value === s.default ? null : el("button", { class: "btn small", type: "button", "aria-label": "Reset to " + plain(s.default) + ": " + s.name, onclick: async () => {
+    if (await settingsChange(() => api.setting(s.key, s.default), redrawn, s.name + ": back to its default." + uses)) $(id).focus();
+  } }, "Reset to " + plain(s.default));
   const look = () => {
     eager.hidden = !EAGER.includes(s.key) || input.value === "" || Number(input.value) >= 50;
     save.disabled = input.value === String(s.value);
@@ -6466,11 +6544,9 @@ function numberRow(s) {
     if (save.disabled) return;
     // An empty or broken field is sent as it is, so that one place decides what is allowed.
     const value = input.value === "" ? null : Number(input.value);
-    const done = s.name + (FOR_THE_PAGE.includes(s.key) ? ": saved. This page uses it now." : ": saved. The recorder uses it from its next run.");
-    const redrawn = (now) => $(id).closest(".setting").replaceWith(numberRow(now.numbers.find((n) => n.key === s.key)));
-    if (await settingsChange(() => api.setting(s.key, value), redrawn, done)) $(id).focus();
+    if (await settingsChange(() => api.setting(s.key, value), redrawn, s.name + ": saved." + uses)) $(id).focus();
     else input.focus();
-  } }, el("div", {}, el("div", { class: "title" }, name), about, eager), el("div", { class: "entry" }, input, el("span", { class: "sub" }, s.unit), save));
+  } }, el("div", {}, el("div", { class: "title" }, name), about, eager), el("div", { class: "entry" }, input, el("span", { class: "sub" }, s.unit), save, reset));
 }
 
 function drawSettings(now) {
@@ -6517,7 +6593,6 @@ function drawProtected() {
 
 async function openSettings() {
   settingsSay("", false);
-  $("settings").showModal();
   try {
     drawSettings(await api.settings());
   } catch (e) {
@@ -6526,8 +6601,6 @@ async function openSettings() {
 }
 
 function startSettings() {
-  $("openSettings").addEventListener("click", openSettings);
-  $("closeSettings").addEventListener("click", () => $("settings").close());
   $("addWord").addEventListener("submit", async (e) => {
     e.preventDefault();
     const word = $("word").value;
@@ -6556,7 +6629,7 @@ let took = 0;             // how long it took
 let sort = { by: "commit", down: true };
 let folder = "";          // the chosen folder. Never stored, because forget-titles could not delete it
 let rush = false;         // a reading was asked for while another was under way
-let view = null;          // the tab, filters, grouping, row height and theme, which the monitor remembers
+let view = null;          // the page, filters, grouping, row height, theme and navigation, which the monitor remembers
 let saving = Promise.resolve();
 const open = new Set();   // the rows and groups a person opened or closed. Never stored
 const shut = new Set();
@@ -6585,12 +6658,16 @@ function drawTop() {
   const sizes = { ...page.groups, none: page.no_process };
   const limit = m.commit_limit || 1;
   $("barLimit").textContent = gb(Math.max(0, m.commit_limit - m.commit_used)) + " left";
-  $("bar").replaceChildren(...GROUPS.filter(([key]) => sizes[key] > 0).map(([key, name]) => {
-    const part = el("div", { class: "g-" + key, title: name + ": " + gb(sizes[key]) });
-    part.style.width = (100 * sizes[key]) / limit + "%";
-    return part;
-  }));
-  $("bar").setAttribute("aria-label", GROUPS.map(([key, name]) => name + " " + gb(sizes[key])).join(", "));
+  for (const bar of [$("bar"), $("slimBar")]) {
+    bar.replaceChildren(...GROUPS.filter(([key]) => sizes[key] > 0).map(([key, name]) => {
+      const part = el("div", { class: "g-" + key, title: name + ": " + gb(sizes[key]) });
+      part.style.width = (100 * sizes[key]) / limit + "%";
+      return part;
+    }));
+    bar.setAttribute("aria-label", GROUPS.map(([key, name]) => name + " " + gb(sizes[key])).join(", "));
+  }
+  $("slimText").textContent = gb(m.commit_used) + " of " + gb(m.commit_limit) + " committed";
+  $("slimLeft").textContent = $("barLimit").textContent;
   $("legend").replaceChildren(...GROUPS.map(([key, name]) =>
     el("li", {}, el("i", { class: "g-" + key }), name + " ", el("b", { class: "num" }, gb(sizes[key])))));
   $("barPanel").hidden = false;
@@ -6623,6 +6700,27 @@ function sortHead(text, by) {
 const where = (t) => [t.folder, t.label === "Untitled session" ? "session " + t.key.slice(0, 8) : ""].filter(Boolean).join(" · ");
 
 const STATUS = { idle: "Idle", busy: "Working", waiting: "Waiting for you" };
+
+// ---------- about, and what this tool uses itself ----------
+
+const LINKS = [["The code and the README", ""], ["What it may read, store and stop", "/blob/main/docs/safety-model.md"], ["What changed in each version", "/blob/main/CHANGELOG.md"],
+  ["Report a problem", "/issues"], ["The licence, MIT", "/blob/main/LICENSE"]];
+
+function drawOwn() {
+  const own = page.rows.find((r) => r.kind === "monitor");
+  const uses = own ? gb(own.commit) + " of committed memory" + (own.cpu === null ? "" : " and " + pct(own.cpu) + " of the processor") : "";
+  $("own").textContent = own ? "This tool: " + gb(own.commit) + (own.cpu === null ? "" : ", " + pct(own.cpu) + " CPU") : "";
+  $("own").title = "The program behind this page. The recorder is not in it.";
+  $("aboutOwn").textContent = (own ? "The program behind this page uses " + uses + " now." : "What the program behind this page uses is not known.") +
+    " The browser that shows the page is not in it. The recorder runs for a few seconds with each sample, and what it uses then is not known here.";
+}
+
+function drawAbout() {
+  $("aboutFacts").replaceChildren(...fact("Version", page.about.version));
+  $("aboutLinks").replaceChildren(...LINKS.map(([name, path]) =>
+    el("li", {}, el("a", { href: page.about.repository + path, target: "_blank", rel: "noopener noreferrer" }, name + " ↗"))));
+  $("aboutSigns").replaceChildren(...list.APPS.map(([app, name]) => el("li", {}, sign(app), name)));
+}
 
 // ---------- the list ----------
 
@@ -6796,17 +6894,20 @@ function drawListNote() {
 // ---------- what the monitor remembers ----------
 
 function choose(change) {
+  const was = view.tab;
   view = { ...view, ...change };
   // Only what was changed, because another window may have changed the rest. One after the other,
   // so that the last choice wins. A choice that cannot be kept is not worth a message.
   saving = saving.then(() => api.view(change)).catch(() => {});
   drawView();
-  if ("tab" in change) {
+  if (view.tab !== was) {
+    scrollTo(0, 0);
     if (view.tab === "history" && past) drawPast();
+    if (view.tab === "settings") openSettings();
     refreshIfDue();
     pastIfDue();
   }
-  else if (!("theme" in change)) drawList();
+  if (["app", "state", "group", "rows"].some((key) => key in change)) drawList();
 }
 
 function drawView() {
@@ -6820,6 +6921,10 @@ function drawView() {
     $(tab.getAttribute("aria-controls")).hidden = !on;
   }
   $("tabs").hidden = false;
+  const narrow = view.nav === "narrow";
+  $("frame").classList.toggle("narrow", narrow);
+  for (const tab of $("tabs").children) tab.title = narrow ? tab.textContent : "";
+  $("fold").ariaLabel = $("fold").title = narrow ? "Show the names of the pages" : "Show only the icons of the pages";
   $("state").value = view.state;
   $("group").value = view.group;
   $("compact").checked = view.rows === "compact";
@@ -6950,6 +7055,8 @@ function redraw() {
   const was = pointed && pointed.getBoundingClientRect().top;
   drawSlow();
   drawTop();
+  drawOwn();
+  drawAbout();
   drawBlocks();
   drawCombined();
   if (folder && !list.folders(page.rows).some((f) => f.key === folder)) folder = "";  // its last session is gone
@@ -7007,6 +7114,7 @@ async function load(fresh) {
       if (!view) {  // later, what is on the page is newer than what was stored
         view = next.view;
         drawView();
+        if (view.tab === "settings") openSettings();
       }
       notice(recorderNotice());
       redraw();
@@ -7039,7 +7147,7 @@ function recorderNotice() {
 }
 
 function tick() {
-  const text = busy ? "Reading this PC…" : closed ? "No answer" : page ? "Updated " + agoText(Date.now() - page.at_ms) : "";
+  const text = busy ? "Reading this PC…" : closed ? "No answer" : page ? "Read at " + clock(page.at_ms) + ", " + agoText(Date.now() - page.at_ms) : "";
   if ($("fresh").textContent !== text) $("fresh").textContent = text;
 }
 
@@ -7193,13 +7301,14 @@ $("refresh").addEventListener("click", () => {
 for (const tab of $("tabs").children) tab.addEventListener("click", () => choose({ tab: tab.dataset.tab }));
 $("tabs").addEventListener("keydown", (e) => {
   const tabs = [...$("tabs").children], at = tabs.indexOf(document.activeElement);
-  const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1 }[e.key];
+  const to = { ArrowUp: at - 1, ArrowLeft: at - 1, ArrowDown: at + 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1 }[e.key];
   if (at < 0 || to === undefined) return;
   e.preventDefault();
   const next = tabs[(to + tabs.length) % tabs.length];
   choose({ tab: next.dataset.tab });
   next.focus();
 });
+$("fold").addEventListener("click", () => choose({ nav: view.nav === "narrow" ? "wide" : "narrow" }));
 $("search").addEventListener("input", () => {
   unopened.clear();
   drawList();

@@ -13,12 +13,17 @@ All notable changes to this project are documented in this file. The format foll
 - The History tab has a chart of ChatGPT and Codex together, by what started them. It begins with the first sample of this version, and shows the time before as not recorded.
 - The History tab shows how many copies of each tool Codex ran in a period and how much memory they held. It says how much of the period this covers.
 - The table of these tools shows their private RAM, with a "~" when a part of it is estimated.
+- The page has a navigation on the left: Overview, Processes, History, Activity, Settings and About. It can shrink to its icons, and it uses the whole width of the window.
+- The time of the last reading and what this tool itself uses are always at the top.
+- **Settings** is a page. A value that differs from its default has a button that sets it back. How long history and titles are kept and the never-stop list have none, because a reset could delete something or take a protection away.
+- **About** shows the version and links to the code, the safety model, the changelog and the licence.
 - A switch for the theme: light, dark or as Windows. The page remembers it. It now needs Chrome or Edge 123, Firefox 120, or a newer version.
 - Each app has a sign of its own in the filter and in every row. The signs are our own drawings, and not the logos of the makers.
 
 ### Changed
 
 - **New colours:** Claude is orange, Codex and ChatGPT are two shades of green, browsers are blue and leftovers are magenta. A colour now stands for an app only. What is chosen or at work, and the small charts, are in the colour of the text.
+- The tab **Now** became two pages. **Overview** shows how full the memory is, and **Processes** has the list with the Stop buttons.
 - The first start of this version upgrades the history file, and an older version cannot open it afterwards. To be able to go back, turn off **Record history**, close the screen, and copy the folder `~/.agent-resource-monitor` first.
 - An open row calls the sum of its working sets by that name, because shared pages count in each process. It was called RAM.
 - Processor use that no program was seen to use is called unattributed CPU, and the page names more reasons for it than programs that ended early.

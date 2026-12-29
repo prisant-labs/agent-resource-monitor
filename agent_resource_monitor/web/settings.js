@@ -1,4 +1,4 @@
-// The settings panel. It is filled when it opens. After a save only the part that was saved is
+// The settings page. It is filled when it opens. After a save only the part that was saved is
 // drawn again, so that nothing a person typed elsewhere gets lost. page.js starts it.
 "use strict";
 
@@ -40,6 +40,11 @@ function numberRow(s) {
   const input = el("input", { type: "number", id, min: s.low, max: s.high, step: 1, value: s.value, "aria-describedby": id + "-text" });
   const eager = el("div", { class: "sub caution", hidden: true }, "At a value this low the PC nearly always counts as busy, and the recorder reads it every minute.");
   const save = el("button", { class: "btn small", type: "submit", disabled: true, "aria-label": "Save: " + s.name }, "Save");
+  const redrawn = (now) => $(id).closest(".setting").replaceWith(numberRow(now.numbers.find((n) => n.key === s.key)));
+  const uses = FOR_THE_PAGE.includes(s.key) ? " This page uses it now." : " The recorder uses it from its next run.";
+  const reset = s.value === s.default ? null : el("button", { class: "btn small", type: "button", "aria-label": "Reset to " + plain(s.default) + ": " + s.name, onclick: async () => {
+    if (await settingsChange(() => api.setting(s.key, s.default), redrawn, s.name + ": back to its default." + uses)) $(id).focus();
+  } }, "Reset to " + plain(s.default));
   const look = () => {
     eager.hidden = !EAGER.includes(s.key) || input.value === "" || Number(input.value) >= 50;
     save.disabled = input.value === String(s.value);
@@ -51,11 +56,9 @@ function numberRow(s) {
     if (save.disabled) return;
     // An empty or broken field is sent as it is, so that one place decides what is allowed.
     const value = input.value === "" ? null : Number(input.value);
-    const done = s.name + (FOR_THE_PAGE.includes(s.key) ? ": saved. This page uses it now." : ": saved. The recorder uses it from its next run.");
-    const redrawn = (now) => $(id).closest(".setting").replaceWith(numberRow(now.numbers.find((n) => n.key === s.key)));
-    if (await settingsChange(() => api.setting(s.key, value), redrawn, done)) $(id).focus();
+    if (await settingsChange(() => api.setting(s.key, value), redrawn, s.name + ": saved." + uses)) $(id).focus();
     else input.focus();
-  } }, el("div", {}, el("div", { class: "title" }, name), about, eager), el("div", { class: "entry" }, input, el("span", { class: "sub" }, s.unit), save));
+  } }, el("div", {}, el("div", { class: "title" }, name), about, eager), el("div", { class: "entry" }, input, el("span", { class: "sub" }, s.unit), save, reset));
 }
 
 function drawSettings(now) {
@@ -102,7 +105,6 @@ function drawProtected() {
 
 async function openSettings() {
   settingsSay("", false);
-  $("settings").showModal();
   try {
     drawSettings(await api.settings());
   } catch (e) {
@@ -111,8 +113,6 @@ async function openSettings() {
 }
 
 function startSettings() {
-  $("openSettings").addEventListener("click", openSettings);
-  $("closeSettings").addEventListener("click", () => $("settings").close());
   $("addWord").addEventListener("submit", async (e) => {
     e.preventDefault();
     const word = $("word").value;

@@ -51,7 +51,7 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **Sessions:** ID, title, working folder, status, when the status changed, and which app started it.
 - **Processes:** numbers, start times, and CPU and GPU totals from the last run only.
 - **Your settings** and each change to them, including the words on the never-stop list. A word stays readable in the activity log after it is removed from the list.
-- **How you arranged the page:** the tab, the app and state filters, the grouping, the row height and the theme, as fixed words. What you type into the search box and the folders you look at are never stored.
+- **How you arranged the page:** the page you were on, the app and state filters, the grouping, the row height, the theme and the width of the navigation, as fixed words. What you type into the search box and the folders you look at are never stored.
 - **Codex helpers:** the name of each kind of helper that Codex started, with its number of copies, their figures, and when the oldest and newest started. They are stored for each row that Codex runs in: its own, a session or a leftover. The recorder also notes since when it does so. The name is a package, an MCP server or a program, never a script that Codex ran.
 - **ChatGPT and Codex together:** for each sample and each kind of launcher, the number of processes and tool copies, their memory and their processor use. After the retention time only the averages for each hour are kept. It holds no name, no project and no session.
 - **Slowdowns:** when one began and ended, its peak, and up to three main causes, each with its owner's number, its program, its share, and the file name of the script it ran. A slowdown holds no session title. Slowdowns are kept, like the hourly averages, and are not deleted after the retention time.
@@ -98,13 +98,13 @@ A parent from Git Bash's list counts only where Windows names no parent that is 
 - **Every request for data, for a stop or for a changed setting needs a token** made at launch. It travels in the address after the `#`, which browsers do not send to any server. The browser keeps that address in its history and may sync it with your browser account. The token works only on this PC, and only until the screen closes.
 - **The empty page needs no token.** It holds the chosen theme, light, dark or as Windows, so that it opens in the right colours. It holds nothing else about you or this PC.
 - **It refuses other websites.** The `Host` and `Origin` of a request must be its own, and a stop or a changed setting must be a `POST` with JSON.
-- **The page loads nothing from the internet,** and treats titles as plain text.
+- **The page loads nothing from the internet,** and treats titles as plain text. **About** has links to this tool on GitHub. The browser opens one only when you click it, and GitHub does not learn the address of this page.
 - **It closes by itself** 10 minutes after the page was closed.
 - **The tray program** starts the same command and opens the same address, in the default browser or in one chosen from its menu. When it starts, it reads from the Windows registry which of the four browsers in its menu are installed, and where. It never ends a process, not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. The screen also closes if the tray program is gone.
 - **The tray program changes two things in Windows,** each only when you click its switch. **Record history** turns the recorder's scheduled task on or off, and creates it when there is none. It never changes what an existing task runs. **Start with Windows** adds or removes one shortcut in your Startup folder. Neither deletes history.
 - **It stores no samples.** It writes only to your settings, the activity log and how you arranged the page.
 - **It shows the stored history,** with the titles and folders of sessions that have ended, for up to 90 days back. `forget-titles` removes those names here too.
-- **It cannot delete history.** A lower `retention_days`, or any `title_days` but 0, deletes something for good, so the page shows these two and leaves changing them to the command line.
+- **It cannot delete history.** A lower `retention_days`, or any `title_days` but 0, deletes something for good, so the page shows these two and leaves changing them to the command line. It has no button to reset them either, nor the never-stop list.
 - **It shows every process** with its name, its number and the package it runs, such as `@playwright/mcp`. Command lines never reach the page.
 
 ### ChatGPT and Codex together
