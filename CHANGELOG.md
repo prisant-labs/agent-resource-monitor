@@ -13,9 +13,12 @@ All notable changes to this project are documented in this file. The format foll
 - The History tab has a chart of ChatGPT and Codex together, by what started them. It begins with the first sample of this version, and shows the time before as not recorded.
 - The History tab shows how many copies of each tool Codex ran in a period and how much memory they held. It says how much of the period this covers.
 - The table of these tools shows their private RAM, with a "~" when a part of it is estimated.
+- A switch for the theme: light, dark or as Windows. The page remembers it. It now needs Chrome or Edge 123, Firefox 120, or a newer version.
+- Each app has a sign of its own in the filter and in every row. The signs are our own drawings, and not the logos of the makers.
 
 ### Changed
 
+- **New colours:** Claude is orange, Codex and ChatGPT are two shades of green, browsers are blue and leftovers are magenta. A colour now stands for an app only. What is chosen or at work, and the small charts, are in the colour of the text.
 - The first start of this version upgrades the history file, and an older version cannot open it afterwards. To be able to go back, turn off **Record history**, close the screen, and copy the folder `~/.agent-resource-monitor` first.
 - An open row calls the sum of its working sets by that name, because shared pages count in each process. It was called RAM.
 - Processor use that no program was seen to use is called unattributed CPU, and the page names more reasons for it than programs that ended early.

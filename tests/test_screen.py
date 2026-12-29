@@ -4,6 +4,7 @@ import contextlib
 import http.client
 import json
 import os
+import re
 import socket
 import sqlite3
 import subprocess
@@ -291,13 +292,13 @@ class Combined(Case):
 
 class View(Case):
 
-    CHOSEN = {"tab": "activity", "app": "chatgpt", "state": "long", "group": "parent", "rows": "compact"}
+    CHOSEN = {"tab": "activity", "app": "chatgpt", "state": "long", "group": "parent", "rows": "compact", "theme": "dark"}
 
     def view(self):
         return self.ask("GET", "/api/page")[1]["view"]
 
     def test_the_choices_are_there_after_a_restart_and_in_a_page_that_was_already_drawn(self):
-        self.assertEqual(self.view(), {"tab": "now", "app": "all", "state": "any", "group": "none", "rows": "comfortable"})
+        self.assertEqual(self.view(), {"tab": "now", "app": "all", "state": "any", "group": "none", "rows": "comfortable", "theme": "windows"})
         self.assertEqual(self.ask("POST", "/api/view", self.CHOSEN)[:2], (200, {}))
         self.assertEqual((self.view(), self.reads), (self.CHOSEN, 1))
         self.monitor.last = None
@@ -316,10 +317,27 @@ class View(Case):
                 self.assertEqual(self.view()["tab"], "now")
         self.assertEqual(self.view()["group"], "app")
 
+    def test_the_page_opens_in_the_chosen_theme(self):
+        def opened():
+            status, text, _ = self.ask("GET", "/", X_Monitor_Token=None)
+            self.assertEqual(status, 200)
+            return re.findall(rb'<html data-theme="([^"]*)" lang="en">', text)
+        self.assertEqual(opened(), [b"windows"])
+        self.ask("POST", "/api/view", {"theme": "dark"})
+        self.assertEqual((opened(), self.reads), ([b"dark"], 0))
+        with contextlib.closing(store.connect(self.path)) as con:
+            store.set_note(con, "view", {"theme": '"><script>'})
+        self.assertEqual(opened(), [b"windows"], "only known words get into the page")
+
+        def broken():
+            raise OSError("no database")
+        self.monitor.connect = broken
+        self.assertEqual(opened(), [b"windows"], "the page has to open so that it can say what is wrong")
+
     def test_two_windows_keep_each_others_choices(self):
         self.ask("POST", "/api/view", {"group": "folder", "rows": "compact"})
         self.ask("POST", "/api/view", {"app": "codex"})
-        self.assertEqual(self.view(), {"tab": "now", "app": "codex", "state": "any", "group": "folder", "rows": "compact"})
+        self.assertEqual(self.view(), {"tab": "now", "app": "codex", "state": "any", "group": "folder", "rows": "compact", "theme": "windows"})
 
     def test_it_does_not_hold_up_a_stop(self):
         with self.server.answering:

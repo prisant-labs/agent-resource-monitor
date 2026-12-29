@@ -16,7 +16,7 @@ let took = 0;             // how long it took
 let sort = { by: "commit", down: true };
 let folder = "";          // the chosen folder. Never stored, because forget-titles could not delete it
 let rush = false;         // a reading was asked for while another was under way
-let view = null;          // the tab, filters, grouping and row height, which the monitor remembers
+let view = null;          // the tab, filters, grouping, row height and theme, which the monitor remembers
 let saving = Promise.resolve();
 const open = new Set();   // the rows and groups a person opened or closed. Never stored
 const shut = new Set();
@@ -147,7 +147,7 @@ function drawRow({ row: r, hits }, number) {
     el("th", { class: "name", scope: "row" }, el("div", { class: "opener" },
       el("button", { type: "button", class: "arrow", "data-focus": "open" + key, "aria-expanded": String(isOpen),
         "aria-controls": isOpen ? inside : null, "aria-label": "Processes of " + r.label, onclick: toggle }),
-      el("div", {}, el("div", { class: "title" }, r.label), el("div", { class: "sub", title: where(r) || null }, subText(r))))),
+      el("div", {}, el("div", { class: "title" }, sign(r.app, true), r.label), el("div", { class: "sub", title: where(r) || null }, subText(r))))),
     el("td", {}, r.kind === "session"
       ? el("span", { class: "status s-" + (STATUS[r.status] ? r.status : "unknown") }, STATUS[r.status] || "Unknown") : ""),
     cell(r.kind === "session" ? span(r.idle_ms) : "", true, list.state(r, page.idle_hours) === "long" ? "long" : ""),
@@ -215,7 +215,7 @@ function drawList(hold) {
   const grouped = view.group !== "none";
   $("chips").replaceChildren(...[["all", "All"], ...list.APPS].map(([app, name]) =>
     el("button", { type: "button", class: "chip", "data-focus": "app" + app, "aria-pressed": String(view.app === app),
-      onclick: () => choose({ app }) }, name + " ", el("span", { class: "num" }, plain(now.counts[app])))));
+      onclick: () => choose({ app }) }, app === "all" ? null : sign(app), name + " ", el("span", { class: "num" }, plain(now.counts[app])))));
   const shown = "Showing " + (now.shown < now.total ? plain(now.shown) + " of " + plain(now.total) : "all " + plain(now.total)) +
     (folder ? ", in one folder" : "") + ".";
   if ($("shown").textContent !== shown) $("shown").textContent = shown;  // a screen reader reads every change
@@ -266,10 +266,13 @@ function choose(change) {
     refreshIfDue();
     pastIfDue();
   }
-  else drawList();
+  else if (!("theme" in change)) drawList();
 }
 
 function drawView() {
+  document.documentElement.dataset.theme = view.theme;
+  $("theme").value = view.theme;
+  $("themePart").hidden = false;
   for (const tab of $("tabs").children) {
     const on = tab.dataset.tab === view.tab;
     tab.setAttribute("aria-selected", String(on));
@@ -663,6 +666,7 @@ $("search").addEventListener("input", () => {
 });
 $("state").addEventListener("change", (e) => choose({ state: e.target.value }));
 $("group").addEventListener("change", (e) => choose({ group: e.target.value }));
+$("theme").addEventListener("change", (e) => choose({ theme: e.target.value }));
 $("compact").addEventListener("change", (e) => choose({ rows: e.target.checked ? "compact" : "comfortable" }));
 $("clear").addEventListener("click", () => {
   $("search").value = "";

@@ -214,6 +214,24 @@ def check_combined(p):
     p.click("#repeatedName")
 
 
+def check_theme(browser, address):
+    """A chosen theme wins over that of Windows, and "As Windows" gives it back."""
+    for windows, other in (("light", "dark"), ("dark", "light")):
+        watch = Watch(browser, address, color_scheme=windows)
+        p = watch.page
+        p.goto(address)
+        p.wait_for_selector(".owners")
+        paper = "getComputedStyle(document.body).backgroundColor"
+        first = p.evaluate(paper)
+        p.select_option("#theme", other)
+        need("Another theme than that of Windows changes the page", p.evaluate(paper) != first, True)
+        for same in (windows, "windows"):
+            p.select_option("#theme", same)
+            need("The page with the theme " + same, p.evaluate(paper), first)
+        need("What went wrong with the themes", watch.bad, [])
+        p.close()
+
+
 def check_recording(browser, address):
     """The short recording: start it with a key, cancel it, and read a finished one. On a page of its own, whose clock can jump."""
     watch = Watch(browser, address)
@@ -398,6 +416,7 @@ def check_demo(browser, address):
     need("A reload brings everything back", state(), (gb, rows, held))
     need("What went wrong in the demo", watch.bad, [])
     check_recording(browser, address)
+    check_theme(browser, address)
 
 
 def check_site(browser, address):

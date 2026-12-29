@@ -3,14 +3,14 @@
 :root {
   color-scheme: light dark;
   --page: #edf0f3; --surface: #ffffff; --ink: #17212b; --ink-2: #4e5b67; --line: #d0d7de; --plain: #c3cad1; --focus: #1757ac;
-  --claude: #257de0; --codex: #f47230; --browsers: #f2a600; --leftovers: #ee7fac;
+  --claude: #f47230; --codex: #00b894; --browsers: #257de0; --leftovers: #c2559d;
   --display: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", system-ui, sans-serif;
   --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --page: #0f1419; --surface: #191e24; --ink: #e8ecf0; --ink-2: #a8b2bc; --line: #2f3740; --plain: #46505a; --focus: #84b9f3;
-    --claude: #338ced; --codex: #e76624; --browsers: #d28e05; --leftovers: #e24d8b;
+    --claude: #e76624; --codex: #00ae8c; --browsers: #338ced; --leftovers: #c556a8;
   }
 }
 

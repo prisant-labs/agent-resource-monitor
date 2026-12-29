@@ -51,7 +51,7 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **Sessions:** ID, title, working folder, status, when the status changed, and which app started it.
 - **Processes:** numbers, start times, and CPU and GPU totals from the last run only.
 - **Your settings** and each change to them, including the words on the never-stop list. A word stays readable in the activity log after it is removed from the list.
-- **How you arranged the page:** the tab, the app and state filters, the grouping and the row height, as fixed words. What you type into the search box and the folders you look at are never stored.
+- **How you arranged the page:** the tab, the app and state filters, the grouping, the row height and the theme, as fixed words. What you type into the search box and the folders you look at are never stored.
 - **Codex helpers:** the name of each kind of helper that Codex started, with its number of copies, their figures, and when the oldest and newest started. They are stored for each row that Codex runs in: its own, a session or a leftover. The recorder also notes since when it does so. The name is a package, an MCP server or a program, never a script that Codex ran.
 - **ChatGPT and Codex together:** for each sample and each kind of launcher, the number of processes and tool copies, their memory and their processor use. After the retention time only the averages for each hour are kept. It holds no name, no project and no session.
 - **Slowdowns:** when one began and ended, its peak, and up to three main causes, each with its owner's number, its program, its share, and the file name of the script it ran. A slowdown holds no session title. Slowdowns are kept, like the hourly averages, and are not deleted after the retention time.
@@ -96,6 +96,7 @@ A parent from Git Bash's list counts only where Windows names no parent that is 
 
 - **It listens on `127.0.0.1` only,** on a new port each time. Other computers cannot reach it.
 - **Every request for data, for a stop or for a changed setting needs a token** made at launch. It travels in the address after the `#`, which browsers do not send to any server. The browser keeps that address in its history and may sync it with your browser account. The token works only on this PC, and only until the screen closes.
+- **The empty page needs no token.** It holds the chosen theme, light, dark or as Windows, so that it opens in the right colours. It holds nothing else about you or this PC.
 - **It refuses other websites.** The `Host` and `Origin` of a request must be its own, and a stop or a changed setting must be a `POST` with JSON.
 - **The page loads nothing from the internet,** and treats titles as plain text.
 - **It closes by itself** 10 minutes after the page was closed.

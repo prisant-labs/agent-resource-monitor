@@ -150,6 +150,18 @@ class Lists(unittest.TestCase):
         self.assertLessEqual(set(sessions.STATUSES), names("STATUS"))
         self.assertLessEqual(set(owners.KINDS) - {"small", "monitor"} | {"process"}, names("TARGET"))
         self.assertLessEqual(set(owners.KINDS) - {"browser", "scripted-browser"}, names("RAN_IN"))
+        self.assertEqual(re.findall(r"^  (\w+): \[", re.search(r"^const SIGNS = \{\n(.*?)^\};", page, re.S | re.M)[1], re.M), list(owners.APPS))
+
+    def test_the_themes_and_the_colours_of_each_app(self):
+        html, css = ((CODE / "web" / name).read_text(encoding="utf-8") for name in ("page.html", "page.css"))
+        part = re.search(r'<select id="theme">.*?</select>', html, re.S)[0]
+        self.assertEqual(re.findall(r'value="(\w+)"', part), list(store.VIEW["theme"]))
+        self.assertEqual({"windows", *re.findall(r'data-theme="(\w+)"', css)}, set(store.VIEW["theme"]))
+        for app in owners.APPS:
+            for start in ("g", "f", "k", "of"):
+                self.assertRegex(css, r"\.%s-%s \{" % (start, app))
+        used, named = set(re.findall(r"var\((--[\w-]+)", css)), set(re.findall(r"(--[\w-]+):", css))
+        self.assertEqual(used, named, "a colour without a use, or one that is not there")
 
 
 if __name__ == "__main__":
