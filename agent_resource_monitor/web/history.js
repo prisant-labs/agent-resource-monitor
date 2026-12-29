@@ -1,4 +1,4 @@
-// The History tab, and the small lines and charts in the list. page.js starts it.
+// The History tab, and the small charts in the details. page.js starts it.
 "use strict";
 
 const PAST_MS = 5 * 60_000;  // the recorder stores a sample about this often
@@ -311,12 +311,12 @@ async function loadPast() {
   if (mine === pastAsked) $("pastBody").classList.remove("waiting");
 }
 
-// The last day of every row, for the small lines. Asked for with the first reading, and then now and then.
+// The last day of every row, for the small charts and for when it was last active. Asked for with the first reading, and then now and then.
 async function loadLines() {
   linesAt = Date.now();
   try {
     lines = await api.lines();
-    if (page && !asking) drawList(true);
+    if (page && !asking) steady(() => drawList(true));
   } catch { /* the list works without them */ }
 }
 
@@ -326,22 +326,11 @@ function pastIfDue() {
   if (view.tab === "processes" && Date.now() - linesAt >= PAST_MS) loadLines();
 }
 
-// ---------- small lines and charts in the list ----------
+// ---------- small charts in the details ----------
 
 const lineOf = (r) => (lines && r.kind !== "monitor" && lines.lines[list.id(r)]) || null;
 
-function spark(r) {
-  const line = lineOf(r), width = 92, height = 24;
-  if (!line) return "";
-  const steps = charts.toSteps(line.commit, lines.from, lines.step), known = line.commit.filter((v) => v !== null);
-  const x = charts.scaleX(lines.from, lines.from + lines.step * steps.length, 0, width), y = charts.scaleY(Math.max(1, ...known), 2, height - 1);
-  const words = "Memory over 24 hours: from " + gb(Math.min(...known)) + " to " + gb(Math.max(...known));
-  return svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, class: "spark", role: "img", "aria-label": words }, svg("title", {}, words),
-    ...charts.runs(steps, (s) => s.value !== null).flatMap((run) => [
-      svg("path", { d: charts.area(run, () => 0, (s) => s.value, x, y), class: "wash" }), svg("path", { d: charts.line(run, (s) => s.value, x, y), class: "line" })]));
-}
-
-// Two charts of one row, side by side.
+// Two charts of one row, one below the other in a narrow place.
 function rowCharts(r, key) {
   if (r.kind === "monitor") return el("p", { class: "note" }, "The recorder's own figures are stored under this name, not those of this screen, so there is no history here.");
   if (!lines) return el("p", { class: "note" }, "Reading the last 24 hours…");
@@ -401,7 +390,8 @@ function showRow(r) {
   $("search").value = "";
   folder = "";
   drawFolders();
-  open.add(list.id(r));
+  chosen = asChosen(r);
+  allOf = "";
   shut.clear();
   choose({ tab: "processes", app: "all", state: "any" });
   again("open" + list.id(r));

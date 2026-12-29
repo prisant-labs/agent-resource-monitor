@@ -104,6 +104,7 @@ A parent from Git Bash's list counts only where Windows names no parent that is 
 - **The tray program changes two things in Windows,** each only when you click its switch. **Record history** turns the recorder's scheduled task on or off, and creates it when there is none. It never changes what an existing task runs. **Start with Windows** adds or removes one shortcut in your Startup folder. Neither deletes history.
 - **It stores no samples.** It writes only to your settings, the activity log and how you arranged the page.
 - **It shows the stored history,** with the titles and folders of sessions that have ended, for up to 90 days back. `forget-titles` removes those names here too.
+- **When a row was last active** comes from the status in the session files and from the stored samples. Nothing more is read or stored for it. Which row is open in the details is not stored either.
 - **It cannot delete history.** A lower `retention_days`, or any `title_days` but 0, deletes something for good, so the page shows these two and leaves changing them to the command line. It has no button to reset them either, nor the never-stop list.
 - **It shows every process** with its name, its number and the package it runs, such as `@playwright/mcp`. Command lines never reach the page.
 

@@ -133,7 +133,7 @@ const charts = (() => {
     return best;
   }
 
-  // Points with holes, as steps. For the small lines in the list.
+  // Points with holes, as steps. For the small charts.
   const toSteps = (values, from, step) =>
     values.map((value, i) => ({ from: from + i * step, to: from + (i + 1) * step, value }));
 

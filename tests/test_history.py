@@ -375,6 +375,18 @@ class Lines(unittest.TestCase):
         self.assertEqual((line["cpu"][42], line["cpu"][46]), (2, None))
         self.assertEqual(got["from"] + 48 * got["step"], NOW + 30 * MIN)
 
+    def test_when_an_owner_last_used_the_processor(self):
+        with database() as con:
+            ids = {k: owner(con, "leftover", k) for k in ("worked", "quiet", "unknown", "edge", "yesterday")}
+            gone = owner(con, "leftover", "gone", seen=NOW - 3 * HOUR)
+            sample(con, NOW - 25 * HOUR, yesterday=(ids["yesterday"], 1, 9.0), quiet=(ids["quiet"], 1, 9.0))
+            sample(con, NOW - 9 * HOUR, worked=(ids["worked"], 1, 2.0), quiet=(ids["quiet"], 1, None), unknown=(ids["unknown"], 1, None), gone=(gone, 1, 5.0))
+            sample(con, NOW - 8 * HOUR, worked=(ids["worked"], 1, 0.06), quiet=(ids["quiet"], 1, 0.0), edge=(ids["edge"], 1, history.ACTIVE_PCT))
+            sample(con, NOW, worked=(ids["worked"], 1, 0.0), quiet=(ids["quiet"], 1, 0.01), unknown=(ids["unknown"], 1, None))
+            self.assertEqual(history.History().lines(con, NOW)["active"], {
+                "leftover|worked": {"last": NOW - 8 * HOUR, "first": NOW - 9 * HOUR},
+                "leftover|quiet": {"last": None, "first": NOW - 8 * HOUR}, "leftover|edge": {"last": None, "first": NOW - 8 * HOUR}})
+
     def test_a_sample_counts_in_every_half_hour_that_it_reaches_into(self):
         with database() as con:
             s = owner(con, "session", "s")

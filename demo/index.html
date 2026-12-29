@@ -174,9 +174,8 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .arrowed.plain[aria-pressed="true"] { color: var(--focus); text-decoration-style: solid; }
 .causes { padding: 0 14px 10px 42px; font-size: 14px; overflow-wrap: anywhere; }
 
-.spark { display: block; }
 .line { fill: none; stroke: var(--figure); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.spark .wash, .small-chart .wash { fill: var(--figure); opacity: 0.15; }
+.small-chart .wash { fill: var(--figure); opacity: 0.15; }
 .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 24px; margin-bottom: 12px; }
 .small-chart { background: var(--surface); border: 1px solid var(--line-soft); }
 .small-chart svg { width: 100%; height: 84px; }
@@ -235,12 +234,39 @@ td.r.num { white-space: nowrap; }
 .shown .gap { flex: 1; }
 #rest { margin-top: 10px; }
 
-.owners thead td { border: 0; background: var(--surface-2); }
 .owners tbody th { background: none; color: inherit; font-size: 14px; font-weight: 400; white-space: normal; border-top: 1px solid var(--line-soft); padding: 8px 12px; }
-.compact .owners > tbody > tr:not(.inside) > * { padding-top: 2px; padding-bottom: 2px; }
-.compact .opener .title, .compact .opener .sub { display: inline; }
-.compact .opener .sub { margin-left: 8px; }
-.opener { display: flex; gap: 8px; align-items: flex-start; }
+.compact .owners > tbody > tr > * { padding-top: 2px; padding-bottom: 2px; }
+.compact .name .title, .compact .name .sub { display: inline; }
+.compact .name .sub { margin-left: 8px; }
+.pick { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.owners > tbody > tr[data-hold] { cursor: pointer; }
+.owners > tbody > tr[data-hold]:hover .pick { text-decoration: underline; text-underline-offset: 3px; }
+.owners .chosen > * { background: var(--surface-2) !important; }
+.owners .chosen > :first-child { box-shadow: inset 3px 0 0 var(--accent); }
+/* Every row says Stop. It turns red only where the pointer, the focus or the choice is. */
+tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .stop.main { border-color: var(--critical-ink); color: var(--critical-ink); }
+.stop:hover:not(:disabled), .stop.main:hover:not(:disabled) { border-color: var(--critical-ink); background: var(--surface-2); }
+/* The last column, with the Stop buttons, stays in view when the list is wider than its place. */
+.owners > thead > tr > :last-child, .owners > tbody > tr:not(.group) > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
+.owners > thead > tr > :last-child { background: var(--surface-2); }
+
+.work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.work.beside { grid-template-columns: minmax(0, 1fr) clamp(380px, 30vw, 520px); }
+.beside .why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.details { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow-y: auto; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.details-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.details-head h2 { overflow-wrap: anywhere; }
+.details-head p { margin: 0; }
+.close { flex: none; width: 32px; height: 32px; background: none; border: 0; border-radius: 6px; color: var(--ink-2); cursor: pointer; }
+.close:hover { background: var(--surface-2); color: var(--ink); }
+.details .facts { grid-template-columns: 1fr 1fr; margin: 16px 0; }
+.details .facts dd { font-size: 15px; }
+.details .cautions { list-style: none; padding: 10px 14px; }
+.details .where { margin-bottom: 8px; }
+.details .duo { margin-top: 14px; }
+.details .procs { border: 0; }
+.details .procs th, .details .procs td { padding: 4px 8px; }
+.details .scroll + .btn { margin-top: 10px; }
 .arrow { flex: none; background: none; border: 0; border-radius: 4px; padding: 0; width: 22px; height: 22px; cursor: pointer; color: var(--ink-2); }
 .arrow::before { content: "▸"; font-size: 19px; line-height: 22px; }
 [aria-expanded="true"].arrow::before, [aria-expanded="true"] > .arrow::before { content: "▾"; }
@@ -255,9 +281,8 @@ td.r.num { white-space: nowrap; }
 #recorded thead td { background: var(--surface-2); }
 #combined .inside thead td { background: var(--surface-2); border: 0; }
 #combined .inside table { font-size: 13px; background: var(--surface); border: 1px solid var(--line-soft); }
-.procs + .procs, .procs + .btn { margin-top: 10px; }
 .procs th, .procs td { padding: 4px 12px; }
-.owners .procs thead td { background: none; }
+.procs thead td { background: var(--surface-2); border: 0; }
 .procs td { overflow-wrap: anywhere; }
 .owners .group th { padding: 0; background: var(--surface-2); }
 .group button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%; background: none; border: 0; padding: 8px 12px; text-align: left; cursor: pointer; }
@@ -310,11 +335,22 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   #settingsSaid { top: 0; }
   html { scroll-padding-top: 0; }
 }
-/* The list is wider than a small window. Its last column, with the Stop buttons, stays in view. */
+/* Beside the details, the list leaves out what they show. */
+@media (max-width: 1699px) {
+  .beside .less { display: none; }
+  .beside .name { min-width: 150px; }
+  .beside .why { max-width: 130px; margin-left: auto; }
+}
+@media (max-width: 1359px) {
+  .beside .later { display: none; }
+  .beside .owners th, .beside .owners td { padding-left: 9px; padding-right: 9px; }
+}
+/* The details lie over the list. */
+@media (max-width: 1199px) {
+  .work.beside { grid-template-columns: minmax(0, 1fr); }
+  .details { position: fixed; top: 0; right: 0; bottom: 0; z-index: 5; width: min(460px, 100vw); max-height: none; border-width: 0 0 0 1px; border-radius: 0; box-shadow: -8px 0 24px rgb(0 0 0 / 0.2); }
+}
 @media (max-width: 1216px) {
-  .owners > thead > tr > :last-child, .owners > tbody > tr:not(.group):not(.inside) > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
-  .owners > thead > tr > :last-child { background: var(--surface-2); }
-  .procs tr > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line-soft); }
   .owners .why { max-width: 104px; }
   .facts.wide { grid-template-columns: max-content auto; justify-content: start; gap: 4px 24px; }
   .facts.wide dt, .facts.wide dd { grid-row: auto; }
@@ -473,7 +509,10 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
       <button class="btn small" type="button" id="expand" hidden>Expand all</button>
       <button class="btn small" type="button" id="collapse" hidden>Collapse all</button>
     </div>
-    <div class="scroll" id="list" role="region" aria-label="Everything that uses memory" tabindex="-1"></div>
+    <div class="work" id="work">
+      <div class="scroll" id="list" role="region" aria-label="Everything that uses memory" tabindex="-1"></div>
+      <aside class="details" id="details" aria-label="Details" tabindex="-1" hidden></aside>
+    </div>
     <p class="note" id="rest"></p>
   </section>
   </div>
@@ -882,38 +921,38 @@ const api = sample({"version":"0.7.0.dev0",
 "slowdowns":[{"start_ms":1797431040000,"last_ms":1797432000000,"running":true,"why":"cpu","cpu_peak":99.5,"ram_peak":84.7,"unowned":0.2,"sampled":true,"causes":[{"kind":"session","owner":"Fix the checkout flow","program":"chrome-headless-shell.exe","script":"","of":"cpu","share":65.5},{"kind":"session","owner":"Fix the checkout flow","program":"node.exe","script":"run-e2e.js","of":"cpu","share":7.74},{"kind":"browser","owner":"Google Chrome","program":"chrome.exe","script":"","of":"cpu","share":4.69}]},
 {"start_ms":1797377640000,"last_ms":1797378540000,"running":false,"why":"cpu","cpu_peak":99.5,"ram_peak":86.2,"unowned":78.1,"sampled":true,"causes":[{"kind":"browser","owner":"Google Chrome","program":"chrome.exe","script":"","of":"cpu","share":3.88},{"kind":"program","owner":"code.exe","program":"code.exe","script":"","of":"cpu","share":2.1},{"kind":"leftover","owner":"Google Chrome (headless)","program":"chrome.exe","script":"","of":"cpu","share":1.49}]}],
 "rows":[{"kind":"monitor","key":"","label":"This monitor","detail":null,"app":"other","commit":58,"ram":36,"cpu":0.1656,"age_ms":10800000,"tree":[{"pid":3164,"name":"pythonw.exe","what":"","commit":58,"cpu":0.1656,"depth":0}],"problems":["This is the monitor itself."]},
-{"kind":"session","key":"7ea1760a-4743-459c-bae9-6c37db97811f","label":"Check the links","detail":null,"app":"claude","commit":260,"ram":161.2,"cpu":0.6113,"age_ms":2160000,"tree":[{"pid":4996,"name":"claude.exe","what":"","commit":260,"cpu":0.6113,"depth":0}],"problems":[],"risks":[{"code":"working","text":"It is working. What it is doing right now is lost."}],"cautions":[],"free":116.1,"free_estimated":false,"folder":"C:\\work\\tools","status":"busy","started_by":"sdk-cli","idle_ms":null},
-{"kind":"session","key":"48e449d5-4df2-4c13-a575-d55e7d82e9d1","label":"Ask Codex for a second opinion","detail":null,"app":"claude","commit":730,"ram":452.6,"cpu":1.4203,"age_ms":6840000,"tree":[{"pid":6064,"name":"claude.exe","what":"","commit":380,"cpu":0.4573,"depth":0},{"pid":6068,"name":"codex.exe","what":"","commit":210,"cpu":0.963,"depth":1},{"pid":7372,"name":"uvx.exe","what":"mcp-server-git","commit":6,"cpu":0.0,"depth":2},{"pid":7376,"name":"python.exe","what":"","commit":47,"cpu":0.0,"depth":3},{"pid":7364,"name":"bunx.exe","what":"@playwright/mcp","commit":6,"cpu":0.0,"depth":2},{"pid":7368,"name":"bun.exe","what":"","commit":81,"cpu":0.0,"depth":3}],"problems":[],"risks":[{"code":"working","text":"It is working. What it is doing right now is lost."}],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"codex.exe":[6068],"uvx.exe":[7372],"python.exe":[7376],"bunx.exe":[7364],"bun.exe":[7368]}}],"free":325.9,"free_estimated":false,"folder":"C:\\work\\field-guide\\api","status":"busy","started_by":"claude-desktop","idle_ms":null,"helpers":[{"name":"Codex itself","copies":1,"procs":1,"ram":130.2,"commit":210,"uss":93.7,"uss_estimated":0,"cpu":0.963,"oldest":1797430580000,"newest":1797430580000,"package":false,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":1,"quiet":0,"unknown":0},{"name":"mcp-server-git","copies":1,"procs":2,"ram":32.9,"commit":53,"uss":23.7,"uss_estimated":0,"cpu":0.0,"oldest":1797432010000,"newest":1797432010000,"package":true,"launchers":1,"browsers":0,"launcher_commit":6,"browser_commit":0,"active":0,"quiet":0,"unknown":1},{"name":"@playwright/mcp","copies":1,"procs":2,"ram":53.9,"commit":87,"uss":38.8,"uss_estimated":0,"cpu":0.0,"oldest":1797430616000,"newest":1797430616000,"package":true,"launchers":1,"browsers":0,"launcher_commit":6,"browser_commit":0,"active":0,"quiet":1,"unknown":0}]},
-{"kind":"session","key":"30bca4b6-e65b-4152-a462-2495ea2c046a","label":"Write the release notes","detail":null,"app":"claude","commit":687.4,"ram":426.2,"cpu":1.1011,"age_ms":8640000,"tree":[{"pid":3748,"name":"claude.exe","what":"","commit":510,"cpu":1.1011,"depth":0},{"pid":3800,"name":"claude.exe","what":"","commit":95,"cpu":0.0,"depth":1},{"pid":3760,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":3776,"name":"node.exe","what":"@upstash/context7-mcp","commit":79.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"working","text":"It is working. What it is doing right now is lost."}],"cautions":[],"free":306.9,"free_estimated":true,"folder":"C:\\work\\storefront\\docs","status":"busy","started_by":"claude-desktop","idle_ms":null},
-{"kind":"session","key":"b2203993-0209-4d32-9826-a090e0a5ad22","label":"Choose a chart library","detail":null,"app":"claude","commit":585.8,"ram":363.2,"cpu":0.0,"age_ms":11160000,"tree":[{"pid":3824,"name":"claude.exe","what":"","commit":455,"cpu":0.0,"depth":0},{"pid":3876,"name":"cmd.exe","what":"@modelcontextprotocol/server-github","commit":3.2,"cpu":0.0,"depth":1},{"pid":3880,"name":"node.exe","what":"@modelcontextprotocol/server-github","commit":54.8,"cpu":0.0,"depth":2},{"pid":3852,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":3856,"name":"node.exe","what":"@upstash/context7-mcp","commit":69.6,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"working","text":"It is waiting for your answer. What it was about to do is lost."}],"cautions":[],"free":261.5,"free_estimated":true,"folder":"C:\\work\\field-guide\\app","status":"waiting","started_by":"claude-desktop","idle_ms":null},
-{"kind":"session","key":"bfd862ad-5b0e-4357-99f6-9c90ce6e0115","label":"Audit the image sizes","detail":null,"app":"claude","commit":596.6,"ram":369.9,"cpu":0.2433,"age_ms":15840000,"tree":[{"pid":4700,"name":"claude.exe","what":"","commit":520,"cpu":0.2433,"depth":0},{"pid":4724,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4740,"name":"node.exe","what":"@upstash/context7-mcp","commit":73.4,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"unknown","text":"Nothing says whether this session is working. If it is, that work is lost."}],"cautions":[],"free":266.3,"free_estimated":false,"folder":"C:\\work\\storefront\\web","status":"compacting","started_by":"claude-desktop","idle_ms":null},
-{"kind":"session","key":"d3a8c989-0cdd-4982-a135-7fb1df166329","label":"Fix the checkout flow","detail":null,"app":"claude","commit":4417,"ram":2739,"cpu":71.1733,"age_ms":18720000,"tree":[{"pid":3284,"name":"claude.exe","what":"","commit":720,"cpu":1.4443,"depth":0},{"pid":3368,"name":"node.exe","what":"","commit":240,"cpu":5.3484,"depth":1},{"pid":3700,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":1.8356,"depth":2},{"pid":3736,"name":"chrome-headless-shell.exe","what":"","commit":129,"cpu":2.4951,"depth":3},{"pid":3732,"name":"chrome-headless-shell.exe","what":"","commit":335,"cpu":5.2469,"depth":3},{"pid":3652,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":1.473,"depth":2},{"pid":3692,"name":"chrome-headless-shell.exe","what":"","commit":120,"cpu":2.1029,"depth":3},{"pid":3684,"name":"chrome-headless-shell.exe","what":"","commit":326,"cpu":5.388,"depth":3},{"pid":3592,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":2.2023,"depth":2},{"pid":3632,"name":"chrome-headless-shell.exe","what":"","commit":111,"cpu":2.7731,"depth":3},{"pid":3624,"name":"chrome-headless-shell.exe","what":"","commit":317,"cpu":7.2084,"depth":3},{"pid":3516,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":2.3701,"depth":2},{"pid":3564,"name":"chrome-headless-shell.exe","what":"","commit":102,"cpu":2.7746,"depth":3},{"pid":3544,"name":"chrome-headless-shell.exe","what":"","commit":308,"cpu":6.2344,"depth":3},{"pid":3448,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":1.6237,"depth":2},{"pid":3488,"name":"chrome-headless-shell.exe","what":"","commit":93,"cpu":2.4355,"depth":3},{"pid":3484,"name":"chrome-headless-shell.exe","what":"","commit":299,"cpu":5.2879,"depth":3},{"pid":3376,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":2.6295,"depth":2},{"pid":3420,"name":"chrome-headless-shell.exe","what":"","commit":84,"cpu":2.6398,"depth":3},{"pid":3396,"name":"chrome-headless-shell.exe","what":"","commit":290,"cpu":7.6599,"depth":3},{"pid":3316,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":3352,"name":"node.exe","what":"@upstash/context7-mcp","commit":80.7,"cpu":0.0,"depth":2},{"pid":3288,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":3292,"name":"node.exe","what":"@playwright/mcp","commit":88.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"working","text":"It is working. What it is doing right now is lost."}],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"node.exe":[3368],"chrome-headless-shell.exe":[3700,3736,3732,3652,3692,3684,3592,3632,3624,3516,3564,3544,3448,3488,3484,3376,3420,3396]}}],"free":1972,"free_estimated":false,"folder":"C:\\work\\storefront\\web","status":"busy","started_by":"claude-desktop","idle_ms":null},
-{"kind":"session","key":"5e0f7086-b8ca-4da0-b395-08be073db5b2","label":"Untitled session","detail":null,"app":"claude","commit":305,"ram":189.1,"cpu":0.0,"age_ms":21600000,"tree":[{"pid":4596,"name":"claude.exe","what":"","commit":305,"cpu":0.0,"depth":0}],"problems":[],"risks":[],"cautions":[],"free":136.2,"free_estimated":false,"folder":"C:\\work\\garden-sensor","status":"idle","started_by":"claude-desktop","idle_ms":18720000},
-{"kind":"session","key":"4565b4fe-f6f6-4e3d-a4af-100ccd197654","label":"Port the build script","detail":null,"app":"claude","commit":421.4,"ram":261.3,"cpu":0.0,"age_ms":30600000,"tree":[{"pid":4616,"name":"claude.exe","what":"","commit":360,"cpu":0.0,"depth":0},{"pid":4640,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":4668,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":58.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"unknown","text":"Nothing says whether this session is working. If it is, that work is lost."}],"cautions":[],"free":188.1,"free_estimated":true,"folder":"C:\\work\\tools","status":null,"started_by":"claude-desktop","idle_ms":null},
-{"kind":"session","key":"fef2fd1f-84d4-4793-8b80-22a739e01b3f","label":"Preview the landing page","detail":null,"app":"claude","commit":856.5,"ram":531,"cpu":0.0,"age_ms":32400000,"tree":[{"pid":4440,"name":"claude.exe","what":"","commit":420,"cpu":0.0,"depth":0},{"pid":4500,"name":"chrome.exe","what":"","commit":160,"cpu":0.0,"depth":1},{"pid":4520,"name":"chrome.exe","what":"","commit":190,"cpu":0.0,"depth":2},{"pid":4460,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4496,"name":"node.exe","what":"@upstash/context7-mcp","commit":83.3,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"unsaved","text":"A browser window or the Claude app was opened from it, and would close too.","of":[4500]}],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"chrome.exe":[4500,4520]}}],"free":382.4,"free_estimated":true,"folder":"C:\\work\\storefront\\web","status":"idle","started_by":"claude-desktop","idle_ms":6480000},
-{"kind":"session","key":"4215705a-afb5-452e-b89f-02ef7c035606","label":"Draft the workshop plan","detail":null,"app":"claude","commit":680,"ram":421.6,"cpu":0.0,"age_ms":39600000,"tree":[{"pid":4792,"name":"claude.exe","what":"","commit":350,"cpu":0.0,"depth":0},{"pid":4764,"name":"claude.exe","what":"","commit":330,"cpu":0.0,"depth":0}],"problems":["Its processes do not form one clear tree."],"free":303.6,"free_estimated":false,"folder":"C:\\work\\workshop","status":"idle","started_by":"claude-desktop","idle_ms":32400000},
-{"kind":"session","key":"cb124684-38cc-4ccb-8040-83ffa69a755f","label":"Sketch the garden sensor","detail":null,"app":"claude","commit":396.3,"ram":245.7,"cpu":0.0,"age_ms":43200000,"tree":[{"pid":4388,"name":"claude.exe","what":"","commit":340,"cpu":0.0,"depth":0},{"pid":4424,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":4428,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":53.1,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[],"free":176.9,"free_estimated":false,"folder":"C:\\work\\garden-sensor","status":"idle","started_by":"claude-desktop","idle_ms":14759999},
-{"kind":"session","key":"4744-134418516200000000","label":"Session with no file","detail":"no-file","app":"claude","commit":280,"ram":173.6,"cpu":0.0,"age_ms":54000000,"tree":[{"pid":4744,"name":"claude.exe","what":"","commit":280,"cpu":0.0,"depth":0}],"problems":[],"risks":[{"code":"unknown","text":"Nothing says whether this session is working. If it is, that work is lost."}],"cautions":[],"free":125,"free_estimated":false,"folder":null,"status":null,"started_by":null,"idle_ms":null},
-{"kind":"session","key":"5807bc0d-e5f0-4ee9-b88c-9c268a09d3ed","label":"Speed up the search page","detail":null,"app":"claude","commit":1144,"ram":709.1,"cpu":0.2112,"age_ms":75600000,"tree":[{"pid":4260,"name":"claude.exe","what":"","commit":560,"cpu":0.0,"depth":0},{"pid":4344,"name":"node.exe","what":"vite","commit":310,"cpu":0.2112,"depth":1},{"pid":4368,"name":"esbuild.exe","what":"","commit":88,"cpu":0.0,"depth":2},{"pid":4312,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4328,"name":"node.exe","what":"@upstash/context7-mcp","commit":79,"cpu":0.0,"depth":2},{"pid":4280,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4292,"name":"node.exe","what":"@playwright/mcp","commit":100.3,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"vite":[4344,4368],"esbuild.exe":[4368]}}],"free":510.5,"free_estimated":true,"folder":"C:\\work\\storefront\\web","status":"idle","started_by":"claude-desktop","idle_ms":23400000},
-{"kind":"session","key":"4b8a21bc-ddcb-4337-b151-9c6376a8c543","label":"Rename the export settings","detail":null,"app":"claude","commit":483.4,"ram":299.7,"cpu":0.0,"age_ms":93600000,"tree":[{"pid":3900,"name":"claude.exe","what":"","commit":430,"cpu":0.0,"depth":0},{"pid":3908,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":3928,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":50.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"working","text":"It is waiting for your answer. What it was about to do is lost."}],"cautions":[],"free":215.8,"free_estimated":false,"folder":"C:\\work\\field-guide\\api","status":"waiting","started_by":"claude-desktop","idle_ms":null},
-{"kind":"session","key":"240ffda5-93aa-4140-81d4-b6b2117c4e78","label":"Close the payroll month","detail":null,"app":"claude","commit":526.5,"ram":326.4,"cpu":0.0,"age_ms":100800000,"tree":[{"pid":4556,"name":"claude.exe","what":"","commit":470,"cpu":0.0,"depth":0},{"pid":4568,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":4592,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":53.3,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[],"free":235,"free_estimated":false,"folder":"C:\\work\\back-office","status":"idle","started_by":"claude-desktop","idle_ms":12240000},
-{"kind":"session","key":"1aea5a23-e568-42e8-ba9a-60edb7204090","label":"Review the open pull requests","detail":null,"app":"claude","commit":482.4,"ram":299.1,"cpu":0.0,"age_ms":102600000,"tree":[{"pid":4908,"name":"claude.exe","what":"","commit":410,"cpu":0.0,"depth":0},{"pid":4972,"name":"bash.exe","what":"","commit":8,"cpu":0.0,"depth":1},{"pid":4940,"name":"cmd.exe","what":"@modelcontextprotocol/server-github","commit":3.2,"cpu":0.0,"depth":1},{"pid":4944,"name":"node.exe","what":"@modelcontextprotocol/server-github","commit":61.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"below"}],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"bash.exe":[4972]}}],"free":215.3,"free_estimated":false,"folder":"C:\\work\\tools","status":"idle","started_by":"cli","idle_ms":9360000},
-{"kind":"session","key":"e7a83985-7698-45c8-ba11-80c5418c1821","label":"Clean up old test data","detail":null,"app":"claude","commit":454.4,"ram":281.7,"cpu":0.0,"age_ms":144000000,"tree":[{"pid":4244,"name":"claude.exe","what":"","commit":390,"cpu":0.0,"depth":0},{"pid":4248,"name":"cmd.exe","what":"@modelcontextprotocol/server-github","commit":3.2,"cpu":0.0,"depth":1},{"pid":4252,"name":"node.exe","what":"@modelcontextprotocol/server-github","commit":61.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[],"free":202.8,"free_estimated":false,"folder":"C:\\work\\storefront\\api","status":"idle","started_by":"claude-desktop","idle_ms":97200000},
-{"kind":"session","key":"b5b015aa-638b-4c06-8707-36b93f5b5a65","label":"Import last year's orders","detail":null,"app":"claude","commit":893.4,"ram":553.9,"cpu":0.0914,"age_ms":169200000,"tree":[{"pid":4148,"name":"claude.exe","what":"","commit":705,"cpu":0.0,"depth":0},{"pid":7112,"name":"bash.exe","what":"","commit":8,"cpu":0.0,"depth":1},{"pid":7140,"name":"timeout.exe","what":"","commit":5,"cpu":0.0,"depth":2},{"pid":7172,"name":"python.exe","what":"","commit":34,"cpu":0.0914,"depth":3},{"pid":4196,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4220,"name":"node.exe","what":"@upstash/context7-mcp","commit":70.5,"cpu":0.0,"depth":2},{"pid":4156,"name":"cmd.exe","what":"@modelcontextprotocol/server-github","commit":3.2,"cpu":0.0,"depth":1},{"pid":4164,"name":"node.exe","what":"@modelcontextprotocol/server-github","commit":64.5,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"commands","text":"Git Bash started programs for it. They would end too, and what they are doing is lost.","of":[7140,7172]}],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"bash.exe":[7112],"timeout.exe":[7140],"python.exe":[7172]}}],"free":398.8,"free_estimated":false,"folder":"C:\\work\\storefront\\api","status":"idle","started_by":"claude-desktop","idle_ms":111600000},
-{"kind":"session","key":"a0854a50-3d6f-454e-9179-892ff704f8da","label":"Add dark mode to the reader","detail":null,"app":"claude","commit":871.9,"ram":540.6,"cpu":0.0,"age_ms":183600000,"tree":[{"pid":3932,"name":"claude.exe","what":"","commit":640,"cpu":0.0,"depth":0},{"pid":4044,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":4080,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":46.2,"cpu":0.0,"depth":2},{"pid":3988,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4024,"name":"node.exe","what":"@upstash/context7-mcp","commit":81.5,"cpu":0.0,"depth":2},{"pid":3964,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":3980,"name":"node.exe","what":"@playwright/mcp","commit":94.7,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[],"free":389.2,"free_estimated":true,"folder":"C:\\work\\field-guide\\app","status":"idle","started_by":"claude-desktop","idle_ms":165600000},
-{"kind":"session","key":"e0846073-cfb4-4e72-a33a-1abcc213acac","label":"Compare three print layouts","detail":null,"app":"claude","commit":750.3,"ram":465.2,"cpu":0.0,"age_ms":262800000,"tree":[{"pid":4084,"name":"claude.exe","what":"","commit":585,"cpu":0.0,"depth":0},{"pid":4124,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4140,"name":"node.exe","what":"@upstash/context7-mcp","commit":71.2,"cpu":0.0,"depth":2},{"pid":4104,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4120,"name":"node.exe","what":"@playwright/mcp","commit":87.7,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[],"free":334.9,"free_estimated":true,"folder":"C:\\work\\field-guide\\app","status":"idle","started_by":"claude-desktop","idle_ms":252000000},
-{"kind":"leftover","key":"5068-134418156560000000","label":"cmd.exe  @modelcontextprotocol/server-memory","detail":"mcp-server","app":"leftovers","commit":49.4,"ram":30.6,"cpu":0.0,"age_ms":89964000,"tree":[{"pid":5068,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":0},{"pid":5092,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":46.2,"cpu":0.0,"depth":1}],"problems":[],"risks":[],"cautions":["A running session may still be using it."],"free":22,"free_estimated":false,"folder":null,"status":null,"started_by":null,"idle_ms":null},
-{"kind":"leftover","key":"5124-134418264560000000","label":"cmd.exe  @playwright/mcp","detail":"mcp-server","app":"leftovers","commit":93.8,"ram":58.1,"cpu":0.0,"age_ms":79164000,"tree":[{"pid":5124,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":0},{"pid":5140,"name":"node.exe","what":"@playwright/mcp","commit":90.6,"cpu":0.0,"depth":1}],"problems":[],"risks":[],"cautions":["A running session may still be using it."],"free":41.9,"free_estimated":false,"folder":null,"status":null,"started_by":null,"idle_ms":null},
-{"kind":"leftover","key":"6676-134416860200000000","label":"node.exe  @modelcontextprotocol/server-memory","detail":"mcp-server","app":"leftovers","commit":66,"ram":40.9,"cpu":0.0,"age_ms":219600000,"tree":[{"pid":6676,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":66,"cpu":0.0,"depth":0}],"problems":[],"risks":[],"cautions":["A running session may still be using it."],"free":29.5,"free_estimated":false,"folder":null,"status":null,"started_by":null,"idle_ms":null},
-{"kind":"leftover","key":"6704-134417472200000000","label":"node.exe  @modelcontextprotocol/server-memory","detail":"mcp-server","app":"leftovers","commit":66,"ram":40.9,"cpu":0.0,"age_ms":158400000,"tree":[{"pid":6704,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":66,"cpu":0.0,"depth":0}],"problems":[],"risks":[],"cautions":["A running session may still be using it."],"free":29.5,"free_estimated":false,"folder":null,"status":null,"started_by":null,"idle_ms":null},
-{"kind":"leftover","key":"6732-134418408200000000","label":"node.exe  @modelcontextprotocol/server-memory","detail":"mcp-server","app":"leftovers","commit":66,"ram":40.9,"cpu":0.0,"age_ms":64800000,"tree":[{"pid":6732,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":66,"cpu":0.0,"depth":0}],"problems":[],"risks":[],"cautions":["A running session may still be using it."],"free":29.5,"free_estimated":false,"folder":null,"status":null,"started_by":null,"idle_ms":null},
-{"kind":"leftover","key":"6768-134417004200000000","label":"Google Chrome (headless)","detail":"headless-browser","app":"leftovers","commit":880,"ram":545.6,"cpu":1.6558,"age_ms":205200000,"tree":[{"pid":6768,"name":"chrome.exe","what":"","commit":150,"cpu":0.6819,"depth":0},{"pid":6816,"name":"chrome.exe","what":"","commit":230,"cpu":0.2598,"depth":1},{"pid":6800,"name":"chrome.exe","what":"","commit":410,"cpu":0.342,"depth":1},{"pid":6784,"name":"chrome.exe","what":"","commit":90,"cpu":0.3721,"depth":1}],"problems":[],"risks":[],"cautions":["A running script or session may still be using it."],"free":392.8,"free_estimated":true,"folder":null,"status":null,"started_by":null,"idle_ms":null},
-{"kind":"leftover","key":"6840-134418156200000000","label":"node.exe  broker.js","detail":"codex-runtime","app":"leftovers","commit":392,"ram":243,"cpu":0.0,"age_ms":90000000,"tree":[{"pid":6840,"name":"node.exe","what":"","commit":85,"cpu":0.0,"depth":0},{"pid":6860,"name":"codex.exe","what":"","commit":230,"cpu":0.0,"depth":1},{"pid":6880,"name":"python.exe","what":"notes_mcp","commit":77,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":["Any Codex task still running in it would end."],"free":175,"free_estimated":true,"folder":null,"status":null,"started_by":null,"idle_ms":null,"helpers":[{"name":"Codex itself","copies":1,"procs":1,"ram":142.6,"commit":230,"uss":102.7,"uss_estimated":0,"cpu":0.0,"oldest":1797342020000,"newest":1797342020000,"package":false,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":0,"quiet":1,"unknown":0},{"name":"notes_mcp","copies":1,"procs":1,"ram":47.7,"commit":77,"uss":34.4,"uss_estimated":1,"cpu":0.0,"oldest":1797345620000,"newest":1797345620000,"package":true,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":0,"quiet":1,"unknown":0}]},
-{"kind":"leftover","key":"6912-134417724200000000","label":"node.exe  watch.mjs","detail":"dev-tool","app":"leftovers","commit":205,"ram":127.1,"cpu":0.2008,"age_ms":133200000,"tree":[{"pid":6912,"name":"node.exe","what":"","commit":205,"cpu":0.2008,"depth":0}],"problems":[],"risks":[],"cautions":["Some tools run like this on purpose. Check what it is."],"free":91.5,"free_estimated":false,"folder":null,"status":null,"started_by":null,"idle_ms":null},
-{"kind":"leftover","key":"6916-134418480200000000","label":"bash.exe running python.exe","detail":"shell","app":"leftovers","commit":127,"ram":78.7,"cpu":0.0,"age_ms":57600000,"tree":[{"pid":6916,"name":"bash.exe","what":"","commit":9,"cpu":0.0,"depth":0},{"pid":6952,"name":"python.exe","what":"","commit":118,"cpu":0.0,"depth":1}],"problems":[],"risks":[],"cautions":["A shell can look like a leftover while it is still in use. Check what it runs."],"free":56.7,"free_estimated":false,"folder":null,"status":null,"started_by":null,"idle_ms":null},
-{"kind":"leftover","key":"6980-134418552200000000","label":"Google Chrome (started by a script)","detail":"headless-browser","app":"leftovers","commit":236,"ram":146.3,"cpu":0.0,"age_ms":50400000,"tree":[{"pid":6980,"name":"chrome.exe","what":"","commit":96,"cpu":0.0,"depth":0},{"pid":6988,"name":"chrome.exe","what":"","commit":140,"cpu":0.0,"depth":1}],"problems":[],"risks":[],"cautions":["A running script or session may still be using it."],"free":105.4,"free_estimated":false,"folder":null,"status":null,"started_by":null,"idle_ms":null},
-{"kind":"leftover","key":"7024-134418300200000000","label":"conhost.exe","detail":"shell","app":"leftovers","commit":8,"ram":4.96,"cpu":0.0,"age_ms":75600000,"tree":[{"pid":7024,"name":"conhost.exe","what":"","commit":8,"cpu":0.0,"depth":0}],"problems":["Every program in its window could end too."],"free":3.57,"free_estimated":false,"folder":null,"status":null,"started_by":null,"idle_ms":null},
-{"kind":"leftover","key":"7228-134418822200000000","label":"node.exe  app-server-broker.mjs","detail":"codex-runtime","app":"leftovers","commit":569,"ram":352.8,"cpu":0.5026,"age_ms":23400000,"tree":[{"pid":7228,"name":"node.exe","what":"","commit":61,"cpu":0.0,"depth":0},{"pid":7232,"name":"cmd.exe","what":"","commit":4,"cpu":0.0,"depth":1},{"pid":7256,"name":"codex.exe","what":"","commit":190,"cpu":0.0897,"depth":2},{"pid":7316,"name":"bunx.exe","what":"@playwright/mcp","commit":6,"cpu":0.0,"depth":3},{"pid":7324,"name":"bun.exe","what":"","commit":86,"cpu":0.0,"depth":4},{"pid":7328,"name":"chrome-headless-shell.exe","what":"","commit":132,"cpu":0.4128,"depth":5},{"pid":7284,"name":"bunx.exe","what":"@playwright/mcp","commit":6,"cpu":0.0,"depth":3},{"pid":7296,"name":"bun.exe","what":"","commit":84,"cpu":0.0,"depth":4}],"problems":[],"risks":[],"cautions":["Any Codex task still running in it would end.",{"text":"It also contains {}, which would close.","of":{"bunx.exe":[7316,7284]}}],"free":254,"free_estimated":false,"folder":null,"status":null,"started_by":null,"idle_ms":null,"helpers":[{"name":"Codex itself","copies":1,"procs":1,"ram":117.8,"commit":190,"uss":84.8,"uss_estimated":0,"cpu":0.0897,"oldest":1797408980000,"newest":1797408980000,"package":false,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":1,"quiet":0,"unknown":0},{"name":"@playwright/mcp","copies":2,"procs":5,"ram":194.7,"commit":314,"uss":140.2,"uss_estimated":0,"cpu":0.4128,"oldest":1797410420000,"newest":1797414020000,"package":true,"launchers":2,"browsers":1,"launcher_commit":12,"browser_commit":132,"active":1,"quiet":1,"unknown":0}]},
+{"kind":"session","key":"7ea1760a-4743-459c-bae9-6c37db97811f","label":"Check the links","detail":null,"app":"claude","commit":260,"ram":161.2,"cpu":0.6113,"age_ms":2160000,"tree":[{"pid":4996,"name":"claude.exe","what":"","commit":260,"cpu":0.6113,"depth":0}],"problems":[],"risks":[{"code":"working","text":"It is working. What it is doing right now is lost."}],"cautions":[],"free":116.1,"free_estimated":false,"folder":"C:\\work\\tools","status":"busy","started_by":"sdk-cli","status_at_ms":1797431984000,"idle_ms":null},
+{"kind":"session","key":"48e449d5-4df2-4c13-a575-d55e7d82e9d1","label":"Ask Codex for a second opinion","detail":null,"app":"claude","commit":730,"ram":452.6,"cpu":1.4203,"age_ms":6840000,"tree":[{"pid":6064,"name":"claude.exe","what":"","commit":380,"cpu":0.4573,"depth":0},{"pid":6068,"name":"codex.exe","what":"","commit":210,"cpu":0.963,"depth":1},{"pid":7372,"name":"uvx.exe","what":"mcp-server-git","commit":6,"cpu":0.0,"depth":2},{"pid":7376,"name":"python.exe","what":"","commit":47,"cpu":0.0,"depth":3},{"pid":7364,"name":"bunx.exe","what":"@playwright/mcp","commit":6,"cpu":0.0,"depth":2},{"pid":7368,"name":"bun.exe","what":"","commit":81,"cpu":0.0,"depth":3}],"problems":[],"risks":[{"code":"working","text":"It is working. What it is doing right now is lost."}],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"codex.exe":[6068],"uvx.exe":[7372],"python.exe":[7376],"bunx.exe":[7364],"bun.exe":[7368]}}],"free":325.9,"free_estimated":false,"folder":"C:\\work\\field-guide\\api","status":"busy","started_by":"claude-desktop","status_at_ms":1797431840000,"idle_ms":null,"helpers":[{"name":"Codex itself","copies":1,"procs":1,"ram":130.2,"commit":210,"uss":93.7,"uss_estimated":0,"cpu":0.963,"oldest":1797430580000,"newest":1797430580000,"package":false,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":1,"quiet":0,"unknown":0},{"name":"mcp-server-git","copies":1,"procs":2,"ram":32.9,"commit":53,"uss":23.7,"uss_estimated":0,"cpu":0.0,"oldest":1797432010000,"newest":1797432010000,"package":true,"launchers":1,"browsers":0,"launcher_commit":6,"browser_commit":0,"active":0,"quiet":0,"unknown":1},{"name":"@playwright/mcp","copies":1,"procs":2,"ram":53.9,"commit":87,"uss":38.8,"uss_estimated":0,"cpu":0.0,"oldest":1797430616000,"newest":1797430616000,"package":true,"launchers":1,"browsers":0,"launcher_commit":6,"browser_commit":0,"active":0,"quiet":1,"unknown":0}]},
+{"kind":"session","key":"30bca4b6-e65b-4152-a462-2495ea2c046a","label":"Write the release notes","detail":null,"app":"claude","commit":687.4,"ram":426.2,"cpu":1.1011,"age_ms":8640000,"tree":[{"pid":3748,"name":"claude.exe","what":"","commit":510,"cpu":1.1011,"depth":0},{"pid":3800,"name":"claude.exe","what":"","commit":95,"cpu":0.0,"depth":1},{"pid":3760,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":3776,"name":"node.exe","what":"@upstash/context7-mcp","commit":79.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"working","text":"It is working. What it is doing right now is lost."}],"cautions":[],"free":306.9,"free_estimated":true,"folder":"C:\\work\\storefront\\docs","status":"busy","started_by":"claude-desktop","status_at_ms":1797431948000,"idle_ms":null},
+{"kind":"session","key":"b2203993-0209-4d32-9826-a090e0a5ad22","label":"Choose a chart library","detail":null,"app":"claude","commit":585.8,"ram":363.2,"cpu":0.0,"age_ms":11160000,"tree":[{"pid":3824,"name":"claude.exe","what":"","commit":455,"cpu":0.0,"depth":0},{"pid":3876,"name":"cmd.exe","what":"@modelcontextprotocol/server-github","commit":3.2,"cpu":0.0,"depth":1},{"pid":3880,"name":"node.exe","what":"@modelcontextprotocol/server-github","commit":54.8,"cpu":0.0,"depth":2},{"pid":3852,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":3856,"name":"node.exe","what":"@upstash/context7-mcp","commit":69.6,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"working","text":"It is waiting for your answer. What it was about to do is lost."}],"cautions":[],"free":261.5,"free_estimated":true,"folder":"C:\\work\\field-guide\\app","status":"waiting","started_by":"claude-desktop","status_at_ms":1797428780000,"idle_ms":null},
+{"kind":"session","key":"bfd862ad-5b0e-4357-99f6-9c90ce6e0115","label":"Audit the image sizes","detail":null,"app":"claude","commit":596.6,"ram":369.9,"cpu":0.2433,"age_ms":15840000,"tree":[{"pid":4700,"name":"claude.exe","what":"","commit":520,"cpu":0.2433,"depth":0},{"pid":4724,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4740,"name":"node.exe","what":"@upstash/context7-mcp","commit":73.4,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"unknown","text":"Nothing says whether this session is working. If it is, that work is lost."}],"cautions":[],"free":266.3,"free_estimated":false,"folder":"C:\\work\\storefront\\web","status":"compacting","started_by":"claude-desktop","status_at_ms":1797431660000,"idle_ms":null},
+{"kind":"session","key":"d3a8c989-0cdd-4982-a135-7fb1df166329","label":"Fix the checkout flow","detail":null,"app":"claude","commit":4417,"ram":2739,"cpu":71.1733,"age_ms":18720000,"tree":[{"pid":3284,"name":"claude.exe","what":"","commit":720,"cpu":1.4443,"depth":0},{"pid":3368,"name":"node.exe","what":"","commit":240,"cpu":5.3484,"depth":1},{"pid":3700,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":1.8356,"depth":2},{"pid":3736,"name":"chrome-headless-shell.exe","what":"","commit":129,"cpu":2.4951,"depth":3},{"pid":3732,"name":"chrome-headless-shell.exe","what":"","commit":335,"cpu":5.2469,"depth":3},{"pid":3652,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":1.473,"depth":2},{"pid":3692,"name":"chrome-headless-shell.exe","what":"","commit":120,"cpu":2.1029,"depth":3},{"pid":3684,"name":"chrome-headless-shell.exe","what":"","commit":326,"cpu":5.388,"depth":3},{"pid":3592,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":2.2023,"depth":2},{"pid":3632,"name":"chrome-headless-shell.exe","what":"","commit":111,"cpu":2.7731,"depth":3},{"pid":3624,"name":"chrome-headless-shell.exe","what":"","commit":317,"cpu":7.2084,"depth":3},{"pid":3516,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":2.3701,"depth":2},{"pid":3564,"name":"chrome-headless-shell.exe","what":"","commit":102,"cpu":2.7746,"depth":3},{"pid":3544,"name":"chrome-headless-shell.exe","what":"","commit":308,"cpu":6.2344,"depth":3},{"pid":3448,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":1.6237,"depth":2},{"pid":3488,"name":"chrome-headless-shell.exe","what":"","commit":93,"cpu":2.4355,"depth":3},{"pid":3484,"name":"chrome-headless-shell.exe","what":"","commit":299,"cpu":5.2879,"depth":3},{"pid":3376,"name":"chrome-headless-shell.exe","what":"","commit":128,"cpu":2.6295,"depth":2},{"pid":3420,"name":"chrome-headless-shell.exe","what":"","commit":84,"cpu":2.6398,"depth":3},{"pid":3396,"name":"chrome-headless-shell.exe","what":"","commit":290,"cpu":7.6599,"depth":3},{"pid":3316,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":3352,"name":"node.exe","what":"@upstash/context7-mcp","commit":80.7,"cpu":0.0,"depth":2},{"pid":3288,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":3292,"name":"node.exe","what":"@playwright/mcp","commit":88.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"working","text":"It is working. What it is doing right now is lost."}],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"node.exe":[3368],"chrome-headless-shell.exe":[3700,3736,3732,3652,3692,3684,3592,3632,3624,3516,3564,3544,3448,3488,3484,3376,3420,3396]}}],"free":1972,"free_estimated":false,"folder":"C:\\work\\storefront\\web","status":"busy","started_by":"claude-desktop","status_at_ms":1797431120000,"idle_ms":null},
+{"kind":"session","key":"5e0f7086-b8ca-4da0-b395-08be073db5b2","label":"Untitled session","detail":null,"app":"claude","commit":305,"ram":189.1,"cpu":0.0,"age_ms":21600000,"tree":[{"pid":4596,"name":"claude.exe","what":"","commit":305,"cpu":0.0,"depth":0}],"problems":[],"risks":[],"cautions":[],"free":136.2,"free_estimated":false,"folder":"C:\\work\\garden-sensor","status":"idle","started_by":"claude-desktop","status_at_ms":1797413300000,"idle_ms":18720000},
+{"kind":"session","key":"4565b4fe-f6f6-4e3d-a4af-100ccd197654","label":"Port the build script","detail":null,"app":"claude","commit":421.4,"ram":261.3,"cpu":0.0,"age_ms":30600000,"tree":[{"pid":4616,"name":"claude.exe","what":"","commit":360,"cpu":0.0,"depth":0},{"pid":4640,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":4668,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":58.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"unknown","text":"Nothing says whether this session is working. If it is, that work is lost."}],"cautions":[],"free":188.1,"free_estimated":true,"folder":"C:\\work\\tools","status":null,"started_by":"claude-desktop","status_at_ms":null,"idle_ms":null},
+{"kind":"session","key":"fef2fd1f-84d4-4793-8b80-22a739e01b3f","label":"Preview the landing page","detail":null,"app":"claude","commit":856.5,"ram":531,"cpu":0.0,"age_ms":32400000,"tree":[{"pid":4440,"name":"claude.exe","what":"","commit":420,"cpu":0.0,"depth":0},{"pid":4500,"name":"chrome.exe","what":"","commit":160,"cpu":0.0,"depth":1},{"pid":4520,"name":"chrome.exe","what":"","commit":190,"cpu":0.0,"depth":2},{"pid":4460,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4496,"name":"node.exe","what":"@upstash/context7-mcp","commit":83.3,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"unsaved","text":"A browser window or the Claude app was opened from it, and would close too.","of":[4500]}],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"chrome.exe":[4500,4520]}}],"free":382.4,"free_estimated":true,"folder":"C:\\work\\storefront\\web","status":"idle","started_by":"claude-desktop","status_at_ms":1797425540000,"idle_ms":6480000},
+{"kind":"session","key":"4215705a-afb5-452e-b89f-02ef7c035606","label":"Draft the workshop plan","detail":null,"app":"claude","commit":680,"ram":421.6,"cpu":0.0,"age_ms":39600000,"tree":[{"pid":4792,"name":"claude.exe","what":"","commit":350,"cpu":0.0,"depth":0},{"pid":4764,"name":"claude.exe","what":"","commit":330,"cpu":0.0,"depth":0}],"problems":["Its processes do not form one clear tree."],"free":303.6,"free_estimated":false,"folder":"C:\\work\\workshop","status":"idle","started_by":"claude-desktop","status_at_ms":1797399620000,"idle_ms":32400000},
+{"kind":"session","key":"cb124684-38cc-4ccb-8040-83ffa69a755f","label":"Sketch the garden sensor","detail":null,"app":"claude","commit":396.3,"ram":245.7,"cpu":0.0,"age_ms":43200000,"tree":[{"pid":4388,"name":"claude.exe","what":"","commit":340,"cpu":0.0,"depth":0},{"pid":4424,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":4428,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":53.1,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[],"free":176.9,"free_estimated":false,"folder":"C:\\work\\garden-sensor","status":"idle","started_by":"claude-desktop","status_at_ms":1797417260001,"idle_ms":14759999},
+{"kind":"session","key":"4744-134418516200000000","label":"Session with no file","detail":"no-file","app":"claude","commit":280,"ram":173.6,"cpu":0.0,"age_ms":54000000,"tree":[{"pid":4744,"name":"claude.exe","what":"","commit":280,"cpu":0.0,"depth":0}],"problems":[],"risks":[{"code":"unknown","text":"Nothing says whether this session is working. If it is, that work is lost."}],"cautions":[],"free":125,"free_estimated":false,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null},
+{"kind":"session","key":"5807bc0d-e5f0-4ee9-b88c-9c268a09d3ed","label":"Speed up the search page","detail":null,"app":"claude","commit":1144,"ram":709.1,"cpu":0.2112,"age_ms":75600000,"tree":[{"pid":4260,"name":"claude.exe","what":"","commit":560,"cpu":0.0,"depth":0},{"pid":4344,"name":"node.exe","what":"vite","commit":310,"cpu":0.2112,"depth":1},{"pid":4368,"name":"esbuild.exe","what":"","commit":88,"cpu":0.0,"depth":2},{"pid":4312,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4328,"name":"node.exe","what":"@upstash/context7-mcp","commit":79,"cpu":0.0,"depth":2},{"pid":4280,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4292,"name":"node.exe","what":"@playwright/mcp","commit":100.3,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"vite":[4344,4368],"esbuild.exe":[4368]}}],"free":510.5,"free_estimated":true,"folder":"C:\\work\\storefront\\web","status":"idle","started_by":"claude-desktop","status_at_ms":1797408620000,"idle_ms":23400000},
+{"kind":"session","key":"4b8a21bc-ddcb-4337-b151-9c6376a8c543","label":"Rename the export settings","detail":null,"app":"claude","commit":483.4,"ram":299.7,"cpu":0.0,"age_ms":93600000,"tree":[{"pid":3900,"name":"claude.exe","what":"","commit":430,"cpu":0.0,"depth":0},{"pid":3908,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":3928,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":50.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"working","text":"It is waiting for your answer. What it was about to do is lost."}],"cautions":[],"free":215.8,"free_estimated":false,"folder":"C:\\work\\field-guide\\api","status":"waiting","started_by":"claude-desktop","status_at_ms":1797424100000,"idle_ms":null},
+{"kind":"session","key":"240ffda5-93aa-4140-81d4-b6b2117c4e78","label":"Close the payroll month","detail":null,"app":"claude","commit":526.5,"ram":326.4,"cpu":0.0,"age_ms":100800000,"tree":[{"pid":4556,"name":"claude.exe","what":"","commit":470,"cpu":0.0,"depth":0},{"pid":4568,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":4592,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":53.3,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[],"free":235,"free_estimated":false,"folder":"C:\\work\\back-office","status":"idle","started_by":"claude-desktop","status_at_ms":1797419780000,"idle_ms":12240000},
+{"kind":"session","key":"1aea5a23-e568-42e8-ba9a-60edb7204090","label":"Review the open pull requests","detail":null,"app":"claude","commit":482.4,"ram":299.1,"cpu":0.0,"age_ms":102600000,"tree":[{"pid":4908,"name":"claude.exe","what":"","commit":410,"cpu":0.0,"depth":0},{"pid":4972,"name":"bash.exe","what":"","commit":8,"cpu":0.0,"depth":1},{"pid":4940,"name":"cmd.exe","what":"@modelcontextprotocol/server-github","commit":3.2,"cpu":0.0,"depth":1},{"pid":4944,"name":"node.exe","what":"@modelcontextprotocol/server-github","commit":61.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"below"}],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"bash.exe":[4972]}}],"free":215.3,"free_estimated":false,"folder":"C:\\work\\tools","status":"idle","started_by":"cli","status_at_ms":1797422660000,"idle_ms":9360000},
+{"kind":"session","key":"e7a83985-7698-45c8-ba11-80c5418c1821","label":"Clean up old test data","detail":null,"app":"claude","commit":454.4,"ram":281.7,"cpu":0.0,"age_ms":144000000,"tree":[{"pid":4244,"name":"claude.exe","what":"","commit":390,"cpu":0.0,"depth":0},{"pid":4248,"name":"cmd.exe","what":"@modelcontextprotocol/server-github","commit":3.2,"cpu":0.0,"depth":1},{"pid":4252,"name":"node.exe","what":"@modelcontextprotocol/server-github","commit":61.2,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[],"free":202.8,"free_estimated":false,"folder":"C:\\work\\storefront\\api","status":"idle","started_by":"claude-desktop","status_at_ms":1797334820000,"idle_ms":97200000},
+{"kind":"session","key":"b5b015aa-638b-4c06-8707-36b93f5b5a65","label":"Import last year's orders","detail":null,"app":"claude","commit":893.4,"ram":553.9,"cpu":0.0914,"age_ms":169200000,"tree":[{"pid":4148,"name":"claude.exe","what":"","commit":705,"cpu":0.0,"depth":0},{"pid":7112,"name":"bash.exe","what":"","commit":8,"cpu":0.0,"depth":1},{"pid":7140,"name":"timeout.exe","what":"","commit":5,"cpu":0.0,"depth":2},{"pid":7172,"name":"python.exe","what":"","commit":34,"cpu":0.0914,"depth":3},{"pid":4196,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4220,"name":"node.exe","what":"@upstash/context7-mcp","commit":70.5,"cpu":0.0,"depth":2},{"pid":4156,"name":"cmd.exe","what":"@modelcontextprotocol/server-github","commit":3.2,"cpu":0.0,"depth":1},{"pid":4164,"name":"node.exe","what":"@modelcontextprotocol/server-github","commit":64.5,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"commands","text":"Git Bash started programs for it. They would end too, and what they are doing is lost.","of":[7140,7172]}],"cautions":[{"text":"It is also running {}. That can be background work, and it would end too.","of":{"bash.exe":[7112],"timeout.exe":[7140],"python.exe":[7172]}}],"free":398.8,"free_estimated":false,"folder":"C:\\work\\storefront\\api","status":"idle","started_by":"claude-desktop","status_at_ms":1797320420000,"idle_ms":111600000},
+{"kind":"session","key":"a0854a50-3d6f-454e-9179-892ff704f8da","label":"Add dark mode to the reader","detail":null,"app":"claude","commit":871.9,"ram":540.6,"cpu":0.0,"age_ms":183600000,"tree":[{"pid":3932,"name":"claude.exe","what":"","commit":640,"cpu":0.0,"depth":0},{"pid":4044,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":4080,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":46.2,"cpu":0.0,"depth":2},{"pid":3988,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4024,"name":"node.exe","what":"@upstash/context7-mcp","commit":81.5,"cpu":0.0,"depth":2},{"pid":3964,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":3980,"name":"node.exe","what":"@playwright/mcp","commit":94.7,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[],"free":389.2,"free_estimated":true,"folder":"C:\\work\\field-guide\\app","status":"idle","started_by":"claude-desktop","status_at_ms":1797266420000,"idle_ms":165600000},
+{"kind":"session","key":"e0846073-cfb4-4e72-a33a-1abcc213acac","label":"Compare three print layouts","detail":null,"app":"claude","commit":750.3,"ram":465.2,"cpu":0.0,"age_ms":262800000,"tree":[{"pid":4084,"name":"claude.exe","what":"","commit":585,"cpu":0.0,"depth":0},{"pid":4124,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4140,"name":"node.exe","what":"@upstash/context7-mcp","commit":71.2,"cpu":0.0,"depth":2},{"pid":4104,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":4120,"name":"node.exe","what":"@playwright/mcp","commit":87.7,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":[],"free":334.9,"free_estimated":true,"folder":"C:\\work\\field-guide\\app","status":"idle","started_by":"claude-desktop","status_at_ms":1797180020000,"idle_ms":252000000},
+{"kind":"leftover","key":"5068-134418156560000000","label":"cmd.exe  @modelcontextprotocol/server-memory","detail":"mcp-server","app":"leftovers","commit":49.4,"ram":30.6,"cpu":0.0,"age_ms":89964000,"tree":[{"pid":5068,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":0},{"pid":5092,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":46.2,"cpu":0.0,"depth":1}],"problems":[],"risks":[],"cautions":["A running session may still be using it."],"free":22,"free_estimated":false,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null},
+{"kind":"leftover","key":"5124-134418264560000000","label":"cmd.exe  @playwright/mcp","detail":"mcp-server","app":"leftovers","commit":93.8,"ram":58.1,"cpu":0.0,"age_ms":79164000,"tree":[{"pid":5124,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":0},{"pid":5140,"name":"node.exe","what":"@playwright/mcp","commit":90.6,"cpu":0.0,"depth":1}],"problems":[],"risks":[],"cautions":["A running session may still be using it."],"free":41.9,"free_estimated":false,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null},
+{"kind":"leftover","key":"6676-134416860200000000","label":"node.exe  @modelcontextprotocol/server-memory","detail":"mcp-server","app":"leftovers","commit":66,"ram":40.9,"cpu":0.0,"age_ms":219600000,"tree":[{"pid":6676,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":66,"cpu":0.0,"depth":0}],"problems":[],"risks":[],"cautions":["A running session may still be using it."],"free":29.5,"free_estimated":false,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null},
+{"kind":"leftover","key":"6704-134417472200000000","label":"node.exe  @modelcontextprotocol/server-memory","detail":"mcp-server","app":"leftovers","commit":66,"ram":40.9,"cpu":0.0,"age_ms":158400000,"tree":[{"pid":6704,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":66,"cpu":0.0,"depth":0}],"problems":[],"risks":[],"cautions":["A running session may still be using it."],"free":29.5,"free_estimated":false,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null},
+{"kind":"leftover","key":"6732-134418408200000000","label":"node.exe  @modelcontextprotocol/server-memory","detail":"mcp-server","app":"leftovers","commit":66,"ram":40.9,"cpu":0.0,"age_ms":64800000,"tree":[{"pid":6732,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":66,"cpu":0.0,"depth":0}],"problems":[],"risks":[],"cautions":["A running session may still be using it."],"free":29.5,"free_estimated":false,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null},
+{"kind":"leftover","key":"6768-134417004200000000","label":"Google Chrome (headless)","detail":"headless-browser","app":"leftovers","commit":880,"ram":545.6,"cpu":1.6558,"age_ms":205200000,"tree":[{"pid":6768,"name":"chrome.exe","what":"","commit":150,"cpu":0.6819,"depth":0},{"pid":6816,"name":"chrome.exe","what":"","commit":230,"cpu":0.2598,"depth":1},{"pid":6800,"name":"chrome.exe","what":"","commit":410,"cpu":0.342,"depth":1},{"pid":6784,"name":"chrome.exe","what":"","commit":90,"cpu":0.3721,"depth":1}],"problems":[],"risks":[],"cautions":["A running script or session may still be using it."],"free":392.8,"free_estimated":true,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null},
+{"kind":"leftover","key":"6840-134418156200000000","label":"node.exe  broker.js","detail":"codex-runtime","app":"leftovers","commit":392,"ram":243,"cpu":0.0,"age_ms":90000000,"tree":[{"pid":6840,"name":"node.exe","what":"","commit":85,"cpu":0.0,"depth":0},{"pid":6860,"name":"codex.exe","what":"","commit":230,"cpu":0.0,"depth":1},{"pid":6880,"name":"python.exe","what":"notes_mcp","commit":77,"cpu":0.0,"depth":2}],"problems":[],"risks":[],"cautions":["Any Codex task still running in it would end."],"free":175,"free_estimated":true,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null,"helpers":[{"name":"Codex itself","copies":1,"procs":1,"ram":142.6,"commit":230,"uss":102.7,"uss_estimated":0,"cpu":0.0,"oldest":1797342020000,"newest":1797342020000,"package":false,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":0,"quiet":1,"unknown":0},{"name":"notes_mcp","copies":1,"procs":1,"ram":47.7,"commit":77,"uss":34.4,"uss_estimated":1,"cpu":0.0,"oldest":1797345620000,"newest":1797345620000,"package":true,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":0,"quiet":1,"unknown":0}]},
+{"kind":"leftover","key":"6912-134417724200000000","label":"node.exe  watch.mjs","detail":"dev-tool","app":"leftovers","commit":205,"ram":127.1,"cpu":0.2008,"age_ms":133200000,"tree":[{"pid":6912,"name":"node.exe","what":"","commit":205,"cpu":0.2008,"depth":0}],"problems":[],"risks":[],"cautions":["Some tools run like this on purpose. Check what it is."],"free":91.5,"free_estimated":false,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null},
+{"kind":"leftover","key":"6916-134418480200000000","label":"bash.exe running python.exe","detail":"shell","app":"leftovers","commit":127,"ram":78.7,"cpu":0.0,"age_ms":57600000,"tree":[{"pid":6916,"name":"bash.exe","what":"","commit":9,"cpu":0.0,"depth":0},{"pid":6952,"name":"python.exe","what":"","commit":118,"cpu":0.0,"depth":1}],"problems":[],"risks":[],"cautions":["A shell can look like a leftover while it is still in use. Check what it runs."],"free":56.7,"free_estimated":false,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null},
+{"kind":"leftover","key":"6980-134418552200000000","label":"Google Chrome (started by a script)","detail":"headless-browser","app":"leftovers","commit":236,"ram":146.3,"cpu":0.0,"age_ms":50400000,"tree":[{"pid":6980,"name":"chrome.exe","what":"","commit":96,"cpu":0.0,"depth":0},{"pid":6988,"name":"chrome.exe","what":"","commit":140,"cpu":0.0,"depth":1}],"problems":[],"risks":[],"cautions":["A running script or session may still be using it."],"free":105.4,"free_estimated":false,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null},
+{"kind":"leftover","key":"7024-134418300200000000","label":"conhost.exe","detail":"shell","app":"leftovers","commit":8,"ram":4.96,"cpu":0.0,"age_ms":75600000,"tree":[{"pid":7024,"name":"conhost.exe","what":"","commit":8,"cpu":0.0,"depth":0}],"problems":["Every program in its window could end too."],"free":3.57,"free_estimated":false,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null},
+{"kind":"leftover","key":"7228-134418822200000000","label":"node.exe  app-server-broker.mjs","detail":"codex-runtime","app":"leftovers","commit":569,"ram":352.8,"cpu":0.5026,"age_ms":23400000,"tree":[{"pid":7228,"name":"node.exe","what":"","commit":61,"cpu":0.0,"depth":0},{"pid":7232,"name":"cmd.exe","what":"","commit":4,"cpu":0.0,"depth":1},{"pid":7256,"name":"codex.exe","what":"","commit":190,"cpu":0.0897,"depth":2},{"pid":7316,"name":"bunx.exe","what":"@playwright/mcp","commit":6,"cpu":0.0,"depth":3},{"pid":7324,"name":"bun.exe","what":"","commit":86,"cpu":0.0,"depth":4},{"pid":7328,"name":"chrome-headless-shell.exe","what":"","commit":132,"cpu":0.4128,"depth":5},{"pid":7284,"name":"bunx.exe","what":"@playwright/mcp","commit":6,"cpu":0.0,"depth":3},{"pid":7296,"name":"bun.exe","what":"","commit":84,"cpu":0.0,"depth":4}],"problems":[],"risks":[],"cautions":["Any Codex task still running in it would end.",{"text":"It also contains {}, which would close.","of":{"bunx.exe":[7316,7284]}}],"free":254,"free_estimated":false,"folder":null,"status":null,"started_by":null,"status_at_ms":null,"idle_ms":null,"helpers":[{"name":"Codex itself","copies":1,"procs":1,"ram":117.8,"commit":190,"uss":84.8,"uss_estimated":0,"cpu":0.0897,"oldest":1797408980000,"newest":1797408980000,"package":false,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":1,"quiet":0,"unknown":0},{"name":"@playwright/mcp","copies":2,"procs":5,"ram":194.7,"commit":314,"uss":140.2,"uss_estimated":0,"cpu":0.4128,"oldest":1797410420000,"newest":1797414020000,"package":true,"launchers":2,"browsers":1,"launcher_commit":12,"browser_commit":132,"active":1,"quiet":1,"unknown":0}]},
 {"kind":"codex","key":"5168-134417292200000000","label":"Codex","detail":"codex-app.exe","app":"codex","commit":2172,"ram":1346,"cpu":1.0153,"age_ms":176400000,"tree":[{"pid":5168,"name":"codex.exe","what":"","commit":420,"cpu":1.0153,"depth":0},{"pid":6060,"name":"python.exe","what":"notes_mcp","commit":64,"cpu":0.0,"depth":1},{"pid":6004,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":6028,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":48.9,"cpu":0.0,"depth":2},{"pid":5960,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":5988,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":53.4,"cpu":0.0,"depth":2},{"pid":5940,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":5952,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":44.6,"cpu":0.0,"depth":2},{"pid":5892,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":5912,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":44.6,"cpu":0.0,"depth":2},{"pid":5868,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":5888,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":49,"cpu":0.0,"depth":2},{"pid":5860,"name":"cmd.exe","what":"@modelcontextprotocol/server-memory","commit":3.2,"cpu":0.0,"depth":1},{"pid":5864,"name":"node.exe","what":"@modelcontextprotocol/server-memory","commit":49.5,"cpu":0.0,"depth":2},{"pid":5816,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5844,"name":"node.exe","what":"@playwright/mcp","commit":81.6,"cpu":0.0,"depth":2},{"pid":5800,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5804,"name":"node.exe","what":"@playwright/mcp","commit":100.1,"cpu":0.0,"depth":2},{"pid":5756,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5792,"name":"node.exe","what":"@playwright/mcp","commit":90.5,"cpu":0.0,"depth":2},{"pid":5700,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5736,"name":"node.exe","what":"@playwright/mcp","commit":83.1,"cpu":0.0,"depth":2},{"pid":5680,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5684,"name":"node.exe","what":"@playwright/mcp","commit":92.5,"cpu":0.0,"depth":2},{"pid":5636,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5644,"name":"node.exe","what":"@playwright/mcp","commit":94.8,"cpu":0.0,"depth":2},{"pid":5600,"name":"cmd.exe","what":"@playwright/mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5620,"name":"node.exe","what":"@playwright/mcp","commit":90.5,"cpu":0.0,"depth":2},{"pid":5548,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5576,"name":"node.exe","what":"@upstash/context7-mcp","commit":72.8,"cpu":0.0,"depth":2},{"pid":5512,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5540,"name":"node.exe","what":"@upstash/context7-mcp","commit":69.7,"cpu":0.0,"depth":2},{"pid":5464,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5480,"name":"node.exe","what":"@upstash/context7-mcp","commit":79.6,"cpu":0.0,"depth":2},{"pid":5416,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5436,"name":"node.exe","what":"@upstash/context7-mcp","commit":77.7,"cpu":0.0,"depth":2},{"pid":5384,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5412,"name":"node.exe","what":"@upstash/context7-mcp","commit":75.6,"cpu":0.0,"depth":2},{"pid":5360,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5372,"name":"node.exe","what":"@upstash/context7-mcp","commit":80.9,"cpu":0.0,"depth":2},{"pid":5328,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5340,"name":"node.exe","what":"@upstash/context7-mcp","commit":77.7,"cpu":0.0,"depth":2},{"pid":5272,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5304,"name":"node.exe","what":"@upstash/context7-mcp","commit":80.1,"cpu":0.0,"depth":2},{"pid":5220,"name":"cmd.exe","what":"@upstash/context7-mcp","commit":3.2,"cpu":0.0,"depth":1},{"pid":5248,"name":"node.exe","what":"@upstash/context7-mcp","commit":73,"cpu":0.0,"depth":2},{"pid":5188,"name":"conhost.exe","what":"","commit":7,"cpu":0.0,"depth":1}],"problems":[],"risks":[{"code":"codex","text":"This tool cannot see whether Codex is working. Any task that is running ends."}],"cautions":[],"free":969.4,"free_estimated":true,"helpers":[{"name":"Codex itself","copies":1,"procs":2,"ram":264.7,"commit":427,"uss":190.6,"uss_estimated":0,"cpu":1.0153,"oldest":1797255620000,"newest":1797255620000,"package":false,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":1,"quiet":0,"unknown":0},{"name":"notes_mcp","copies":1,"procs":1,"ram":39.7,"commit":64,"uss":28.6,"uss_estimated":0,"cpu":0.0,"oldest":1797381620000,"newest":1797381620000,"package":true,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":0,"quiet":1,"unknown":0},{"name":"@modelcontextprotocol/server-memory","copies":6,"procs":12,"ram":191.7,"commit":309.2,"uss":138,"uss_estimated":1,"cpu":0.0,"oldest":1797259220000,"newest":1797349220000,"package":true,"launchers":6,"browsers":0,"launcher_commit":19.2,"browser_commit":0,"active":0,"quiet":6,"unknown":0},{"name":"@playwright/mcp","copies":7,"procs":14,"ram":406.4,"commit":655.5,"uss":292.6,"uss_estimated":3,"cpu":0.0,"oldest":1797259220000,"newest":1797367220000,"package":true,"launchers":7,"browsers":0,"launcher_commit":22.4,"browser_commit":0,"active":0,"quiet":7,"unknown":0},{"name":"@upstash/context7-mcp","copies":9,"procs":18,"ram":443.9,"commit":715.9,"uss":319.6,"uss_estimated":2,"cpu":0.0,"oldest":1797259220000,"newest":1797403220000,"package":true,"launchers":9,"browsers":0,"launcher_commit":28.8,"browser_commit":0,"active":0,"quiet":9,"unknown":0}]},
 {"kind":"codex","key":"7408-134418977000000000","label":"Codex","detail":"powershell.exe","app":"codex","commit":298,"ram":184.8,"cpu":0.2144,"age_ms":7920000,"tree":[{"pid":7408,"name":"codex.exe","what":"","commit":240,"cpu":0.2144,"depth":0},{"pid":7424,"name":"uvx.exe","what":"mcp-server-git","commit":6,"cpu":0.0,"depth":1},{"pid":7440,"name":"python.exe","what":"","commit":52,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"codex","text":"This tool cannot see whether Codex is working. Any task that is running ends."}],"cautions":[],"free":133,"free_estimated":true,"helpers":[{"name":"Codex itself","copies":1,"procs":1,"ram":148.8,"commit":240,"uss":107.1,"uss_estimated":0,"cpu":0.2144,"oldest":1797424100000,"newest":1797424100000,"package":false,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":1,"quiet":0,"unknown":0},{"name":"mcp-server-git","copies":1,"procs":2,"ram":36,"commit":58,"uss":25.9,"uss_estimated":1,"cpu":0.0,"oldest":1797424460000,"newest":1797424460000,"package":true,"launchers":1,"browsers":0,"launcher_commit":6,"browser_commit":0,"active":0,"quiet":1,"unknown":0}]},
 {"kind":"claude-desktop","key":"","label":"Claude desktop app","detail":null,"app":"claude","commit":1398,"ram":866.8,"cpu":1.1298,"age_ms":266400000,"tree":[{"pid":3176,"name":"claude.exe","what":"","commit":330,"cpu":0.4631,"depth":0},{"pid":3260,"name":"claude.exe","what":"","commit":170,"cpu":0.1872,"depth":1},{"pid":3248,"name":"claude.exe","what":"","commit":640,"cpu":0.1842,"depth":1},{"pid":3216,"name":"claude.exe","what":"","commit":48,"cpu":0.1436,"depth":1},{"pid":3188,"name":"claude.exe","what":"","commit":210,"cpu":0.1516,"depth":1}],"problems":[],"risks":[{"code":"unsaved","text":"It ends at once, without being asked to close. Unsaved work is lost, and this tool cannot see whether there is any."},{"code":"below"}],"cautions":[]},
@@ -5076,7 +5115,75 @@ const api = sample({"version":"0.7.0.dev0",
 "session|30bca4b6-e65b-4152-a462-2495ea2c046a":{"commit":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,512,567.5,599.4,631.3,662.5,682.3],"cpu":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,1.25,1.12,1.23,1.08,1.07,1.13]},
 "codex|7408-134418977000000000":{"commit":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,240,298,298,298,298,298],"cpu":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,0.36,0.31,0.3,0.32,0.29,0.3]},
 "session|48e449d5-4df2-4c13-a575-d55e7d82e9d1":{"commit":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,274.7,297.2,327.2,505.1,672.2],"cpu":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,0.69,0.49,0.53,1.08,1.54]},
-"session|7ea1760a-4743-459c-bae9-6c37db97811f":{"commit":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,209.3,249.5],"cpu":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,0.72,0.64]}}},
+"session|7ea1760a-4743-459c-bae9-6c37db97811f":{"commit":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,209.3,249.5],"cpu":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,0.72,0.64]}},
+"active":{"browser|chrome.exe":{"last":1797432000000,"first":1797345900000},
+"browser|msedge.exe":{"last":1797432000000,"first":1797363900000},
+"claude-desktop|":{"last":1797432000000,"first":1797345900000},
+"program|code.exe":{"last":1797432000000,"first":1797345900000},
+"program|chatgpt.exe":{"last":1797432000000,"first":1797345900000},
+"program|vmmem":{"last":1797432000000,"first":1797345900000},
+"program|outlook.exe":{"last":1797432000000,"first":1797345900000},
+"program|slack.exe":{"last":1797432000000,"first":1797345900000},
+"small|":{"last":1797432000000,"first":1797345900000},
+"session|4b8a21bc-ddcb-4337-b151-9c6376a8c543":{"last":null,"first":1797345900000},
+"session|240ffda5-93aa-4140-81d4-b6b2117c4e78":{"last":null,"first":1797345900000},
+"session|1aea5a23-e568-42e8-ba9a-60edb7204090":{"last":null,"first":1797345900000},
+"session|4215705a-afb5-452e-b89f-02ef7c035606":{"last":null,"first":1797345900000},
+"session|e7a83985-7698-45c8-ba11-80c5418c1821":{"last":null,"first":1797345900000},
+"session|b5b015aa-638b-4c06-8707-36b93f5b5a65":{"last":1797432000000,"first":1797345900000},
+"session|a0854a50-3d6f-454e-9179-892ff704f8da":{"last":null,"first":1797345900000},
+"session|e0846073-cfb4-4e72-a33a-1abcc213acac":{"last":null,"first":1797345900000},
+"leftover|6676-134416860200000000":{"last":null,"first":1797345900000},
+"leftover|6704-134417472200000000":{"last":null,"first":1797345900000},
+"leftover|6768-134417004200000000":{"last":1797432000000,"first":1797345900000},
+"leftover|6912-134417724200000000":{"last":1797432000000,"first":1797345900000},
+"codex|5168-134417292200000000":{"last":1797432000000,"first":1797345900000},
+"program|explorer.exe":{"last":1797432000000,"first":1797345900000},
+"program|svchost.exe":{"last":1797432000000,"first":1797345900000},
+"program|dwm.exe":{"last":1797432000000,"first":1797345900000},
+"program|msmpeng.exe":{"last":1797432000000,"first":1797345900000},
+"program|searchindexer.exe":{"last":1797432000000,"first":1797345900000},
+"program|ms-teams.exe":{"last":1797432000000,"first":1797345900000},
+"program|excel.exe":{"last":null,"first":1797345900000},
+"program|onedrive.exe":{"last":1797432000000,"first":1797345900000},
+"program|spotify.exe":{"last":1797432000000,"first":1797345900000},
+"program|obsidian.exe":{"last":1797432000000,"first":1797345900000},
+"program|docker desktop.exe":{"last":1797432000000,"first":1797345900000},
+"program|com.docker.backend.exe":{"last":1797432000000,"first":1797345900000},
+"program|everything.exe":{"last":null,"first":1797345900000},
+"program|windowsterminal.exe":{"last":1797432000000,"first":1797345900000},
+"program|powershell.exe":{"last":null,"first":1797345900000},
+"program|codex-app.exe":{"last":1797432000000,"first":1797345900000},
+"browser|firefox.exe":{"last":1797432000000,"first":1797345900000},
+"program|node.exe":{"last":null,"first":1797367500000},
+"leftover|6840-134418156200000000":{"last":null,"first":1797345900000},
+"program|snippingtool.exe":{"last":null,"first":1797350700000},
+"program|msedgewebview2.exe":{"last":1797432000000,"first":1797353100000},
+"session|5807bc0d-e5f0-4ee9-b88c-9c268a09d3ed":{"last":1797432000000,"first":1797356700000},
+"leftover|7024-134418300200000000":{"last":null,"first":1797358500000},
+"program|postgres.exe":{"last":null,"first":1797360300000},
+"leftover|6732-134418408200000000":{"last":null,"first":1797369300000},
+"program|python.exe":{"last":null,"first":1797374700000},
+"leftover|6916-134418480200000000":{"last":null,"first":1797376500000},
+"session|4744-134418516200000000":{"last":null,"first":1797378060000},
+"scripted-browser|chrome.exe":{"last":1797432000000,"first":1797381900000},
+"leftover|6980-134418552200000000":{"last":null,"first":1797383700000},
+"session|cb124684-38cc-4ccb-8040-83ffa69a755f":{"last":null,"first":1797389100000},
+"session|fef2fd1f-84d4-4793-8b80-22a739e01b3f":{"last":null,"first":1797399900000},
+"leftover|5068-134418156560000000":{"last":null,"first":1797399900000},
+"session|4565b4fe-f6f6-4e3d-a4af-100ccd197654":{"last":null,"first":1797401700000},
+"session|5e0f7086-b8ca-4da0-b395-08be073db5b2":{"last":null,"first":1797410700000},
+"leftover|7228-134418822200000000":{"last":1797432000000,"first":1797410700000},
+"leftover|5124-134418264560000000":{"last":null,"first":1797412500000},
+"session|d3a8c989-0cdd-4982-a135-7fb1df166329":{"last":1797432000000,"first":1797413400000},
+"session|bfd862ad-5b0e-4357-99f6-9c90ce6e0115":{"last":1797432000000,"first":1797416400000},
+"session|b2203993-0209-4d32-9826-a090e0a5ad22":{"last":null,"first":1797420900000},
+"monitor|":{"last":1797432000000,"first":1797421500000},
+"program|notepad.exe":{"last":null,"first":1797421500000},
+"session|30bca4b6-e65b-4152-a462-2495ea2c046a":{"last":1797432000000,"first":1797423600000},
+"codex|7408-134418977000000000":{"last":1797432000000,"first":1797424200000},
+"session|48e449d5-4df2-4c13-a575-d55e7d82e9d1":{"last":1797432000000,"first":1797425400000},
+"session|7ea1760a-4743-459c-bae9-6c37db97811f":{"last":1797432000000,"first":1797429900000}}},
 "limits":{"own":"It is on your never-stop list.",
 "below":"Something that was started from it is on your never-stop list.",
 "word":100,
@@ -5487,6 +5594,7 @@ function span(ms) {
 
 const list = (() => {
   const HOUR = 3_600_000;
+  const ACTIVE_PCT = 0.05;  // the same as in history.py
   const APPS = [["claude", "Claude"], ["codex", "Codex"], ["chatgpt", "ChatGPT"], ["browsers", "Browsers"],
     ["leftovers", "Leftovers"], ["other", "Other"]];
   const APP = Object.fromEntries(APPS);
@@ -5508,6 +5616,20 @@ const list = (() => {
     if (r.kind !== "session") return "none";
     if (r.status === "idle") return r.idle_ms >= idleHours * HOUR ? "long" : "idle";
     return r.status === "busy" || r.status === "waiting" ? r.status : "unknown";
+  }
+
+  // When a row was last active: {at, now, before}, or null if that is not known. `before` means that
+  // it did nothing since then, so it was some time earlier. It never means "not in use".
+  function active(r, now, used) {
+    const at = (time, more) => ({ at: time, now: false, before: false, ...more });
+    if (r.kind === "session" && r.status === "busy") return at(now, { now: true });
+    if (r.kind === "session" && ["idle", "waiting"].includes(r.status) && r.status_at_ms) return at(r.status_at_ms);
+    if (r.cpu !== null && r.cpu > ACTIVE_PCT) return at(now, { now: true });
+    if (r.status_at_ms) return at(r.status_at_ms);
+    if (r.kind === "monitor" || !used) return null;  // the recorder is stored under this name, not the screen
+    if (used.last) return at(Math.max(used.last, r.age_ms === null ? 0 : now - r.age_ms));  // a program of this name may have run before
+    // A small program has gaps in its samples, so nobody saw what it did in between.
+    return r.kind === "program" ? null : at(used.first, { before: true });
   }
 
   // ---------- search ----------
@@ -5550,7 +5672,8 @@ const list = (() => {
 
   // ---------- order and groups ----------
 
-  const SORT = { commit: (r) => r.commit, cpu: (r) => r.cpu, idle: (r) => r.idle_ms, free: (r) => r.free };
+  const SORT = { commit: (r) => r.commit, cpu: (r) => r.cpu, free: (r) => r.free,
+    started: (r) => (r.age_ms === null || r.age_ms === undefined ? null : -r.age_ms), active: (r) => (r.active ? r.active.at : null) };
 
   // An unknown figure is not a zero, so it comes last in both directions.
   function compare(sort) {
@@ -5628,7 +5751,7 @@ const list = (() => {
   // Where each row stands now, to keep it there.
   const placed = (groups) => groups.flatMap((g) => g.items.map((item) => ({ id: id(item.row), group: [g.key, g.name, g.path] })));
 
-  return { APPS, KIND, id, folderName, state, folders, arrange, placed, branch, UNNAMED };
+  return { APPS, KIND, id, folderName, state, active, folders, arrange, placed, branch, UNNAMED };
 })();
 
 if (typeof module !== "undefined") module.exports = list;
@@ -5770,7 +5893,7 @@ const charts = (() => {
     return best;
   }
 
-  // Points with holes, as steps. For the small lines in the list.
+  // Points with holes, as steps. For the small charts.
   const toSteps = (values, from, step) =>
     values.map((value, i) => ({ from: from + i * step, to: from + (i + 1) * step, value }));
 
@@ -5781,7 +5904,7 @@ if (typeof module !== "undefined") module.exports = charts;
 </script>
 <script>
 // ---------- history.js
-// The History tab, and the small lines and charts in the list. page.js starts it.
+// The History tab, and the small charts in the details. page.js starts it.
 "use strict";
 
 const PAST_MS = 5 * 60_000;  // the recorder stores a sample about this often
@@ -6094,12 +6217,12 @@ async function loadPast() {
   if (mine === pastAsked) $("pastBody").classList.remove("waiting");
 }
 
-// The last day of every row, for the small lines. Asked for with the first reading, and then now and then.
+// The last day of every row, for the small charts and for when it was last active. Asked for with the first reading, and then now and then.
 async function loadLines() {
   linesAt = Date.now();
   try {
     lines = await api.lines();
-    if (page && !asking) drawList(true);
+    if (page && !asking) steady(() => drawList(true));
   } catch { /* the list works without them */ }
 }
 
@@ -6109,22 +6232,11 @@ function pastIfDue() {
   if (view.tab === "processes" && Date.now() - linesAt >= PAST_MS) loadLines();
 }
 
-// ---------- small lines and charts in the list ----------
+// ---------- small charts in the details ----------
 
 const lineOf = (r) => (lines && r.kind !== "monitor" && lines.lines[list.id(r)]) || null;
 
-function spark(r) {
-  const line = lineOf(r), width = 92, height = 24;
-  if (!line) return "";
-  const steps = charts.toSteps(line.commit, lines.from, lines.step), known = line.commit.filter((v) => v !== null);
-  const x = charts.scaleX(lines.from, lines.from + lines.step * steps.length, 0, width), y = charts.scaleY(Math.max(1, ...known), 2, height - 1);
-  const words = "Memory over 24 hours: from " + gb(Math.min(...known)) + " to " + gb(Math.max(...known));
-  return svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, class: "spark", role: "img", "aria-label": words }, svg("title", {}, words),
-    ...charts.runs(steps, (s) => s.value !== null).flatMap((run) => [
-      svg("path", { d: charts.area(run, () => 0, (s) => s.value, x, y), class: "wash" }), svg("path", { d: charts.line(run, (s) => s.value, x, y), class: "line" })]));
-}
-
-// Two charts of one row, side by side.
+// Two charts of one row, one below the other in a narrow place.
 function rowCharts(r, key) {
   if (r.kind === "monitor") return el("p", { class: "note" }, "The recorder's own figures are stored under this name, not those of this screen, so there is no history here.");
   if (!lines) return el("p", { class: "note" }, "Reading the last 24 hours…");
@@ -6184,7 +6296,8 @@ function showRow(r) {
   $("search").value = "";
   folder = "";
   drawFolders();
-  open.add(list.id(r));
+  chosen = asChosen(r);
+  allOf = "";
   shut.clear();
   choose({ tab: "processes", app: "all", state: "any" });
   again("open" + list.id(r));
@@ -6610,6 +6723,156 @@ function startSettings() {
 }
 </script>
 <script>
+// ---------- details.js
+// The details beside the list: everything about one row, with a Stop button for it and for each of
+// its processes. page.js draws them together with the list, from the same reading.
+"use strict";
+
+let chosen = null;        // {id, label, app} of the row in the details. Never stored
+let allOf = "";           // the row whose processes are all shown, although a search found only some
+
+const isChosen = (r) => chosen !== null && chosen.id === list.id(r);
+const asChosen = (r) => ({ id: list.id(r), label: r.label, app: r.app });
+
+// ---------- times ----------
+
+const started = (r) => (r.age_ms === null || r.age_ms === undefined ? "Not known" : clock(page.at_ms - r.age_ms));
+
+function lastActive(r) {
+  if (!r.active) return "Not known";
+  if (r.active.now) return "Now";
+  return r.active.before ? "Over " + span(page.at_ms - r.active.at) + " ago" : clock(r.active.at);
+}
+
+const ACTIVE_NOTE = "When its status last changed, or when it last used the processor. It does not mean that it is not needed.";
+
+// ---------- one row ----------
+
+// Rows that gather processes of one name, which are no tree.
+const byName = (kind) => ["program", "browser", "scripted-browser"].includes(kind);
+
+// One process. Where it is all there is to the row, the row's own button does the same.
+// A row can hold a thousand processes, so the buttons are copies, and one listener serves them all.
+const PART = el("td", { class: "r" }, el("button", { class: "btn small stop", type: "button", "data-stop": true }, "Stop…"));
+
+function stopPart(r, p) {
+  const all = r.tree.length === 1 || (!byName(r.kind) && !p.depth && r.tree.filter((q) => !q.depth).length === 1);
+  if (all || r.kind === "monitor") return cell("", true);
+  const out = PART.cloneNode(true), button = out.firstChild;
+  button.disabled = closed;
+  button.dataset.pid = p.pid;
+  button.dataset.focus = "stop" + list.id(r) + "|" + p.pid;
+  button.ariaLabel = "Stop " + p.name + ", number " + p.pid + ", of " + r.label;
+  return out;
+}
+
+$("details").addEventListener("click", (e) => {
+  const button = e.target.closest("[data-pid]");
+  if (button) askPart(Number(button.dataset.pid));
+});
+
+function drawProcesses(r, hits) {
+  const key = list.id(r), some = hits.length && allOf !== key ? list.branch(r.tree, hits) : r.tree, marked = new Set(hits);
+  const out = [el("h3", {}, many(r.tree.length, "process", "processes") + (some.length < r.tree.length ? ", " + plain(some.length) + " shown" : "")),
+    el("div", { class: "scroll" }, el("table", { class: "procs", "aria-label": "Processes of " + r.label },
+      el("thead", {}, el("tr", {}, head("Process"), head("Number", true), head("Committed", true), head("CPU", true), el("td", {}))),
+      el("tbody", {}, ...some.map((p) => {
+        const name = el("td", {}, marked.has(p.pid) ? el("mark", {}, p.name) : p.name, p.what ? el("div", { class: "sub" }, p.what) : null);
+        if (p.depth) name.style.paddingLeft = 10 + Math.min(p.depth, 6) * 10 + "px";
+        return el("tr", { "data-hold": String(p.pid) }, name, cell(String(p.pid), true), cell(gb(p.commit), true), cell(pct(p.cpu), true), stopPart(r, p));
+      }))))];
+  if (some.length < r.tree.length) {
+    out.push(el("button", { class: "btn small", type: "button", "data-focus": "all" + key, onclick: () => {
+      allOf = key;
+      drawList(true);
+      $("details").focus({ preventScroll: true });
+    } }, "Show all " + plain(r.tree.length) + " processes"));
+  }
+  return out;
+}
+
+function drawHelpers(helpers) {
+  return [el("h3", {}, "Tools that Codex started"), el("div", { class: "scroll" }, el("table", { class: "procs", "aria-label": "Tools that Codex started" },
+    el("thead", {}, el("tr", {}, head("Tool"), head("Copies", true), head("Processes", true), head("Committed", true),
+      head("Private RAM", true), head("CPU", true), head("Newest", true), head("Oldest", true))),
+    el("tbody", {}, ...[...helpers].sort((a, b) => b.commit - a.commit).map((h) => el("tr", {},
+      el("td", {}, h.name), cell(plain(h.copies), true), cell(plain(h.procs), true), cell(gb(h.commit), true), cell(helperRam(h), true),
+      cell(pct(h.cpu), true), cell(lastTime(h.newest), true), cell(lastTime(h.oldest), true))))))];
+}
+
+// What the details hold now. The row may be filtered out of the list, and is shown all the same.
+// A row that is gone leaves its name behind, so that nothing else moves under the pointer.
+function drawDetails(hits) {
+  const r = page.rows.find(isChosen);
+  const close = el("button", { class: "close", type: "button", "data-focus": "close", "aria-label": "Close the details", title: "Close (Esc)", onclick: () => unselect() }, "✕");
+  const top = (sub) => el("div", { class: "details-head" }, el("div", {}, el("h2", {}, sign(chosen.app, true), r ? r.label : chosen.label), sub ? el("p", { class: "sub" }, sub) : null), close);
+  if (!r) return [top(""), el("p", {}, "This is not running any more.")];
+  const status = r.kind === "session" ? "Claude session, " + (STATUS[r.status] || "status not known").toLowerCase() + (r.idle_ms ? " for " + span(r.idle_ms) : "") : subText(r);
+  const facts = [["Committed", gb(r.commit)], ["Processor", pct(r.cpu)], ["Working sets", gb(r.ram)],
+    ["Would free", r.free === undefined || r.free === null ? "Not known" : (r.free_estimated ? "~" : "") + gb(r.free) + " of RAM"],
+    ["Started", started(r)], ["Last active", lastActive(r)]];
+  return [top(status),
+    r.problems.length ? el("ul", { class: "cautions" }, ...r.problems.map((p) => el("li", {}, p))) : stopButton(r, "part"),
+    el("dl", { class: "facts" }, ...facts.map(([name, value]) => el("div", { title: name === "Last active" ? ACTIVE_NOTE : null }, el("dt", {}, name), el("dd", { class: "num" }, value)))),
+    where(r) ? el("p", { class: "where" }, where(r)) : null,
+    el("p", { class: "note" }, "Working sets count shared pages in each process."),
+    rowCharts(r, list.id(r)), ...(r.helpers ? drawHelpers(r.helpers) : []), ...drawProcesses(r, hits)];
+}
+
+// ---------- choosing a row ----------
+
+function select(r) {
+  chosen = asChosen(r);
+  allOf = "";
+  steady(() => drawList(true));
+  $("details").scrollTop = 0;
+}
+
+// The focus goes back to the row, or to the list when the row is not there.
+function unselect() {
+  if (!chosen) return;
+  const { id } = chosen;
+  chosen = null;
+  drawList(true);
+  if (!again("open" + id)) $("list").focus({ preventScroll: true });
+}
+
+$("list").addEventListener("keydown", (e) => {
+  const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (!step || !e.target.dataset.row) return;
+  e.preventDefault();
+  const rows = [...$("list").querySelectorAll("[data-row]")], next = rows[rows.indexOf(e.target) + step];
+  if (!next) return;
+  const { row, focus } = next.dataset, r = page.rows.find((o) => list.id(o) === row);
+  next.focus();
+  if (chosen && r) {  // the details follow
+    select(r);
+    again(focus);
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || $("ask").open || !chosen || view.tab !== "processes" || e.target.matches("input, select")) return;
+  unselect();
+});
+
+// ---------- holding still ----------
+
+// Draw, and bring what is under the pointer back to it. Something above may have grown or gone, and the
+// next click must not land on the button of another process.
+function steady(draw) {
+  const panel = $("details"), box = panel.matches(":hover") ? panel : $("list");
+  const pointed = [...box.querySelectorAll("[data-hold]:hover")].pop(), was = pointed && pointed.getBoundingClientRect().top;
+  draw();
+  const now = pointed && [...box.querySelectorAll("[data-hold]")].find((n) => n.dataset.hold === pointed.dataset.hold);
+  if (!now) return;
+  const off = () => now.getBoundingClientRect().top - was;
+  if (box !== panel) return void scrollBy(0, off());
+  panel.scrollTop += off();
+  // At either end the details cannot scroll any further. The next drawing takes the space away again.
+  if (Math.abs(off()) >= 1) panel.firstElementChild.style.marginTop = -off() + "px";
+}
+</script>
+<script>
 // ---------- page.js
 // Draws the page. Titles and names come from other programs, so all text is set as text and
 // never as HTML.
@@ -6631,9 +6894,8 @@ let folder = "";          // the chosen folder. Never stored, because forget-tit
 let rush = false;         // a reading was asked for while another was under way
 let view = null;          // the page, filters, grouping, row height, theme and navigation, which the monitor remembers
 let saving = Promise.resolve();
-const open = new Set();   // the rows and groups a person opened or closed. Never stored
-const shut = new Set();
-const unopened = new Set();  // rows and groups that the search opened and the person closed again
+const shut = new Set();   // the groups a person closed. Never stored
+const unopened = new Set();  // groups that the search opened and the person closed again
 let order = null;         // the rows as they were last drawn
 
 // ---------- the parts ----------
@@ -6687,11 +6949,12 @@ function table(id, heads, rows, empty) {
 const head = (text, right) => el("th", { scope: "col", class: right ? "r" : null }, text);
 const cell = (value, right, cls) => el("td", { class: [right ? "r num" : "", cls || ""].join(" ").trim() || null }, value);
 
-function sortHead(text, by) {
+// `down` is the order after the first click.
+function sortHead(text, by, down = true, more) {
   const on = sort.by === by;
-  return el("th", { scope: "col", class: "r", "aria-sort": on ? (sort.down ? "descending" : "ascending") : null },
+  return el("th", { scope: "col", class: more ? "r " + more : "r", "aria-sort": on ? (sort.down ? "descending" : "ascending") : null },
     el("button", { type: "button", "data-focus": "sort-" + by, onclick: () => {
-      sort = { by, down: on ? !sort.down : true };
+      sort = { by, down: on ? !sort.down : down };
       drawList();
     } }, text + (on ? (sort.down ? " ↓" : " ↑") : "")));
 }
@@ -6726,34 +6989,12 @@ function drawAbout() {
 
 const COLUMNS = 9;
 
-function stopCell(t) {
-  if (t.problems.length) return cell(el("span", { class: "why" }, t.problems[0]), true);
-  return cell(el("button", { class: "btn small", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + list.id(t),
-    "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, listed) }, "Stop…"), true);
+function stopButton(t, place) {
+  return el("button", { class: place ? "btn stop main" : "btn small stop", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + (place || "") + list.id(t),
+    "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, listed) }, "Stop…");
 }
 
-// Rows that gather processes of one name, which are no tree.
-const byName = (kind) => ["program", "browser", "scripted-browser"].includes(kind);
-
-// One process of an open row. Where it is all there is to the row, the row's own button does the same.
-// A search can open rows with a thousand processes, so the buttons are copies, and one listener serves them all.
-const PART = cell(el("button", { class: "btn small", type: "button", "data-stop": true }, "Stop…"), true);
-
-function stopPart(r, p) {
-  const whole = r.tree.length === 1 || (!byName(r.kind) && !p.depth && r.tree.filter((q) => !q.depth).length === 1);
-  if (whole || r.kind === "monitor") return cell("", true);
-  const out = PART.cloneNode(true), button = out.firstChild;
-  button.disabled = closed;
-  button.dataset.pid = p.pid;
-  button.dataset.focus = "stop" + list.id(r) + "|" + p.pid;
-  button.ariaLabel = "Stop " + p.name + ", number " + p.pid + ", of " + r.label;
-  return out;
-}
-
-$("list").addEventListener("click", (e) => {
-  const button = e.target.closest("[data-pid]");
-  if (button) askPart(Number(button.dataset.pid));
-});
+const stopCell = (t) => cell(t.problems.length ? el("span", { class: "why", title: t.problems[0] }, t.problems[0]) : stopButton(t), true);
 
 function flip(set, key) {
   if (!set.delete(key)) set.add(key);
@@ -6766,67 +7007,41 @@ function subText(r) {
   return r.kind === "codex" && r.detail ? "Started by " + r.detail : "";
 }
 
-// One or two letters match a process in nearly every row, so they open none.
-const opens = () => /^\d+$|\S{3}/.test($("search").value.trim());
+// One or two letters match a process in nearly every row, so they are not worth naming.
+const names = () => /^\d+$|\S{3}/.test($("search").value.trim());
 
-function drawRow({ row: r, hits }, number) {
-  const key = list.id(r);
-  const found = hits.length > 0 && opens() && !unopened.has(key);
-  const isOpen = open.has(key) || found;
-  const toggle = () => {
-    if (isOpen) {
-      open.delete(key);
-      if (hits.length) unopened.add(key);
-    } else open.add(key);
-    drawList(true);
-  };
-  const inside = "inside" + number;
-  const out = [el("tr", { class: isOpen ? "opened" : null },
-    el("th", { class: "name", scope: "row" }, el("div", { class: "opener" },
-      el("button", { type: "button", class: "arrow", "data-focus": "open" + key, "aria-expanded": String(isOpen),
-        "aria-controls": isOpen ? inside : null, "aria-label": "Processes of " + r.label, onclick: toggle }),
-      el("div", {}, el("div", { class: "title" }, sign(r.app, true), r.label), el("div", { class: "sub", title: where(r) || null }, subText(r))))),
-    el("td", {}, r.kind === "session"
-      ? el("span", { class: "status s-" + (STATUS[r.status] ? r.status : "unknown") }, STATUS[r.status] || "Unknown") : ""),
-    cell(r.kind === "session" ? span(r.idle_ms) : "", true, list.state(r, page.idle_hours) === "long" ? "long" : ""),
-    cell(plain(r.tree.length), true), cell(gb(r.commit), true), el("td", {}, r.kind === "session" ? spark(r) : ""),
-    cell(r.free === undefined || r.free === null ? "" : (r.free_estimated ? "~" : "") + gb(r.free), true),
-    cell(pct(r.cpu), true), stopCell(r))];
-  if (isOpen) out.push(el("tr", { class: "inside", id: inside }, el("td", { colspan: COLUMNS }, ...drawInside(r, open.has(key) ? null : hits, hits, key))));
-  return out;
+// The processes that made a search find this row.
+function foundText(r, hits) {
+  const found = r.tree.filter((p) => hits.includes(p.pid)), more = found.length - 2;
+  return el("div", { class: "sub" }, "Found: ", ...found.slice(0, 2).flatMap((p, i) => [i ? ", " : "", el("mark", {}, p.name), " " + p.pid]), more > 0 ? " and " + plain(more) + " more" : "");
 }
 
-// The inside of an open row. `only` limits it to what a search found.
-function drawInside(r, only, hits, key) {
-  const facts = ["Working sets " + gb(r.ram) + ", with shared pages counted in each process", r.age_ms === null ? "" : "running for " + span(r.age_ms), where(r)].filter(Boolean);
-  const out = [el("p", { class: "note" }, facts.join(" · "))];
-  if (!only) out.push(rowCharts(r, key));  // a search can open many rows at once, and those show only what it found
-  if (r.helpers) out.push(drawHelpers(r.helpers));
-  const some = only ? list.branch(r.tree, only) : r.tree, marked = new Set(hits);
-  out.push(el("table", { class: "procs", "aria-label": "Processes of " + r.label },
-    el("thead", {}, el("tr", {}, head("Process"), head("Runs"), head("Number", true), head("Committed", true), head("CPU", true), el("td", {}))),
-    el("tbody", {}, ...some.map((p) => {
-      const name = el("td", {}, marked.has(p.pid) ? el("mark", {}, p.name) : p.name);
-      if (p.depth) name.style.paddingLeft = 12 + Math.min(p.depth, 8) * 14 + "px";
-      return el("tr", {}, name, el("td", { class: "sub" }, p.what), cell(String(p.pid), true), cell(gb(p.commit), true), cell(pct(p.cpu), true), stopPart(r, p));
-    }))));
-  if (some.length < r.tree.length) {
-    out.push(el("button", { class: "btn small", type: "button", "data-focus": "all" + key, onclick: () => {
-      open.add(key);
-      drawList(true);
+function drawRow({ row: r, hits }) {
+  const key = list.id(r), on = isChosen(r);
+  // A key opens the details and goes there. A click opens them, or closes them again.
+  const press = (e) => {
+    if (e.type === "click" && e.detail === 0) {
+      if (!on) select(r);
+      $("details").focus({ preventScroll: true });
+    } else if (on) unselect();
+    else {
+      select(r);
       again("open" + key);
-    } }, "Show all " + plain(r.tree.length) + " processes"));
-  }
-  return out;
-}
-
-function drawHelpers(helpers) {
-  return el("table", { class: "procs", "aria-label": "Helpers that Codex started" },
-    el("thead", {}, el("tr", {}, head("Helper"), head("Copies", true), head("Processes", true), head("Committed", true),
-      head("Private RAM", true), head("CPU", true), head("Newest", true), head("Oldest", true))),
-    el("tbody", {}, ...[...helpers].sort((a, b) => b.commit - a.commit).map((h) => el("tr", {},
-      el("td", {}, h.name), cell(plain(h.copies), true), cell(plain(h.procs), true), cell(gb(h.commit), true), cell(helperRam(h), true),
-      cell(pct(h.cpu), true), cell(lastTime(h.newest), true), cell(lastTime(h.oldest), true)))));
+    }
+  };
+  return el("tr", { class: on ? "chosen" : null, "data-hold": key, onclick: (e) => {
+    if (!e.target.closest(".btn") && !String(getSelection())) press(e);
+  } },
+  el("th", { class: "name", scope: "row" },
+    el("button", { type: "button", class: "title pick", "data-focus": "open" + key, "data-row": key, "aria-expanded": String(on), "aria-controls": "details",
+      "aria-label": [r.label, where(r)].filter(Boolean).join(", ") }, sign(r.app, true), r.label),
+    el("div", { class: "sub", title: where(r) || null }, subText(r)), hits.length && names() ? foundText(r, hits) : null),
+  el("td", {}, r.kind === "session"
+    ? el("span", { class: "status s-" + (STATUS[r.status] ? r.status : "unknown") }, STATUS[r.status] || "Unknown") : ""),
+  cell(started(r), true, "less"),
+  cell(lastActive(r), true, list.state(r, page.idle_hours) === "long" ? "long later" : "later"),
+  cell(plain(r.tree.length), true, "less"), cell(gb(r.commit), true), cell(pct(r.cpu), true),
+  cell(r.free === undefined || r.free === null ? "" : (r.free_estimated ? "~" : "") + gb(r.free), true, "less"), stopCell(r));
 }
 
 const groupId = (g) => view.group + "|" + g.key;
@@ -6846,7 +7061,8 @@ function drawGroup(g, number) {
 // `hold` keeps the rows where they are, so that no other Stop button moves under the pointer.
 function drawList(hold) {
   const focused = document.activeElement && document.activeElement.dataset.focus;
-  const inside = $("list").contains(document.activeElement);
+  const inside = ["details", "list"].find((id) => $(id).contains(document.activeElement));
+  for (const r of page.rows) r.active = list.active(r, page.at_ms, lines && lines.active[list.id(r)]);
   const now = list.arrange(page.rows, { ...view, folder }, $("search").value, sort, page.idle_hours, hold ? order : null);
   order = list.placed(now.groups);
   if (!hold) $("resort").hidden = true;
@@ -6860,16 +7076,22 @@ function drawList(hold) {
   $("clear").hidden = !$("search").value && !folder && view.app === "all" && view.state === "any";
   $("expand").hidden = $("collapse").hidden = !grouped || !now.shown;
   $("list").classList.toggle("compact", view.rows === "compact");
-  let number = 0;
   const bodies = now.groups.map((g, i) => el("tbody", { id: grouped ? "group" + i : null }, grouped ? drawGroup(g, i) : null,
-    ...(grouped && closedGroups().has(groupId(g)) ? [] : g.items.flatMap((item) => drawRow(item, number++)))));
-  $("list").replaceChildren(now.shown ? el("table", { class: "owners" },
-    el("thead", {}, el("tr", {}, head("Name"), head("Status"), sortHead("Idle for", "idle"), head("Processes", true),
-      sortHead("Committed", "commit"), head("Last 24 h"), sortHead("Would free", "free"), sortHead("CPU", "cpu"), el("td", {}))), ...bodies)
-    : el("p", { class: "empty" }, "Nothing matches."));
+    ...(grouped && closedGroups().has(groupId(g)) ? [] : g.items.map(drawRow))));
+  const hits = chosen && names() && now.groups.flatMap((g) => g.items).find((item) => isChosen(item.row));
+  // Everything is made before any of it is shown, so that an error leaves both parts at the older reading.
+  const panel = chosen && el("div", {}, ...drawDetails(hits ? hits.hits : []).filter(Boolean));
+  const rows = now.shown ? el("table", { class: "owners" },
+    el("thead", {}, el("tr", {}, head("Name"), head("Status"), sortHead("Started", "started", true, "less"), sortHead("Last active", "active", false, "later"), el("th", { scope: "col", class: "r less" }, "Processes"),
+      sortHead("Committed", "commit"), sortHead("CPU", "cpu"), sortHead("Would free", "free", true, "less"), head("Stop", true))), ...bodies)
+    : el("p", { class: "empty" }, "Nothing matches.");
+  $("list").replaceChildren(rows);
+  $("details").replaceChildren(...(panel ? [panel] : []));
+  $("details").hidden = !panel;
+  $("work").classList.toggle("beside", Boolean(panel));
   listed = page.id;  // only now, so that a Stop button never sends a newer number than its row shows
   // When its row is gone, the focus must not land on another row's button.
-  if (!again(focused) && inside) $("list").focus({ preventScroll: true });
+  if (!again(focused) && inside) $(inside === "details" && panel ? "details" : "list").focus({ preventScroll: true });
 }
 
 // Give the keyboard focus back to the button that was drawn again.
@@ -7050,9 +7272,15 @@ function activityDetail(a) {
 }
 
 function redraw() {
-  // The innermost row that has a button. In an open row, the row around its processes is under the pointer too.
-  const pointed = [...$("list").querySelectorAll("tr:hover")].reverse().map((r) => r.querySelector("[data-focus]")).find(Boolean);
-  const was = pointed && pointed.getBoundingClientRect().top;
+  steady(drawAll);
+  drawSlowdowns();
+  drawActivity();
+  if ($("recordPart").hidden) followRecording(api.recording);  // one may run already, started before a reload
+  for (const id of ["busiestPart", "recordPart", "listPart", "activityPart"]) $(id).hidden = false;
+  tick();
+}
+
+function drawAll() {
   drawSlow();
   drawTop();
   drawOwn();
@@ -7067,18 +7295,10 @@ function redraw() {
   drawBusiest();
   drawListNote();
   // The list itself has the focus after "Sort again", which must not hold the order at once.
-  const busyHere = ["list", "resort"].some((id) => $(id).matches(":hover") || $(id).contains(document.activeElement)) &&
+  const busyHere = ["list", "details", "resort"].some((id) => $(id).matches(":hover") || $(id).contains(document.activeElement)) &&
     !(document.activeElement === $("list") && !$("list").matches(":hover"));
   drawList(busyHere);
   $("resort").hidden = !busyHere;
-  // Something above may have grown or gone, so bring the row back under the pointer.
-  const now = pointed && [...$("list").querySelectorAll("[data-focus]")].find((n) => n.dataset.focus === pointed.dataset.focus);
-  if (now) scrollBy(0, now.getBoundingClientRect().top - was);
-  drawSlowdowns();
-  drawActivity();
-  if ($("recordPart").hidden) followRecording(api.recording);  // one may run already, started before a reload
-  for (const id of ["busiestPart", "recordPart", "listPart", "activityPart"]) $(id).hidden = false;
-  tick();
 }
 
 // ---------- reading and freshness ----------

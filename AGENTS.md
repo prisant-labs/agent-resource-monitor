@@ -43,6 +43,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/web/list.js` | Search, filters, order and groups of the list. Pure functions, tested by `tests/list_test.js` |
 | `agent_resource_monitor/web/charts.js` | The geometry of the charts. Pure functions, tested by `tests/charts_test.js` |
 | `agent_resource_monitor/web/combined.js`, `record.js` | ChatGPT and Codex together, and the short recording. Nothing in them may lead to a stop |
+| `agent_resource_monitor/web/details.js` | The details beside the list, the times of a row, and what keeps the page still under the pointer |
 | `agent_resource_monitor/web/history.js`, `settings.js`, `ui.js`, `page.js` | The History page and the small charts, the Settings page, shared helpers, and the rest. `page.js` loads last and starts the others |
 | `tray/Tray.cs` | The tray program. It starts and stops the screen, and turns the recorder's task and its own start with Windows on and off. `scripts/build-tray.ps1` builds it, and `tests/test_tray.py` checks that it compiles |
 | `agent_resource_monitor/history.py` | The figures behind the charts, from raw samples and hours together |

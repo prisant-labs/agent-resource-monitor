@@ -13,6 +13,7 @@
 <script src="/combined.js" defer></script>
 <script src="/record.js" defer></script>
 <script src="/settings.js" defer></script>
+<script src="/details.js" defer></script>
 <script src="/page.js" defer></script>
 </head>
 <body>
@@ -143,7 +144,10 @@
       <button class="btn small" type="button" id="expand" hidden>Expand all</button>
       <button class="btn small" type="button" id="collapse" hidden>Collapse all</button>
     </div>
-    <div class="scroll" id="list" role="region" aria-label="Everything that uses memory" tabindex="-1"></div>
+    <div class="work" id="work">
+      <div class="scroll" id="list" role="region" aria-label="Everything that uses memory" tabindex="-1"></div>
+      <aside class="details" id="details" aria-label="Details" tabindex="-1" hidden></aside>
+    </div>
     <p class="note" id="rest"></p>
   </section>
   </div>

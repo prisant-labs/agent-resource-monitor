@@ -17,6 +17,7 @@ SETTLED_MS = 15 * MINUTE_MS  # a step this old gets no more samples
 LARGEST = 10
 LINE_STEP_MS = 30 * MINUTE_MS
 LINE_STEPS = 48
+ACTIVE_PCT = 0.05          # above this share of the processor, an owner did something
 
 # For each step: weight, weight with a known processor figure, weighted sums, the highest and the lowest.
 _WHOLE = ("SUM(weight_ms), TOTAL(weight_ms * (cpu_pct IS NOT NULL)), TOTAL(commit_used_mb * weight_ms), TOTAL(no_process_mb * weight_ms), "
@@ -260,4 +261,16 @@ def lines(con, now):
         line = out.setdefault(kind + "|" + key, {"commit": [None] * LINE_STEPS, "cpu": [None] * LINE_STEPS})
         line["commit"][at] = round(commit, 1)
         line["cpu"][at] = None if cpu is None else round(cpu, 2)
-    return {"from": start, "step": LINE_STEP_MS, "lines": out}
+    return {"from": start, "step": LINE_STEP_MS, "lines": out, "active": active(con, now)}
+
+
+def active(con, now):
+    """When every owner that is still there last used the processor, within the last 24 hours.
+
+    `first` is its first sample with a known figure. Without a `last` it did nothing since then, as
+    far as the samples show. An owner without any known figure is left out: that is not the same.
+    """
+    return {kind + "|" + key: {"last": last, "first": first} for kind, key, last, first in con.execute(
+        "SELECT w.kind, w.key, MAX(CASE WHEN o.cpu_pct > ?1 THEN o.ts_ms END), MIN(o.ts_ms) FROM owner_sample o JOIN owner w ON w.id = o.owner_id "
+        "WHERE o.ts_ms > ?2 AND o.ts_ms <= ?3 AND o.cpu_pct IS NOT NULL AND w.last_seen_ms >= ?4 GROUP BY o.owner_id",
+        (ACTIVE_PCT, now - store.DAY_MS, now, now - 2 * store.HOUR_MS))}

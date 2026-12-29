@@ -165,9 +165,8 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .arrowed.plain[aria-pressed="true"] { color: var(--focus); text-decoration-style: solid; }
 .causes { padding: 0 14px 10px 42px; font-size: 14px; overflow-wrap: anywhere; }
 
-.spark { display: block; }
 .line { fill: none; stroke: var(--figure); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.spark .wash, .small-chart .wash { fill: var(--figure); opacity: 0.15; }
+.small-chart .wash { fill: var(--figure); opacity: 0.15; }
 .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 24px; margin-bottom: 12px; }
 .small-chart { background: var(--surface); border: 1px solid var(--line-soft); }
 .small-chart svg { width: 100%; height: 84px; }
@@ -226,12 +225,39 @@ td.r.num { white-space: nowrap; }
 .shown .gap { flex: 1; }
 #rest { margin-top: 10px; }
 
-.owners thead td { border: 0; background: var(--surface-2); }
 .owners tbody th { background: none; color: inherit; font-size: 14px; font-weight: 400; white-space: normal; border-top: 1px solid var(--line-soft); padding: 8px 12px; }
-.compact .owners > tbody > tr:not(.inside) > * { padding-top: 2px; padding-bottom: 2px; }
-.compact .opener .title, .compact .opener .sub { display: inline; }
-.compact .opener .sub { margin-left: 8px; }
-.opener { display: flex; gap: 8px; align-items: flex-start; }
+.compact .owners > tbody > tr > * { padding-top: 2px; padding-bottom: 2px; }
+.compact .name .title, .compact .name .sub { display: inline; }
+.compact .name .sub { margin-left: 8px; }
+.pick { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.owners > tbody > tr[data-hold] { cursor: pointer; }
+.owners > tbody > tr[data-hold]:hover .pick { text-decoration: underline; text-underline-offset: 3px; }
+.owners .chosen > * { background: var(--surface-2) !important; }
+.owners .chosen > :first-child { box-shadow: inset 3px 0 0 var(--accent); }
+/* Every row says Stop. It turns red only where the pointer, the focus or the choice is. */
+tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .stop.main { border-color: var(--critical-ink); color: var(--critical-ink); }
+.stop:hover:not(:disabled), .stop.main:hover:not(:disabled) { border-color: var(--critical-ink); background: var(--surface-2); }
+/* The last column, with the Stop buttons, stays in view when the list is wider than its place. */
+.owners > thead > tr > :last-child, .owners > tbody > tr:not(.group) > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
+.owners > thead > tr > :last-child { background: var(--surface-2); }
+
+.work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.work.beside { grid-template-columns: minmax(0, 1fr) clamp(380px, 30vw, 520px); }
+.beside .why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.details { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow-y: auto; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.details-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.details-head h2 { overflow-wrap: anywhere; }
+.details-head p { margin: 0; }
+.close { flex: none; width: 32px; height: 32px; background: none; border: 0; border-radius: 6px; color: var(--ink-2); cursor: pointer; }
+.close:hover { background: var(--surface-2); color: var(--ink); }
+.details .facts { grid-template-columns: 1fr 1fr; margin: 16px 0; }
+.details .facts dd { font-size: 15px; }
+.details .cautions { list-style: none; padding: 10px 14px; }
+.details .where { margin-bottom: 8px; }
+.details .duo { margin-top: 14px; }
+.details .procs { border: 0; }
+.details .procs th, .details .procs td { padding: 4px 8px; }
+.details .scroll + .btn { margin-top: 10px; }
 .arrow { flex: none; background: none; border: 0; border-radius: 4px; padding: 0; width: 22px; height: 22px; cursor: pointer; color: var(--ink-2); }
 .arrow::before { content: "▸"; font-size: 19px; line-height: 22px; }
 [aria-expanded="true"].arrow::before, [aria-expanded="true"] > .arrow::before { content: "▾"; }
@@ -246,9 +272,8 @@ td.r.num { white-space: nowrap; }
 #recorded thead td { background: var(--surface-2); }
 #combined .inside thead td { background: var(--surface-2); border: 0; }
 #combined .inside table { font-size: 13px; background: var(--surface); border: 1px solid var(--line-soft); }
-.procs + .procs, .procs + .btn { margin-top: 10px; }
 .procs th, .procs td { padding: 4px 12px; }
-.owners .procs thead td { background: none; }
+.procs thead td { background: var(--surface-2); border: 0; }
 .procs td { overflow-wrap: anywhere; }
 .owners .group th { padding: 0; background: var(--surface-2); }
 .group button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%; background: none; border: 0; padding: 8px 12px; text-align: left; cursor: pointer; }
@@ -301,11 +326,22 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   #settingsSaid { top: 0; }
   html { scroll-padding-top: 0; }
 }
-/* The list is wider than a small window. Its last column, with the Stop buttons, stays in view. */
+/* Beside the details, the list leaves out what they show. */
+@media (max-width: 1699px) {
+  .beside .less { display: none; }
+  .beside .name { min-width: 150px; }
+  .beside .why { max-width: 130px; margin-left: auto; }
+}
+@media (max-width: 1359px) {
+  .beside .later { display: none; }
+  .beside .owners th, .beside .owners td { padding-left: 9px; padding-right: 9px; }
+}
+/* The details lie over the list. */
+@media (max-width: 1199px) {
+  .work.beside { grid-template-columns: minmax(0, 1fr); }
+  .details { position: fixed; top: 0; right: 0; bottom: 0; z-index: 5; width: min(460px, 100vw); max-height: none; border-width: 0 0 0 1px; border-radius: 0; box-shadow: -8px 0 24px rgb(0 0 0 / 0.2); }
+}
 @media (max-width: 1216px) {
-  .owners > thead > tr > :last-child, .owners > tbody > tr:not(.group):not(.inside) > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
-  .owners > thead > tr > :last-child { background: var(--surface-2); }
-  .procs tr > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line-soft); }
   .owners .why { max-width: 104px; }
   .facts.wide { grid-template-columns: max-content auto; justify-content: start; gap: 4px 24px; }
   .facts.wide dt, .facts.wide dd { grid-row: auto; }

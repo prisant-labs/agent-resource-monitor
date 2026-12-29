@@ -205,12 +205,14 @@ class Page(Case):
         s, now = of_kind(page, "session")[0], page["at_ms"]
         self.assertEqual((s["free"], s["free_estimated"], s["started_by"]), (ROOT["ws"] / 2 + KID["ws"] / 2, False, session(ROOT)["entrypoint"]))
         self.assertEqual(s["idle_ms"], now - 1 if session(ROOT)["status_at_ms"] == 1 else now - session(ROOT)["status_at_ms"])
+        self.assertEqual(s["status_at_ms"], session(ROOT)["status_at_ms"])
         self.assertEqual([p["commit"] for p in s["tree"]], [ROOT["priv"], KID["priv"]])
         self.assertEqual(s["age_ms"], now - machine.ft_to_ms(ROOT["start"]))
         self.assertEqual(page["idle_hours"], 24)
         self.files = [session(ROOT, status="busy", title="  ")]
         s, = of_kind(self.get(), "session")
         self.assertEqual((s["idle_ms"], [r["code"] for r in s["risks"]], s["label"]), (None, ["working"], "Untitled session"))
+        self.assertEqual(s["status_at_ms"], session(ROOT)["status_at_ms"], "also without a time of being idle")
 
     def test_what_the_page_offers_no_button_for(self):
         with contextlib.closing(store.connect(self.path)) as con:

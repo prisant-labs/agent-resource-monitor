@@ -31,7 +31,7 @@ RECENT = 12
 JOBS_SHOWN = 8            # of each server of the Codex plugin
 FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
          **{"/" + name: (name, "text/javascript") for name in (
-             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "record.js", "settings.js", "page.js")}}
+             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "record.js", "settings.js", "details.js", "page.js")}}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -192,7 +192,7 @@ class Monitor:
         if r["kind"] in ("session", "leftover"):
             s = r["session"] or {}
             since, start = s.get("status_at_ms"), there.procs[r["pids"][0]]["start"]
-            out |= {"folder": s.get("cwd"), "status": s.get("status"), "started_by": s.get("entrypoint"),
+            out |= {"folder": s.get("cwd"), "status": s.get("status"), "started_by": s.get("entrypoint"), "status_at_ms": since,
                     "idle_ms": max(0, now - since) if since and s.get("status") == "idle" else None,
                     "age_ms": max(0, now - machine.ft_to_ms(start)) if start else None}
         return out
