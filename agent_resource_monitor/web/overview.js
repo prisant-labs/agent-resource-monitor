@@ -9,7 +9,7 @@ const openLanes = new Set(); // the columns that show every row. Never stored
 const LANE = {
   one: ["One yes", "Idle sessions and leftovers."],
   two: ["A second yes", "Work can be lost. The question says what."],
-  never: ["Cannot be stopped", "Each one says why."],
+  never: ["Cannot be stopped", "Not as a whole. Each one says why."],
 };
 const LEFTOVER = "A leftover is a helper or a browser that has run for over 30 minutes although the program that started it has exited. " +
   "Often nothing needs it any more, but a running session may still be using it.";
@@ -41,10 +41,10 @@ function drawLane({ lane, total, few, rest }, most, explains) {
   return el("section", { class: "lane", "aria-label": name },
     el("header", {}, el("h3", {}, name, el("b", { class: "num" }, amount(total))), el("p", { class: "sub" }, text)),
     shown.length ? el("ol", {}, ...shown.map((r) => laneRow(r, lane, most)))
-      : rest.length ? null : el("p", { class: "empty" }, rank === "commit" ? "Nothing here." : page.cpu === null ? "Not known." : "Nothing here used the processor."),
+      : rest.length ? null : el("p", { class: "empty" }, rank === "commit" ? "Nothing here." : page.cpu === null ? "Not known." : page.rows.some((r) => list.laneOf(r) === lane && list.cpuUnknown(r)) ? "Nothing here is known to have used the processor." : "Nothing here used the processor."),
     rest.length ? el("button", { class: "btn small", type: "button", "data-hold": "more" + lane, "data-focus": "more" + lane, "aria-expanded": String(isOpen), onclick: () => {
       flip(openLanes, lane);
-      guarded(() => drawList(true));
+      drawList(true);
     } }, isOpen ? "Show only the largest" : "Show " + plain(rest.length) + " more, " + amount(left)) : null,
     explains ? el("p", { class: "note leftover" }, sign("leftovers"), LEFTOVER) : null);
 }
@@ -70,11 +70,11 @@ function showLanes({ still, order, nodes }) {
 }
 
 function laneNote() {
-  if (rank === "commit") return "Each column shows its largest rows: up to 80% of its committed memory, and at most " + list.FEW + ".";
+  if (rank === "commit") return "Each column shows its largest rows, until they reach 80% of its committed memory, and at most " + list.FEW + ".";
   if (page.cpu === null) return "Processor use is not known until the next sample.";
-  const unknown = page.rows.filter((r) => r.cpu === null).length;
+  const unknown = page.rows.filter(list.cpuUnknown).length;
   return "Share of the whole processor since the last sample, " + agoText(page.at_ms - page.recorder.last_ms) + ". All programs together: " + whole(page.cpu) +
-    ". Each column shows its busiest rows: up to 80% of its use, and at most " + list.FEW + ". Rows that used none are left out" +
+    ". Each column shows its busiest rows, until they reach 80% of its use, and at most " + list.FEW + ". Rows that used none are left out" +
     (unknown ? ", and so " + (unknown === 1 ? "is 1" : "are " + plain(unknown)) + " whose use is not known." : ".");
 }
 

@@ -169,6 +169,9 @@ const list = (() => {
   // The server decided it. A row that can never be stopped comes without risks.
   const laneOf = (r) => (r.problems.length ? "never" : r.risks.length ? "two" : "one");
 
+  // A row adds up its processes, and comes to 0 when no figure of any of them is known.
+  const cpuUnknown = (r) => r.cpu === null || r.tree.every((p) => p.cpu === null);
+
   // The rows by what a stop would need: one yes, a second one, or never. Each column has its few largest
   // rows and the rest. Rows without a figure, or with 0, are in neither. `held` is what lanesPlaced()
   // gave for the last drawing: what was shown then stays where it was, and nothing new is shown.
@@ -201,7 +204,7 @@ const list = (() => {
   // Where each row stands now, to keep it there.
   const placed = (groups) => groups.flatMap((g) => g.items.map((item) => ({ id: id(item.row), group: [g.key, g.name, g.path] })));
 
-  return { APPS, KIND, FEW, id, folderName, state, active, folders, arrange, placed, lanes, lanesPlaced, mostly, branch, UNNAMED };
+  return { APPS, KIND, FEW, id, folderName, state, active, folders, arrange, placed, laneOf, lanes, lanesPlaced, cpuUnknown, mostly, branch, UNNAMED };
 })();
 
 if (typeof module !== "undefined") module.exports = list;

@@ -165,6 +165,9 @@ const tests = {
     assert.deepEqual(show(list.lanes(now, "commit", list.lanesPlaced(got))), show(got), "also the next time");
     assert.deepEqual(show(list.lanes(now, "commit"))[0], [["new", "d"], ["c", "a"]], "sorted again, they move");
   },
+  "a sum of unknown figures is not known, although it says 0"() {
+    assert.deepEqual([[null, [null]], [0, [null, null]], [0, [null, 0]], [2, [2]]].map(([cpu, parts]) => list.cpuUnknown({ cpu, tree: parts.map((c) => ({ cpu: c })) })), [true, true, false, false]);
+  },
   "the program that uses the most of the processor, all of its processes together"() {
     const q = (name, cpu) => ({ name, cpu });
     assert.equal(list.mostly([q("claude.exe", 5), q("node.exe", 3), q("node.exe", 4), q("cmd.exe", null)]), "node.exe");

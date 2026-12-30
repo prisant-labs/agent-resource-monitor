@@ -87,7 +87,7 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
 - To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Only these and what is below them can then be stopped. A row such as `python.exe` also holds programs of the user, and is then refused.
 - `origins.py` never changes an owner, its label or its processes. A stop, the never-stop list and the history hang on them.
-- Everything with a Stop button is drawn in `drawList`, before `listed` is set. A change that can move one goes through `steady` or `guarded`.
+- Everything with a Stop button is drawn in `drawList`, before `listed` is set. A click of the mouse on one counts only when the mouse moved onto it, see the end of `details.js`. Do not work around that.
 - `capture.py` never takes `Monitor.lock` and never opens the database, so that neither a reading nor a stop waits for a recording.
 - `demo/index.html` is built. After a merge conflict in it, build it again instead of resolving it.
 - The demo has to come out the same on every PC. `demo/pc.py` uses fixed random numbers, and no sine or logarithm.

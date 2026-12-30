@@ -40,7 +40,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
-- A refresh could move another Stop button under a pointer that rests on one, for example when the process below it had ended. The page now holds it in place, or ignores the click until the pointer moves.
+- A refresh could move another Stop button under a pointer that rests on one, for example when the process below it had ended. The page now holds it in place. A click of the mouse also counts only when the mouse was moved onto that button.
 - When a newer reading could not be drawn, the older list stayed on the page, but its Stop buttons named the newer reading. The check before a stop then compared with something you had not seen. They now name the reading that the list shows.
 
 ## [0.6.0] - 2026-12-26

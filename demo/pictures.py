@@ -248,6 +248,107 @@ def check_slips(p):
     p.evaluate("() => { getSelection().removeAllRanges(); scrollTo(0, 0); return load(true); }")
 
 
+def check_aim(p):
+    """A click of the mouse stops only what the mouse moved onto, whatever brought another Stop button under it."""
+    size = p.viewport_size
+    p.set_viewport_size({"width": 1500, "height": 900})
+    under = "([x, y]) => document.elementFromPoint(x, y)?.closest('[data-stop]')?.dataset.focus || ''"
+
+    def fresh(tab):
+        p.mouse.move(0, 0)
+        p.click("#tab-" + tab)
+        p.mouse.move(0, 0)
+        p.evaluate("() => { document.activeElement.blur(); scrollTo(0, 0); return load(true); }")
+
+    def rest(button):
+        button.scroll_into_view_if_needed()
+        box = button.bounding_box()
+        at = [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2]
+        p.mouse.move(*at)
+        return at, p.evaluate(under, at)
+
+    def ignored(what, at, was):
+        """Another Stop button lies there now. A click on it asks nothing and leaves the focus alone, until the mouse moves."""
+        now = p.evaluate(under, at)
+        need("Another Stop button came there after " + what, bool(now) and now != was, True)
+        p.wait_for_timeout(50)
+        p.mouse.down()
+        p.mouse.up()
+        p.wait_for_timeout(100)
+        need("A click after " + what, (p.is_visible("#ask"), p.evaluate("document.activeElement.hasAttribute('data-stop')")), (False, False))
+        p.mouse.move(at[0] + 1, at[1])
+        p.mouse.down()
+        p.mouse.up()
+        p.wait_for_selector("#ask[open]")
+        p.keyboard.press("Escape")
+        p.wait_for_selector("#ask", state="hidden")
+
+    fresh("processes")
+    # A row whose place the next one takes, with a Stop button of its own.
+    pair = p.evaluate("""() => {
+      const rows = [...document.querySelectorAll(".owners > tbody > tr[data-hold]")], fits = (r) => r && r.querySelector("[data-stop]");
+      return rows.findIndex((r, i) => fits(r) && fits(rows[i + 1]) && Math.abs(r.offsetHeight - rows[i + 1].offsetHeight) < 3);
+    }""")
+    at, was = rest(p.locator(".owners > tbody > tr[data-hold]").nth(pair).locator("[data-stop]"))
+    p.evaluate("(id) => { document.activeElement.blur(); page.rows = page.rows.filter((r) => 'stop' + list.id(r) !== id); drawList(); }", was)
+    ignored("a drawing without its row", at, was)
+    fresh("overview")
+    at, was = rest(p.locator("#lanes .lane").nth(1).locator("[data-stop]").nth(1))
+    p.evaluate("(id) => { document.activeElement.blur(); page.rows = page.rows.filter((r) => 'stoplane' + list.id(r) !== id); sortLanes(); }", was)
+    ignored("a drawing of the columns without its row", at, was)
+    apart = """(part) => { const [a, b] = [...document.querySelectorAll(part + " [data-stop]")].slice(2, 4).map((n) => n.getBoundingClientRect().top); return b - a; }"""
+    fresh("processes")
+    at, was = rest(p.locator(".owners [data-stop]").nth(2))
+    p.evaluate("(by) => { document.activeElement.blur(); scrollBy(0, by); }", p.evaluate(apart, ".owners"))
+    p.wait_for_timeout(200)
+    ignored("a scroll that nobody asked for", at, was)
+    # The wheel is how a person aims without moving the mouse.
+    fresh("processes")
+    at, was = rest(p.locator(".owners [data-stop]").nth(2))
+    p.mouse.wheel(0, p.evaluate(apart, ".owners"))
+    p.wait_for_timeout(700)
+    need("The wheel brought another Stop button there", p.evaluate(under, at) not in ("", was), True)
+    p.mouse.down()
+    p.mouse.up()
+    p.wait_for_timeout(100)
+    need("A click after the wheel asks", p.is_visible("#ask"), True)
+    p.keyboard.press("Escape")
+    p.wait_for_selector("#ask", state="hidden")
+    # The question closes, and a Stop button of the page lies where its own button was.
+    fresh("processes")
+    p.locator(".owners [data-stop]").first.click()
+    p.wait_for_selector("#ask[open]")
+    box = p.locator("#askCancel").bounding_box()
+    at = [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2]
+    p.evaluate("""([x, y]) => { const b = document.querySelectorAll(".owners [data-stop]")[4]; b.id = "there"; b.style.cssText = "position: fixed; left: " + (x - 25) + "px; top: " + (y - 12) + "px"; }""", at)
+    p.mouse.move(*at)
+    p.mouse.down()
+    p.mouse.up()
+    p.wait_for_selector("#ask", state="hidden")
+    p.evaluate("() => document.activeElement.blur()")
+    ignored("the question closed", at, "")
+    # Two drawings in one go, before the browser has noticed what the pointer rests on.
+    fresh("processes")
+    row = p.locator(".owners > tbody > tr").nth(20)
+    row.scroll_into_view_if_needed()
+    p.evaluate("scrollBy(0, 300)")
+    box = row.bounding_box()
+    p.mouse.move(box["x"] + 60, box["y"] + box["height"] / 2)
+    got = p.evaluate("""() => {
+      const held = underPointer().closest("[data-hold]").dataset.hold, out = [];
+      for (let i = 0; i < 3; i++) {
+        const first = document.querySelector(".owners tr[data-hold]").dataset.hold;
+        page.rows = page.rows.filter((r) => list.id(r) !== first);
+        steady(() => drawList(true));
+        out.push(underPointer().closest("[data-hold]").dataset.hold === held);
+      }
+      return out;
+    }""")
+    need("The row under the pointer through three drawings at once", got, [True] * 3)
+    fresh("processes")
+    p.set_viewport_size(size)
+
+
 def check_details(p):
     """The details with the mouse and with the keyboard alone, over the list in a small window, and after the row has ended."""
     title = "document.querySelector('#details h2')?.textContent"
@@ -388,7 +489,7 @@ def check_lanes(p):
     button = p.locator("#lanes .lane").first.locator("[data-stop]").first.bounding_box()
     spot = (button["x"] + button["width"] / 2, head["y"] + 4)
     p.mouse.move(*spot)
-    p.evaluate("""(far) => guarded(() => { document.getElementById("lanes").style.marginTop = -far + "px"; })""", button["y"] + button["height"] / 2 - spot[1])
+    p.evaluate("""(far) => { document.getElementById("lanes").style.marginTop = -far + "px"; }""", button["y"] + button["height"] / 2 - spot[1])
     need("A Stop button came under the pointer", bool(p.evaluate(under, list(spot))), True)
     p.mouse.down()
     p.mouse.up()
@@ -727,6 +828,7 @@ def check_demo(browser, address):
     need("Rows after stopping a part", state()[1], rows - 1)
 
     check_lanes(p)
+    check_aim(p)
     check_combined(p)
     check_details(p)
     check_slips(p)
