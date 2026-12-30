@@ -17,6 +17,9 @@ All notable changes to this project are documented in this file. The format foll
 - The time of the last reading and what this tool itself uses are always at the top.
 - **Settings** is a page. A value that differs from its default has a button that sets it back. How long history and titles are kept and the never-stop list have none, because a reset could delete something or take a protection away.
 - **About** shows the version and links to the code, the safety model, the changelog and the licence.
+- **What would a stop need?** The start page sorts everything into three columns: one yes, a second yes, and what cannot be stopped. Each column shows the few rows that hold most of its memory, or use most of the processor. A name leads to its details, and Stop asks the same question as in the list.
+- Leftovers explain themselves, on the start page and in their details.
+- The message about a slowdown has a button that leads to the short recording.
 - **Details beside the list:** a click on a row shows its figures, folder, charts, tools and processes next to the list, and no longer inside it. The arrow keys, Enter and Escape work there too.
 - The list shows when each row was started and when it was last active, and sorts by both.
 - A switch for the theme: light, dark or as Windows. The page remembers it. It now needs Chrome or Edge 123, Firefox 120, or a newer version.
@@ -25,6 +28,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Changed
 
 - **New colours:** Claude is orange, Codex and ChatGPT are two shades of green, browsers are blue and leftovers are magenta. A colour now stands for an app only. What is chosen or at work, and the small charts, are in the colour of the text.
+- **Busiest now** became the ranking by processor of the three columns. **ChatGPT and Codex together** is closed until you open it.
 - The tab **Now** became two pages. **Overview** shows how full the memory is, and **Processes** has the list with the Stop buttons.
 - The first start of this version upgrades the history file, and an older version cannot open it afterwards. To be able to go back, turn off **Record history**, close the screen, and copy the folder `~/.agent-resource-monitor` first.
 - **Stop** is quiet in the list. It turns red where the pointer, the focus or the choice is, and in the details.

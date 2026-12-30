@@ -89,6 +89,7 @@ function drawDetails(hits) {
     r.problems.length ? el("ul", { class: "cautions" }, ...r.problems.map((p) => el("li", {}, p))) : stopButton(r, "part"),
     el("dl", { class: "facts" }, ...facts.map(([name, value]) => el("div", { title: name === "Last active" ? ACTIVE_NOTE : null }, el("dt", {}, name), el("dd", { class: "num" }, value)))),
     where(r) ? el("p", { class: "where" }, where(r)) : null,
+    r.kind === "leftover" ? el("p", { class: "note" }, LEFTOVER) : null,
     el("p", { class: "note" }, "Working sets count shared pages in each process."),
     rowCharts(r, list.id(r)), ...(r.helpers ? drawHelpers(r.helpers) : []), ...drawProcesses(r, hits)];
 }
@@ -132,25 +133,42 @@ document.addEventListener("keydown", (e) => {
 // ---------- holding still ----------
 
 let slipped = false;      // something else may lie under the pointer now, and the pointer has not moved since
+let pointer = null;       // where it was last seen, as [x, y]
+
+// The Stop button that lies under the pointer, by its name.
+const stopUnder = () => (pointer && document.elementFromPoint(...pointer)?.closest("[data-stop]")?.dataset.focus) || "";
+
+// Draw. When that brings another Stop button under a resting pointer, a click on it does nothing until the pointer moves.
+function guarded(draw) {
+  const was = stopUnder();
+  try {
+    draw();
+  } finally {
+    const now = stopUnder();
+    if (now && now !== was) slipped = true;
+  }
+}
 
 // Draw, and bring what is under the pointer back to it. Something above may have grown or gone, and the
 // next click must not land on the button of another process. Where that cannot be done, a click on
 // a Stop button does nothing until the pointer moves.
 function steady(draw) {
-  const panel = $("details"), box = panel.matches(":hover") ? panel : $("list");
-  const pointed = [...box.querySelectorAll("[data-hold]:hover")].pop(), was = pointed && pointed.getBoundingClientRect().top;
-  try {
-    draw();
-  } finally {  // also after an error, which can leave a part of the page changed
-    if (pointed && !hold(box, pointed.dataset.hold, was)) slipped = true;
-  }
+  const box = ["details", "lanes"].map($).find((part) => part.matches(":hover")) || $("list");
+  const pointed = [...box.querySelectorAll("[data-hold]:hover")].pop(), was = pointed && pointed.getBoundingClientRect();
+  guarded(() => {
+    try {
+      draw();
+    } finally {  // also after an error, which can leave a part of the page changed
+      if (pointed && !hold(box, pointed.dataset.hold, was)) slipped = true;
+    }
+  });
 }
 
 function hold(box, name, was) {
   const now = [...box.querySelectorAll("[data-hold]")].find((n) => n.dataset.hold === name);
   if (!now) return false;
-  const off = () => now.getBoundingClientRect().top - was;
-  if (box === $("list")) scrollBy(0, off());
+  const off = () => now.getBoundingClientRect().top - was.top;
+  if (box !== $("details")) scrollBy(0, off());
   else {
     // At either end the details cannot scroll any further without more space. The next drawing takes it away again.
     const inner = box.firstElementChild;
@@ -158,11 +176,14 @@ function hold(box, name, was) {
     box.scrollTop += off();
     if (off() < 0) inner.style.marginTop = -off() + "px";
   }
-  return Math.abs(off()) < 2;
+  return Math.abs(off()) < 2 && Math.abs(now.getBoundingClientRect().left - was.left) < 2;  // it can also be in another column now
 }
 
 for (const type of ["pointermove", "pointerdown"]) {
-  document.addEventListener(type, (e) => { if (type === "pointermove" || e.pointerType !== "mouse") slipped = false; }, true);
+  document.addEventListener(type, (e) => {
+    pointer = [e.clientX, e.clientY];
+    if (type === "pointermove" || e.pointerType !== "mouse") slipped = false;
+  }, true);
 }
 // A key gives no detail. The second click of a double click may meet a button that the first one brought there.
 document.addEventListener("click", (e) => {

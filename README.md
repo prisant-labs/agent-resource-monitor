@@ -124,8 +124,9 @@ If something fails, the command prints the reason, and `collector.log` in `~/.ag
 
 The pages are on the left. The time of the last reading and what this tool itself uses are always at the top.
 
-**Overview** shows how full the memory is, what is busiest, and three things to open from there:
+**Overview** shows how full the memory is. Below that:
 
+- **What would a stop need?** Three columns say it for every row: one yes, a second yes because work can be lost, or no stop at all, with the reason. Each column shows its few largest rows, by memory or by processor, and the rest after a click. A name leads to its details. While the pointer is in the columns, the rows keep their places.
 - **One block for each session** shows where the memory of your sessions goes. A click leads to the row.
 - **ChatGPT and Codex together** adds up everything of theirs, in whichever rows it is: the desktop app, Codex that a Claude session started, Codex in a terminal, and Codex whose launcher is not known. It shows how many copies of each tool Codex started, what they cost, and which of them used the processor since the last sample. It is for reading only. A button leads to each row.
 - **Record 30 seconds** looks once a second at the processor, paging, the disks, and what each program reads and writes. Start it while the PC is slow. It shows what happened in the same seconds, which rows did the most, and which tools of Codex showed no change. It does not say what caused it. It is kept in memory for 10 minutes only.

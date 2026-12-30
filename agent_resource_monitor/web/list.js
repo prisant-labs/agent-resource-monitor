@@ -161,10 +161,47 @@ const list = (() => {
     return { groups: all, shown: shown.length, total: rows.length, counts };
   }
 
+  // ---------- what a stop would need ----------
+
+  const ENOUGH = 0.8;  // a column shows its largest rows up to this share of the whole,
+  const FEW = 8;       // and never more than this many
+  const LANES = ["one", "two", "never"];
+  // The server decided it. A row that can never be stopped comes without risks.
+  const laneOf = (r) => (r.problems.length ? "never" : r.risks.length ? "two" : "one");
+
+  // The rows by what a stop would need: one yes, a second one, or never. Each column has its few largest
+  // rows and the rest. Rows without a figure, or with 0, are in neither. `held` is what lanesPlaced()
+  // gave for the last drawing: what was shown then stays where it was, and nothing new is shown.
+  function lanes(rows, by, held) {
+    const order = compare({ by, down: true }), value = SORT[by], was = new Map((held || []).map((h, i) => [h.lane + "|" + h.id, { ...h, i }]));
+    return LANES.map((lane) => {
+      const before = (r) => was.get(lane + "|" + id(r)), at = (r) => before(r)?.i ?? was.size;
+      const all = rows.filter((r) => laneOf(r) === lane && value(r) > 0).sort((a, b) => at(a) - at(b) || order(a, b));
+      const total = all.reduce((sum, r) => sum + value(r), 0);
+      let sum = 0;
+      const few = all.filter((r, i) => {
+        if (held) return Boolean(before(r)?.few);
+        const wanted = i < FEW && sum < ENOUGH * total;
+        sum += value(r);
+        return wanted;
+      });
+      return { lane, total, few, rest: all.filter((r) => !few.includes(r)) };
+    });
+  }
+
+  const lanesPlaced = (now) => now.flatMap((l) => [...l.few.map((r) => ({ id: id(r), lane: l.lane, few: true })), ...l.rest.map((r) => ({ id: id(r), lane: l.lane, few: false }))]);
+
+  // The name of the program that uses the most of the processor among some processes.
+  function mostly(tree) {
+    const by = new Map();
+    for (const p of tree) by.set(p.name, (by.get(p.name) || 0) + (p.cpu || 0));
+    return [...by].reduce((best, one) => (one[1] > best[1] ? one : best))[0];
+  }
+
   // Where each row stands now, to keep it there.
   const placed = (groups) => groups.flatMap((g) => g.items.map((item) => ({ id: id(item.row), group: [g.key, g.name, g.path] })));
 
-  return { APPS, KIND, id, folderName, state, active, folders, arrange, placed, branch, UNNAMED };
+  return { APPS, KIND, FEW, id, folderName, state, active, folders, arrange, placed, lanes, lanesPlaced, mostly, branch, UNNAMED };
 })();
 
 if (typeof module !== "undefined") module.exports = list;

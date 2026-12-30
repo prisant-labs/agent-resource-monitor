@@ -298,7 +298,7 @@ class LikeTheRealTool(unittest.TestCase):
                 self.assertEqual((answer["outcome"], answer["ended"], answer["problems"]), ("stopped", len(tree), []))
                 self.assertAlmostEqual(answer["commit_mb"], sum(p["commit"] for p in tree), delta=3)
                 about = ("kind", "key", "label", "commit", "ram", "cpu", "tree", "free", "free_estimated", "problems", "risks", "cautions", "others")
-                for part, slack in (("memory", 25), ("groups", 8), ("busiest", 1)):
+                for part, slack in (("memory", 25), ("groups", 8)):
                     self.alike(demo[part], tool[part], part, slack)
                 self.together(demo["combined"], tool["combined"])
                 left = {stop.ident(r): self.without_never(r) for r in tool["rows"]}

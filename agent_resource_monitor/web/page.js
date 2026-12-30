@@ -114,7 +114,7 @@ function drawAbout() {
 const COLUMNS = 9;
 
 function stopButton(t, place) {
-  return el("button", { class: place ? "btn stop main" : "btn small stop", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + (place || "") + list.id(t),
+  return el("button", { class: place === "part" ? "btn stop main" : "btn small stop", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + (place || "") + list.id(t),
     "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, listed) }, "Stop…");
 }
 
@@ -184,10 +184,11 @@ function drawGroup(g, number) {
   g.path ? el("span", { class: "sub" }, g.path) : null)));
 }
 
+// The list, the details and the columns of the start page, which all have Stop buttons.
 // `hold` keeps the rows where they are, so that no other Stop button moves under the pointer.
 function drawList(hold) {
   const focused = document.activeElement && document.activeElement.dataset.focus;
-  const inside = ["details", "list"].find((id) => $(id).contains(document.activeElement));
+  const inside = ["details", "list", "lanes"].find((id) => $(id).contains(document.activeElement));
   for (const r of page.rows) r.active = list.active(r, page.at_ms, lines && lines.active[list.id(r)]);
   const now = list.arrange(page.rows, { ...view, folder }, $("search").value, sort, page.idle_hours, hold ? order : null);
   order = list.placed(now.groups);
@@ -205,19 +206,21 @@ function drawList(hold) {
   const bodies = now.groups.map((g, i) => el("tbody", { id: grouped ? "group" + i : null }, grouped ? drawGroup(g, i) : null,
     ...(grouped && closedGroups().has(groupId(g)) ? [] : g.items.map(drawRow))));
   const hits = chosen && names() && now.groups.flatMap((g) => g.items).find((item) => isChosen(item.row));
-  // Everything is made before any of it is shown, so that an error leaves both parts at the older reading.
+  // Everything is made before any of it is shown, so that an error leaves every part at the older reading.
   const panel = chosen && el("div", {}, ...drawDetails(hits ? hits.hits : []).filter(Boolean));
   const rows = now.shown ? el("table", { class: "owners" },
     el("thead", {}, el("tr", {}, head("Name"), head("Status"), sortHead("Started", "started", true, "less"), sortHead("Last active", "active", false, "later"), el("th", { scope: "col", class: "r less" }, "Processes"),
       sortHead("Committed", "commit"), sortHead("CPU", "cpu"), sortHead("Would free", "free", true, "less"), head("Stop", true))), ...bodies)
     : el("p", { class: "empty" }, "Nothing matches.");
+  const columns = makeLanes();
   $("list").replaceChildren(rows);
   $("details").replaceChildren(...(panel ? [panel] : []));
   $("details").hidden = !panel;
   $("work").classList.toggle("beside", Boolean(panel));
+  showLanes(columns);
   listed = page.id;  // only now, so that a Stop button never sends a newer number than its row shows
   // When its row is gone, the focus must not land on another row's button.
-  if (!again(focused) && inside) $(inside === "details" && panel ? "details" : "list").focus({ preventScroll: true });
+  if (!again(focused) && inside) $(inside === "details" && !panel ? "list" : inside).focus({ preventScroll: true });
 }
 
 // Give the keyboard focus back to the button that was drawn again.
@@ -313,7 +316,7 @@ const unseen = (s) => (s.why !== "ram" && s.unowned >= 10
 function drawSlow() {
   const s = page.slowdowns.find((x) => x.running);
   $("slow").hidden = !s;
-  if (!s) return $("slow").replaceChildren();
+  if (!s) return $("slowText").replaceChildren();
   const [main, ...others] = s.causes;
   const lines = [el("p", {}, el("b", {}, "Slow since " + clock(s.start_ms) + "."),
     main ? " Main cause: " + causeName(main) + ", " + causeShare(main) + "." : s.sampled ? " No single program stands out." : " The cause is not known yet.",
@@ -322,18 +325,7 @@ function drawSlow() {
   if (owner) lines.push(el("p", {}, owner));
   if (others.length) lines.push(el("p", {}, "Also: " + others.map((c) => causeName(c) + ", " + causeShare(c)).join("; ") + "."));
   if (unseen(s)) lines.push(el("p", {}, unseen(s)));
-  return $("slow").replaceChildren(...lines);
-}
-
-function drawBusiest() {
-  const since = page.recorder.last_ms === null ? null : page.at_ms - page.recorder.last_ms;
-  $("busiestNote").textContent = page.cpu === null ? "Processor use is not known until the next sample."
-    : "Share of the whole processor since the last sample, " + agoText(since) + ". All programs together: " + whole(page.cpu) + ".";
-  $("busiest").replaceChildren(...page.busiest.map((b) => {
-    const known = ["session", "leftover"].includes(b.kind) ? OWNER[b.kind] + ", mostly " + b.program : "";
-    return el("li", {}, el("div", { class: "num" }, pct(b.cpu)), el("div", { class: "title" }, b.name),
-      known ? el("div", { class: "sub" }, known) : null);
-  }));
+  return $("slowText").replaceChildren(...lines);
 }
 
 function slowCauses(s) {
@@ -402,7 +394,7 @@ function redraw() {
   drawSlowdowns();
   drawActivity();
   if ($("recordPart").hidden) followRecording(api.recording);  // one may run already, started before a reload
-  for (const id of ["busiestPart", "recordPart", "listPart", "activityPart"]) $(id).hidden = false;
+  for (const id of ["recordPart", "listPart", "activityPart"]) $(id).hidden = false;
   tick();
 }
 
@@ -419,7 +411,6 @@ function drawAll() {
   drawFolders();
   again(focused);
   if (!rush) drawProtected();  // otherwise the list changed since, and another reading follows
-  drawBusiest();
   drawListNote();
   // The list itself has the focus after "Sort again", which must not hold the order at once.
   const busyHere = ["list", "details", "resort"].some((id) => $(id).matches(":hover") || $(id).contains(document.activeElement)) &&
@@ -701,4 +692,5 @@ setInterval(tick, 5_000);
 startHistory();
 startSettings();
 startRecord();
+startOverview();
 load(false);

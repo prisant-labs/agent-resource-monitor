@@ -64,9 +64,9 @@ def take(browser):
             page.screenshot(path=str(IMAGES / ("%s-%s.png" % (name, mode))), full_page=True, **of)
         page.clock.set_fixed_time(CLOCK)
         page.goto(build.PAGE.as_uri())
-        page.wait_for_selector("#barPanel")
+        page.wait_for_selector("#lanes .lane")
         page.add_style_tag(content=".demo { display: none !important; } .top { position: static !important; } :focus-visible { outline: none !important; } #ask::backdrop { background: var(--surface); }")
-        shot("overview", clip=_part(page, ".top", "#barPanel"))
+        shot("overview", clip=_part(page, ".top", "#lanes"))
 
         page.click("#tab-processes")
         page.wait_for_selector(".owners")
@@ -310,6 +310,131 @@ def check_details(p):
     p.evaluate("() => load(true)")
 
 
+def check_lanes(p):
+    """The columns of the start page: what they show, how they lead to a row, and that they hold still."""
+    size = p.viewport_size
+    p.set_viewport_size({"width": 1600, "height": 900})
+    p.mouse.move(0, 0)
+    p.click("#tab-overview")
+    p.evaluate("() => { scrollTo(0, 0); return load(true); }")
+    figures = """() => [...document.querySelectorAll("#lanes .lane")].map((l) => [l.querySelector("h3").firstChild.textContent, l.querySelectorAll("li").length, l.querySelectorAll("[data-stop]").length])"""
+    for by in ("cpu", "commit"):
+        p.click("#rank [data-rank=%s]" % by)
+        got = p.evaluate(figures)
+        need("The columns by " + by, [name for name, _, _ in got], ["One yes", "A second yes", "Cannot be stopped"])
+        need("Every column has rows, and all but the last have a Stop button on each", [n > 0 and stops == (0 if i == 2 else n) for i, (_, n, stops) in enumerate(got)], [True] * 3)
+        need("The rows are in the column that the server decided", p.evaluate("""() => page.rows.every((r) => {
+          const at = document.querySelector("#lanes li[data-hold='" + CSS.escape(list.id(r)) + "']"), lane = [...document.querySelectorAll("#lanes .lane")].indexOf(at && at.closest(".lane"));
+          return !at || lane === (r.problems.length ? 2 : r.risks.length ? 1 : 0);
+        })"""), True)
+        need("Each unknown figure is named", "whose use is not known" in p.text_content("#lanesNote") or p.evaluate("page.rows.every((r) => r.cpu !== null)") or by == "commit", True)
+    more = p.locator("[data-focus=moreone]")
+    before = p.locator("#lanes .lane").first.locator("li").count()
+    more.focus()
+    p.keyboard.press("Enter")
+    after = p.locator("#lanes .lane").first.locator("li").count()
+    need("The rest of a column, opened with a key", (after > before, more.get_attribute("aria-expanded"), p.evaluate("document.activeElement.dataset.focus")), (True, "true", "moreone"))
+    p.keyboard.press("Enter")
+    need("Leftovers explain themselves", p.locator("#lanes .leftover").count(), 1)
+    need("No tick boxes", p.locator("#lanes input").count(), 0)
+
+    # A refresh changes sizes, adds a row and takes one away. What the pointer rests on stays.
+    stop = p.locator("#lanes .lane").first.locator("[data-stop]").nth(2)
+    stop.scroll_into_view_if_needed()
+    box = stop.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    p.mouse.move(x, y)
+    under = "([x, y]) => document.elementFromPoint(x, y).closest('[data-stop]')?.dataset.focus"
+    was = p.evaluate(under, [x, y])
+    change = """async (how) => {
+      const real = api.page, rows = [...document.querySelectorAll("#lanes .lane:first-child li")].map((li) => li.dataset.hold);
+      api.page = async (fresh) => {
+        const next = await real(fresh), find = (id) => next.rows.find((r) => list.id(r) === id);
+        if (how === "sizes") {
+          find(rows[0]).commit = 1;
+          find(rows[rows.length - 1]).commit = 90000;
+          next.rows.push({ ...find(rows[1]), key: "new-one", commit: 80000 });
+        }
+        if (how === "gone") next.rows = next.rows.filter((r) => list.id(r) !== rows[2]);
+        if (how === "moves") find(rows[2]).risks = [{ code: "working", text: "It is working." }];
+        return next;
+      };
+      await load(true);
+      api.page = real;
+    }"""
+    p.evaluate(change, "sizes")
+    need("The Stop button under the pointer after a refresh", (bool(was), p.evaluate(under, [x, y])), (True, was))
+    need("The new row waits", (p.locator("#lanes li[data-hold$='|new-one']").count(), p.is_visible("#lanesResort")), (0, True))
+    p.click("#lanesResort")
+    need("Sorted again, it is there", p.locator("#lanes li[data-hold$='|new-one']").count(), 1)
+    for how in ("gone", "moves"):
+        p.mouse.move(0, 0)
+        p.evaluate("() => { document.activeElement.blur(); scrollTo(0, 0); return load(true); }")
+        p.mouse.move(x, y + 1)
+        stop = p.locator("#lanes .lane").first.locator("[data-stop]").nth(2)
+        stop.scroll_into_view_if_needed()
+        box = stop.bounding_box()
+        p.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        p.evaluate(change, how)
+        p.mouse.down()
+        p.mouse.up()
+        p.wait_for_timeout(150)
+        need("What a click meets when the row under it is %s" % how, p.is_visible("#ask"), False)
+
+    p.mouse.move(0, 0)
+    p.evaluate("() => { document.activeElement.blur(); scrollTo(0, 0); return load(true); }")
+    # Something above goes, and brings a Stop button under a pointer that rests on no row.
+    head = p.locator("#lanes .lane header").first.bounding_box()
+    button = p.locator("#lanes .lane").first.locator("[data-stop]").first.bounding_box()
+    spot = (button["x"] + button["width"] / 2, head["y"] + 4)
+    p.mouse.move(*spot)
+    p.evaluate("""(far) => guarded(() => { document.getElementById("lanes").style.marginTop = -far + "px"; })""", button["y"] + button["height"] / 2 - spot[1])
+    need("A Stop button came under the pointer", bool(p.evaluate(under, list(spot))), True)
+    p.mouse.down()
+    p.mouse.up()
+    p.wait_for_timeout(100)
+    need("It does nothing until the pointer moves", p.is_visible("#ask"), False)
+    p.mouse.move(spot[0] + 2, spot[1])
+    p.mouse.down()
+    p.mouse.up()
+    p.wait_for_selector("#ask[open]")
+    p.keyboard.press("Escape")
+    p.wait_for_selector("#ask", state="hidden")
+    p.evaluate("() => { document.getElementById('lanes').style.marginTop = ''; }")
+
+    # A message appears above, at the top of the page, where the browser itself does not make up for it.
+    p.set_viewport_size({"width": 1600, "height": 1100})
+    p.mouse.move(0, 0)
+    p.evaluate("() => { document.activeElement.blur(); scrollTo(0, 0); return load(true); }")
+    box = p.locator("#lanes .lane").first.locator("[data-stop]").first.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    p.mouse.move(x, y)
+    was = p.evaluate(under, [x, y])
+    p.evaluate("(said) => notice(said)", "Something happened. " * 30)
+    need("The Stop button under the pointer when a message appears above it", (bool(was), p.evaluate(under, [x, y])), (True, was))
+    p.evaluate("() => notice('')")
+
+    p.mouse.move(0, 0)
+    title = p.locator("#lanes .pick").first
+    name = title.text_content()
+    title.focus()
+    p.keyboard.press("Enter")
+    need("A name leads to its details", (p.is_visible("#processes"), p.evaluate("document.querySelector('#details h2').textContent").endswith(name)), (True, True))
+    p.keyboard.press("Escape")
+    if p.is_visible("#slowRecord"):
+        p.click("#slowRecord")
+        need("The message leads to the recording and starts nothing", (p.evaluate("document.activeElement.id"), p.is_visible("#recordCancel")), ("recordStart", False))
+    for unknown in (True, False):
+        p.evaluate("""(unknown) => { window.realPage = window.realPage || api.page; const real = window.realPage;
+          api.page = !unknown ? real : async (fresh) => { const next = await real(fresh); next.cpu = null; next.rows.forEach((r) => { r.cpu = null; }); return next; };
+          document.querySelector("#rank [data-rank=" + (unknown ? "cpu" : "commit") + "]").click();
+          return load(true); }""", unknown)
+        need("The columns while processor use is not known", p.locator("#lanes .empty", has_text="Not known.").count(), 3 if unknown else 0)
+    p.click("#tab-processes")
+    p.set_viewport_size(size)
+    p.evaluate("() => { scrollTo(0, 0); return load(true); }")
+
+
 def set_number(p, key, value):
     was = p.locator("#tabs [aria-selected=true]").get_attribute("id")
     p.click("#tab-settings")
@@ -333,6 +458,8 @@ ASTRAY = """() => {
 def check_combined(p):
     """ChatGPT and Codex together: it leads to a row of the list, keeps the focus, and stops nothing."""
     p.click("#tab-overview")
+    need("The summary is closed at first, and says how much it is", (p.is_visible("#combinedFacts"), "GB" in p.text_content("#combinedSum")), (False, True))
+    p.click("#combinedMore > summary")
     before = p.viewport_size
     for width in (390, 640, 800, 1000, 1180):
         p.set_viewport_size({"width": width, "height": 800})
@@ -451,7 +578,7 @@ def check_recording(browser, address):
 def check_listed(p):
     """When a newer page cannot be drawn, the old list stays. Its Stop buttons have to name the page that they show."""
     got = p.evaluate("""async () => {
-      const real = { page: api.page, ask: api.ask, cancel: api.cancel, drawRow, drawDetails }, out = [];
+      const real = { page: api.page, ask: api.ask, cancel: api.cancel, drawRow, drawDetails, laneRow }, out = [];
       const row = page.rows.find((r) => r.label === "Speed up the search page"), key = list.id(row);
       const button = (part) => [...document.querySelectorAll("#list [data-stop], #details [data-stop]")].find((b) =>
         part ? b.dataset.focus.startsWith("stop" + key + "|") : b.dataset.focus === "stop" + key);
@@ -470,6 +597,10 @@ def check_listed(p):
         document.querySelector("#details .main").click();
         said.push(asking.page);
         await closed();
+        const place = document.querySelector("#lanes li[data-hold='" + CSS.escape(key) + "']");
+        place.querySelector("[data-stop]").click();
+        said.push(asking.page, place.querySelector(".pick").textContent);  // the reading that it names, and the one that it shows
+        await closed();
         button(true).click();
         for (let i = 0; !asking; i++) {
           if (i > 1000) throw new Error("no question about the process");
@@ -480,20 +611,26 @@ def check_listed(p):
         out.push(said);
       };
       const read = async (id) => {
-        api.page = async (fresh) => ({ ...await real.page(fresh), id });
+        api.page = async (fresh) => {
+          const next = { ...await real.page(fresh), id };
+          next.rows = next.rows.map((r) => (list.id(r) === key ? { ...r, label: id } : r));
+          return next;
+        };
         await load(false);
       };
       await read("first");
       select(row);
       await look();
-      for (const part of ["row", "details"]) {
+      for (const part of ["row", "details", "column"]) {
         if (part === "row") drawRow = () => { throw new TypeError("a row that cannot be drawn"); };
-        else drawDetails = () => { throw new TypeError("details that cannot be drawn"); };
+        else if (part === "details") drawDetails = () => { throw new TypeError("details that cannot be drawn"); };
+        else laneRow = () => { throw new TypeError("a column that cannot be drawn"); };
         await read("second");
         out.push(document.getElementById("notice").textContent.startsWith("This page could not be updated"));
         await look();
         drawRow = real.drawRow;
         drawDetails = real.drawDetails;
+        laneRow = real.laneRow;
       }
       await read("third");
       await look();
@@ -503,8 +640,8 @@ def check_listed(p):
       return out;
     }""")
     need("The newest page, and the page that each Stop button names", got,
-         [["first", "first", "first", "first", "question of first"], *2 * [True, ["second", "first", "first", "first", "question of first"]],
-          ["third", "third", "third", "third", "question of third"]])
+         [["first", "first", "first", "first", "first", "first", "question of first"], *3 * [True, ["second", "first", "first", "first", "first", "first", "question of first"]],
+          ["third", "third", "third", "third", "third", "third", "question of third"]])
 
 
 def check_escape(p):
@@ -589,6 +726,7 @@ def check_demo(browser, address):
     p.click("#details .close")
     need("Rows after stopping a part", state()[1], rows - 1)
 
+    check_lanes(p)
     check_combined(p)
     check_details(p)
     check_slips(p)

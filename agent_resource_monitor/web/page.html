@@ -14,6 +14,7 @@
 <script src="/record.js" defer></script>
 <script src="/settings.js" defer></script>
 <script src="/details.js" defer></script>
+<script src="/overview.js" defer></script>
 <script src="/page.js" defer></script>
 </head>
 <body>
@@ -51,7 +52,10 @@
 <main>
   <div class="notice" id="notice" role="alert" hidden></div>
 
-  <div class="slow" id="slow" role="region" aria-label="Slowdown" hidden></div>
+  <div class="slow" id="slow" role="region" aria-label="Slowdown" hidden>
+    <div id="slowText"></div>
+    <button class="btn small" type="button" id="slowRecord">Record 30 seconds…</button>
+  </div>
 
   <div id="overview" role="tabpanel" aria-labelledby="tab-overview">
   <section class="hero" aria-label="Committed memory">
@@ -71,21 +75,30 @@
     </div>
   </section>
 
-  <section id="busiestPart" hidden>
-    <h2>Busiest now</h2>
-    <p class="note" id="busiestNote"></p>
-    <ol class="busiest" id="busiest"></ol>
+  <section id="lanesPart" hidden>
+    <div class="lanes-head">
+      <h2>What would a stop need?</h2>
+      <div class="chips" id="rank" role="group" aria-label="Rank by">
+        <button type="button" class="chip" data-rank="commit">By memory</button>
+        <button type="button" class="chip" data-rank="cpu">By processor</button>
+      </div>
+      <button class="btn small" type="button" id="lanesResort" title="The rows keep their places while you work in the columns" hidden>Sort again</button>
+    </div>
+    <p class="note" id="lanesNote"></p>
+    <div class="lanes" id="lanes" role="region" aria-label="Rows by what a stop would need" tabindex="-1"></div>
   </section>
 
   <section id="combinedPart" hidden>
-    <h2>ChatGPT and Codex together</h2>
-    <p class="note" id="combinedNote"></p>
-    <dl class="facts wide" id="combinedFacts"></dl>
-    <div class="scroll" id="combined" role="region" aria-label="ChatGPT and Codex by what started them" tabindex="0"></div>
-    <details id="repeatedPart">
-      <summary id="repeatedName"></summary>
-      <p class="note" id="repeatedNote"></p>
-      <div class="scroll" id="repeated" role="region" aria-label="Tools that Codex started" tabindex="0"></div>
+    <details id="combinedMore">
+      <summary><h2>ChatGPT and Codex together</h2> <span class="num" id="combinedSum"></span></summary>
+      <p class="note" id="combinedNote"></p>
+      <dl class="facts wide" id="combinedFacts"></dl>
+      <div class="scroll" id="combined" role="region" aria-label="ChatGPT and Codex by what started them" tabindex="0"></div>
+      <details id="repeatedPart">
+        <summary id="repeatedName"></summary>
+        <p class="note" id="repeatedNote"></p>
+        <div class="scroll" id="repeated" role="region" aria-label="Tools that Codex started" tabindex="0"></div>
+      </details>
     </details>
   </section>
 

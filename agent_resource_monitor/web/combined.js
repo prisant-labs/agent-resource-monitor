@@ -81,6 +81,7 @@ function drawCombined() {
     if (page.combined) return drawTogether(page.combined);
   } catch { /* said below */ }
   $("combinedPart").hidden = false;
+  $("combinedSum").textContent = "not known";
   $("combinedNote").textContent = "This could not be worked out. The list under Processes does not depend on it.";
   for (const id of ["combinedFacts", "combined", "repeated"]) $(id).replaceChildren();
   $("repeatedName").textContent = "Tools that Codex started (not known)";
@@ -91,6 +92,7 @@ function drawTogether(c) {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   $("combinedPart").hidden = !c.procs;
   if (!c.procs) return;
+  $("combinedSum").textContent = gb(c.commit);
   $("combinedNote").textContent = "Read " + clock(page.at_ms) + ". Every process counts once here, and is also in a row of the list under Processes, so do not add the two. " +
     (c.window_ms === null ? "Processor use is not known until the next sample." : "Processor use is an average over the last " + lastly(c.window_ms) + ".");
   $("combinedFacts").replaceChildren(...fact("Committed", gb(c.commit)), ...fact("Private RAM", privateText(c)), ...fact("Working sets, shared pages included", gb(c.ws)),
