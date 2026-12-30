@@ -4,6 +4,8 @@
 
 const list = (() => {
   const HOUR = 3_600_000;
+  const ACTIVE_PCT = 0.05;  // the same as in history.py
+  const BUSY_PCT = 1;  // from here on, a session that says it is idle has something at work
   const APPS = [["claude", "Claude"], ["codex", "Codex"], ["chatgpt", "ChatGPT"], ["browsers", "Browsers"],
     ["leftovers", "Leftovers"], ["other", "Other"]];
   const APP = Object.fromEntries(APPS);
@@ -25,6 +27,22 @@ const list = (() => {
     if (r.kind !== "session") return "none";
     if (r.status === "idle") return r.idle_ms >= idleHours * HOUR ? "long" : "idle";
     return r.status === "busy" || r.status === "waiting" ? r.status : "unknown";
+  }
+
+  // When a row was last active: {at, now, before}, or null if that is not known. `before` means that
+  // it did nothing since then, so it was some time earlier. It never means "not in use".
+  function active(r, now, used) {
+    const at = (time, more) => ({ at: time, now: false, before: false, ...more });
+    if (r.kind === "session" && r.status === "busy") return at(now, { now: true });
+    const said = r.kind === "session" && ["idle", "waiting"].includes(r.status) && r.status_at_ms;
+    if (r.cpu !== null && (said ? r.cpu >= BUSY_PCT : r.cpu > ACTIVE_PCT)) return at(now, { now: true });
+    if (said) return at(r.status_at_ms);
+    const from = Math.max(r.age_ms === null ? 0 : now - r.age_ms, r.status_at_ms || 0);  // a program of this name may have run before
+    // The recorder is stored under the name of the screen. Without a figure now, nobody knows what happened since the last sample.
+    if (r.kind === "monitor" || !used || r.cpu === null) return null;
+    if (used.last) return at(Math.max(used.last, from));
+    // A small program has gaps in its samples, so nobody saw what it did in between.
+    return r.kind === "program" ? null : at(Math.max(used.first, from), { before: true });
   }
 
   // ---------- search ----------
@@ -67,7 +85,8 @@ const list = (() => {
 
   // ---------- order and groups ----------
 
-  const SORT = { commit: (r) => r.commit, cpu: (r) => r.cpu, idle: (r) => r.idle_ms, free: (r) => r.free };
+  const SORT = { commit: (r) => r.commit, cpu: (r) => r.cpu, free: (r) => r.free,
+    started: (r) => (r.age_ms === null || r.age_ms === undefined ? null : -r.age_ms), active: (r) => (r.active ? r.active.at : null) };
 
   // An unknown figure is not a zero, so it comes last in both directions.
   function compare(sort) {
@@ -145,7 +164,7 @@ const list = (() => {
   // Where each row stands now, to keep it there.
   const placed = (groups) => groups.flatMap((g) => g.items.map((item) => ({ id: id(item.row), group: [g.key, g.name, g.path] })));
 
-  return { APPS, KIND, id, folderName, state, folders, arrange, placed, branch, UNNAMED };
+  return { APPS, KIND, id, folderName, state, active, folders, arrange, placed, branch, UNNAMED };
 })();
 
 if (typeof module !== "undefined") module.exports = list;

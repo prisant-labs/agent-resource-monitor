@@ -36,7 +36,7 @@ Each Claude session, Codex, every browser and every other program is one row, wi
 
 ### Stops what you choose, and nothing else
 
-**Stop** stands beside nearly every row, and beside each process of an opened row. You can end the browsers that a session started and keep the session. The question says what would end, how much memory it holds, and which work could be lost.
+**Stop** stands beside nearly every row, and beside each process in the details of a row. It turns red only where you point or choose. You can end the browsers that a session started and keep the session. The question says what would end, how much memory it holds, and which work could be lost.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/question-dark.png">
@@ -132,7 +132,9 @@ The pages are on the left. The time of the last reading and what this tool itsel
 
 **Processes** lists everything that uses memory. The page reads the PC again every 30 seconds and keeps your place.
 
-- **Search** opens a row when only a process inside it matches, and marks that process.
+- **A click on a row** opens its details beside the list: its figures, its folder, 24 hours of memory and processor use, and every process. With the keyboard, the arrow keys go from row to row, Enter goes into the details, and Escape closes them. In a narrow window the details lie over the list.
+- **Last active** is when a session last changed its status, or when anything else last used more than 0.05 percent of the processor, looking back 24 hours. An idle session that uses 1 percent or more counts as active now. "Not known" means that no sample can say. It never means that something is not needed.
+- **Search** names the processes that it found inside a row. The details then show these first.
 - **Filters** narrow the list to one app, or to sessions that are idle, working or waiting for you. Programs that several apps share, such as `node.exe`, count as Other when nothing says whose they are.
 - **Groups** gather the rows by app, folder, parent folder or state.
 - **Memory by folder** adds up the sessions of each folder. A click shows only these.

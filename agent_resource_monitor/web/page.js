@@ -18,9 +18,8 @@ let folder = "";          // the chosen folder. Never stored, because forget-tit
 let rush = false;         // a reading was asked for while another was under way
 let view = null;          // the page, filters, grouping, row height, theme and navigation, which the monitor remembers
 let saving = Promise.resolve();
-const open = new Set();   // the rows and groups a person opened or closed. Never stored
-const shut = new Set();
-const unopened = new Set();  // rows and groups that the search opened and the person closed again
+const shut = new Set();   // the groups a person closed. Never stored
+const unopened = new Set();  // groups that the search opened and the person closed again
 let order = null;         // the rows as they were last drawn
 
 // ---------- the parts ----------
@@ -74,11 +73,12 @@ function table(id, heads, rows, empty) {
 const head = (text, right) => el("th", { scope: "col", class: right ? "r" : null }, text);
 const cell = (value, right, cls) => el("td", { class: [right ? "r num" : "", cls || ""].join(" ").trim() || null }, value);
 
-function sortHead(text, by) {
+// `down` is the order after the first click.
+function sortHead(text, by, down = true, more) {
   const on = sort.by === by;
-  return el("th", { scope: "col", class: "r", "aria-sort": on ? (sort.down ? "descending" : "ascending") : null },
+  return el("th", { scope: "col", class: more ? "r " + more : "r", "aria-sort": on ? (sort.down ? "descending" : "ascending") : null },
     el("button", { type: "button", "data-focus": "sort-" + by, onclick: () => {
-      sort = { by, down: on ? !sort.down : true };
+      sort = { by, down: on ? !sort.down : down };
       drawList();
     } }, text + (on ? (sort.down ? " ↓" : " ↑") : "")));
 }
@@ -113,34 +113,12 @@ function drawAbout() {
 
 const COLUMNS = 9;
 
-function stopCell(t) {
-  if (t.problems.length) return cell(el("span", { class: "why" }, t.problems[0]), true);
-  return cell(el("button", { class: "btn small", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + list.id(t),
-    "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, listed) }, "Stop…"), true);
+function stopButton(t, place) {
+  return el("button", { class: place ? "btn stop main" : "btn small stop", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + (place || "") + list.id(t),
+    "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, listed) }, "Stop…");
 }
 
-// Rows that gather processes of one name, which are no tree.
-const byName = (kind) => ["program", "browser", "scripted-browser"].includes(kind);
-
-// One process of an open row. Where it is all there is to the row, the row's own button does the same.
-// A search can open rows with a thousand processes, so the buttons are copies, and one listener serves them all.
-const PART = cell(el("button", { class: "btn small", type: "button", "data-stop": true }, "Stop…"), true);
-
-function stopPart(r, p) {
-  const whole = r.tree.length === 1 || (!byName(r.kind) && !p.depth && r.tree.filter((q) => !q.depth).length === 1);
-  if (whole || r.kind === "monitor") return cell("", true);
-  const out = PART.cloneNode(true), button = out.firstChild;
-  button.disabled = closed;
-  button.dataset.pid = p.pid;
-  button.dataset.focus = "stop" + list.id(r) + "|" + p.pid;
-  button.ariaLabel = "Stop " + p.name + ", number " + p.pid + ", of " + r.label;
-  return out;
-}
-
-$("list").addEventListener("click", (e) => {
-  const button = e.target.closest("[data-pid]");
-  if (button) askPart(Number(button.dataset.pid));
-});
+const stopCell = (t) => cell(t.problems.length ? el("span", { class: "why", title: t.problems[0] }, t.problems[0]) : stopButton(t), true);
 
 function flip(set, key) {
   if (!set.delete(key)) set.add(key);
@@ -153,67 +131,43 @@ function subText(r) {
   return r.kind === "codex" && r.detail ? "Started by " + r.detail : "";
 }
 
-// One or two letters match a process in nearly every row, so they open none.
-const opens = () => /^\d+$|\S{3}/.test($("search").value.trim());
+// One or two letters match a process in nearly every row, so they are not worth naming.
+const names = () => /^\d+$|\S{3}/.test($("search").value.trim());
 
-function drawRow({ row: r, hits }, number) {
-  const key = list.id(r);
-  const found = hits.length > 0 && opens() && !unopened.has(key);
-  const isOpen = open.has(key) || found;
-  const toggle = () => {
-    if (isOpen) {
-      open.delete(key);
-      if (hits.length) unopened.add(key);
-    } else open.add(key);
-    drawList(true);
-  };
-  const inside = "inside" + number;
-  const out = [el("tr", { class: isOpen ? "opened" : null },
-    el("th", { class: "name", scope: "row" }, el("div", { class: "opener" },
-      el("button", { type: "button", class: "arrow", "data-focus": "open" + key, "aria-expanded": String(isOpen),
-        "aria-controls": isOpen ? inside : null, "aria-label": "Processes of " + r.label, onclick: toggle }),
-      el("div", {}, el("div", { class: "title" }, sign(r.app, true), r.label), el("div", { class: "sub", title: where(r) || null }, subText(r))))),
-    el("td", {}, r.kind === "session"
-      ? el("span", { class: "status s-" + (STATUS[r.status] ? r.status : "unknown") }, STATUS[r.status] || "Unknown") : ""),
-    cell(r.kind === "session" ? span(r.idle_ms) : "", true, list.state(r, page.idle_hours) === "long" ? "long" : ""),
-    cell(plain(r.tree.length), true), cell(gb(r.commit), true), el("td", {}, r.kind === "session" ? spark(r) : ""),
-    cell(r.free === undefined || r.free === null ? "" : (r.free_estimated ? "~" : "") + gb(r.free), true),
-    cell(pct(r.cpu), true), stopCell(r))];
-  if (isOpen) out.push(el("tr", { class: "inside", id: inside }, el("td", { colspan: COLUMNS }, ...drawInside(r, open.has(key) ? null : hits, hits, key))));
-  return out;
+// The processes that made a search find this row.
+function foundText(r, hits) {
+  const found = r.tree.filter((p) => hits.includes(p.pid)), more = found.length - 2;
+  return el("div", { class: "sub" }, "Found: ", ...found.slice(0, 2).flatMap((p, i) => [i ? ", " : "", el("mark", {}, p.name), " " + p.pid]), more > 0 ? " and " + plain(more) + " more" : "");
 }
 
-// The inside of an open row. `only` limits it to what a search found.
-function drawInside(r, only, hits, key) {
-  const facts = ["Working sets " + gb(r.ram) + ", with shared pages counted in each process", r.age_ms === null ? "" : "running for " + span(r.age_ms), where(r)].filter(Boolean);
-  const out = [el("p", { class: "note" }, facts.join(" · "))];
-  if (!only) out.push(rowCharts(r, key));  // a search can open many rows at once, and those show only what it found
-  if (r.helpers) out.push(drawHelpers(r.helpers));
-  const some = only ? list.branch(r.tree, only) : r.tree, marked = new Set(hits);
-  out.push(el("table", { class: "procs", "aria-label": "Processes of " + r.label },
-    el("thead", {}, el("tr", {}, head("Process"), head("Runs"), head("Number", true), head("Committed", true), head("CPU", true), el("td", {}))),
-    el("tbody", {}, ...some.map((p) => {
-      const name = el("td", {}, marked.has(p.pid) ? el("mark", {}, p.name) : p.name);
-      if (p.depth) name.style.paddingLeft = 12 + Math.min(p.depth, 8) * 14 + "px";
-      return el("tr", {}, name, el("td", { class: "sub" }, p.what), cell(String(p.pid), true), cell(gb(p.commit), true), cell(pct(p.cpu), true), stopPart(r, p));
-    }))));
-  if (some.length < r.tree.length) {
-    out.push(el("button", { class: "btn small", type: "button", "data-focus": "all" + key, onclick: () => {
-      open.add(key);
-      drawList(true);
+function drawRow({ row: r, hits }) {
+  const key = list.id(r), on = isChosen(r);
+  // A key opens the details and goes there. A click opens them, or closes them again.
+  const press = (e) => {
+    if (e.type === "click" && e.detail === 0) {
+      if (!on) select(r);
+      $("details").focus({ preventScroll: true });
+    } else if (on) unselect();
+    else {
+      select(r);
       again("open" + key);
-    } }, "Show all " + plain(r.tree.length) + " processes"));
-  }
-  return out;
-}
-
-function drawHelpers(helpers) {
-  return el("table", { class: "procs", "aria-label": "Helpers that Codex started" },
-    el("thead", {}, el("tr", {}, head("Helper"), head("Copies", true), head("Processes", true), head("Committed", true),
-      head("Private RAM", true), head("CPU", true), head("Newest", true), head("Oldest", true))),
-    el("tbody", {}, ...[...helpers].sort((a, b) => b.commit - a.commit).map((h) => el("tr", {},
-      el("td", {}, h.name), cell(plain(h.copies), true), cell(plain(h.procs), true), cell(gb(h.commit), true), cell(helperRam(h), true),
-      cell(pct(h.cpu), true), cell(lastTime(h.newest), true), cell(lastTime(h.oldest), true)))));
+    }
+  };
+  return el("tr", { class: on ? "chosen" : null, "data-hold": key, onclick: (e) => {
+    const chose = getSelection();  // text that was just selected in this row
+    if (e.target.closest(".btn") || (e.detail && String(chose) && e.currentTarget.contains(chose.anchorNode))) return;
+    press(e);
+  } },
+  el("th", { class: "name", scope: "row" },
+    el("button", { type: "button", class: "title pick", "data-focus": "open" + key, "data-row": key, "aria-expanded": String(on), "aria-controls": "details",
+      "aria-label": [r.label, where(r)].filter(Boolean).join(", ") }, sign(r.app, true), r.label),
+    el("div", { class: "sub", title: where(r) || null }, subText(r)), hits.length && names() ? foundText(r, hits) : null),
+  el("td", {}, r.kind === "session"
+    ? el("span", { class: "status s-" + (STATUS[r.status] ? r.status : "unknown") }, STATUS[r.status] || "Unknown") : ""),
+  cell(started(r), true, "less"),
+  cell(lastActive(r), true, list.state(r, page.idle_hours) === "long" ? "long later" : "later"),
+  cell(plain(r.tree.length), true, "less"), cell(gb(r.commit), true), cell(pct(r.cpu), true),
+  cell(r.free === undefined || r.free === null ? "" : (r.free_estimated ? "~" : "") + gb(r.free), true, "less"), stopCell(r));
 }
 
 const groupId = (g) => view.group + "|" + g.key;
@@ -233,7 +187,8 @@ function drawGroup(g, number) {
 // `hold` keeps the rows where they are, so that no other Stop button moves under the pointer.
 function drawList(hold) {
   const focused = document.activeElement && document.activeElement.dataset.focus;
-  const inside = $("list").contains(document.activeElement);
+  const inside = ["details", "list"].find((id) => $(id).contains(document.activeElement));
+  for (const r of page.rows) r.active = list.active(r, page.at_ms, lines && lines.active[list.id(r)]);
   const now = list.arrange(page.rows, { ...view, folder }, $("search").value, sort, page.idle_hours, hold ? order : null);
   order = list.placed(now.groups);
   if (!hold) $("resort").hidden = true;
@@ -247,16 +202,22 @@ function drawList(hold) {
   $("clear").hidden = !$("search").value && !folder && view.app === "all" && view.state === "any";
   $("expand").hidden = $("collapse").hidden = !grouped || !now.shown;
   $("list").classList.toggle("compact", view.rows === "compact");
-  let number = 0;
   const bodies = now.groups.map((g, i) => el("tbody", { id: grouped ? "group" + i : null }, grouped ? drawGroup(g, i) : null,
-    ...(grouped && closedGroups().has(groupId(g)) ? [] : g.items.flatMap((item) => drawRow(item, number++)))));
-  $("list").replaceChildren(now.shown ? el("table", { class: "owners" },
-    el("thead", {}, el("tr", {}, head("Name"), head("Status"), sortHead("Idle for", "idle"), head("Processes", true),
-      sortHead("Committed", "commit"), head("Last 24 h"), sortHead("Would free", "free"), sortHead("CPU", "cpu"), el("td", {}))), ...bodies)
-    : el("p", { class: "empty" }, "Nothing matches."));
+    ...(grouped && closedGroups().has(groupId(g)) ? [] : g.items.map(drawRow))));
+  const hits = chosen && names() && now.groups.flatMap((g) => g.items).find((item) => isChosen(item.row));
+  // Everything is made before any of it is shown, so that an error leaves both parts at the older reading.
+  const panel = chosen && el("div", {}, ...drawDetails(hits ? hits.hits : []).filter(Boolean));
+  const rows = now.shown ? el("table", { class: "owners" },
+    el("thead", {}, el("tr", {}, head("Name"), head("Status"), sortHead("Started", "started", true, "less"), sortHead("Last active", "active", false, "later"), el("th", { scope: "col", class: "r less" }, "Processes"),
+      sortHead("Committed", "commit"), sortHead("CPU", "cpu"), sortHead("Would free", "free", true, "less"), head("Stop", true))), ...bodies)
+    : el("p", { class: "empty" }, "Nothing matches.");
+  $("list").replaceChildren(rows);
+  $("details").replaceChildren(...(panel ? [panel] : []));
+  $("details").hidden = !panel;
+  $("work").classList.toggle("beside", Boolean(panel));
   listed = page.id;  // only now, so that a Stop button never sends a newer number than its row shows
   // When its row is gone, the focus must not land on another row's button.
-  if (!again(focused) && inside) $("list").focus({ preventScroll: true });
+  if (!again(focused) && inside) $(inside === "details" && panel ? "details" : "list").focus({ preventScroll: true });
 }
 
 // Give the keyboard focus back to the button that was drawn again.
@@ -437,9 +398,16 @@ function activityDetail(a) {
 }
 
 function redraw() {
-  // The innermost row that has a button. In an open row, the row around its processes is under the pointer too.
-  const pointed = [...$("list").querySelectorAll("tr:hover")].reverse().map((r) => r.querySelector("[data-focus]")).find(Boolean);
-  const was = pointed && pointed.getBoundingClientRect().top;
+  steady(drawAll);
+  drawSlowdowns();
+  drawActivity();
+  if ($("recordPart").hidden) followRecording(api.recording);  // one may run already, started before a reload
+  for (const id of ["busiestPart", "recordPart", "listPart", "activityPart"]) $(id).hidden = false;
+  tick();
+}
+
+function drawAll() {
+  setNotice(recorderNotice());
   drawSlow();
   drawTop();
   drawOwn();
@@ -454,25 +422,19 @@ function redraw() {
   drawBusiest();
   drawListNote();
   // The list itself has the focus after "Sort again", which must not hold the order at once.
-  const busyHere = ["list", "resort"].some((id) => $(id).matches(":hover") || $(id).contains(document.activeElement)) &&
+  const busyHere = ["list", "details", "resort"].some((id) => $(id).matches(":hover") || $(id).contains(document.activeElement)) &&
     !(document.activeElement === $("list") && !$("list").matches(":hover"));
   drawList(busyHere);
   $("resort").hidden = !busyHere;
-  // Something above may have grown or gone, so bring the row back under the pointer.
-  const now = pointed && [...$("list").querySelectorAll("[data-focus]")].find((n) => n.dataset.focus === pointed.dataset.focus);
-  if (now) scrollBy(0, now.getBoundingClientRect().top - was);
-  drawSlowdowns();
-  drawActivity();
-  if ($("recordPart").hidden) followRecording(api.recording);  // one may run already, started before a reload
-  for (const id of ["busiestPart", "recordPart", "listPart", "activityPart"]) $(id).hidden = false;
-  tick();
 }
 
 // ---------- reading and freshness ----------
 
 let late = "";  // the result of a stop whose question was closed before the answer came
 
-function notice(text) {
+const notice = (text) => steady(() => setNotice(text));
+
+function setNotice(text) {
   const all = [late, text].filter(Boolean).join(" ");
   $("notice").textContent = all;
   $("notice").hidden = !all;
@@ -503,7 +465,6 @@ async function load(fresh) {
         drawView();
         if (view.tab === "settings") openSettings();
       }
-      notice(recorderNotice());
       redraw();
     } else missed = true;
   } catch (e) {

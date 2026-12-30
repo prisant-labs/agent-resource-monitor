@@ -69,12 +69,11 @@ def take(browser):
         shot("overview", clip=_part(page, ".top", "#barPanel"))
 
         page.click("#tab-processes")
-        page.wait_for_selector(".owners .spark")
-        page.fill("#search", "checkout")
-        page.click(".owners .arrow")
-        page.wait_for_selector(".procs")
+        page.wait_for_selector(".owners")
+        page.locator(".owners .pick").filter(has_text="Fix the checkout flow").click()
+        page.wait_for_selector("#details .small-chart")
         rows = page.locator(".procs tbody tr")
-        shot("session", clip=_part(page, "#listPart", ".procs tbody tr:nth-child(8)", 0))
+        shot("session", clip=_part(page, "#listPart", "#details"))
 
         rows.nth(1).locator("[data-pid]").click()
         page.wait_for_selector("#ask[open]")
@@ -108,18 +107,16 @@ def need(what, found, wanted):
         raise SystemExit("%s: found %r, expected %r." % (what, found, wanted))
 
 
+def pick(p, title):
+    p.locator(".owners .pick").filter(has_text=title).first.click()
+    p.wait_for_selector("#details .procs")
+
+
 def check_pointer(p):
     """A process above the pointer ends. The button under the pointer has to stay that of the same process."""
-    # Without a search, which would leave the row at the end of the page, where it cannot move.
-    p.locator(".owners > tbody > tr").filter(has_text="Speed up the search page").first.locator(".arrow").click()
-    button = p.locator(".procs [data-pid]").nth(4)
-    button.scroll_into_view_if_needed()
-    box = button.bounding_box()
-    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    p.mouse.move(x, y)
-    under = "([x, y]) => (document.elementFromPoint(x, y).closest('[data-pid]') || { dataset: {} }).dataset.pid"
-    was, top = p.evaluate(under, [x, y]), p.evaluate("scrollY")
-    p.evaluate("""async () => {
+    pick(p, "Speed up the search page")
+    before, under = p.viewport_size, "([x, y]) => (document.elementFromPoint(x, y).closest('[data-pid]') || { dataset: {} }).dataset.pid"
+    ends = """async () => {
       const page = api.page;
       api.page = async (fresh) => {
         const next = await page(fresh), row = next.rows.find((r) => r.label === "Speed up the search page");
@@ -128,29 +125,189 @@ def check_pointer(p):
       };
       await load(true);
       api.page = page;
-    }""")
-    need("The process under the pointer, before and after a refresh", (bool(was), p.evaluate(under, [x, y])), (True, was))
-    need("The page moved to keep it there", p.evaluate("scrollY") < top, True)
-    # The top process of the row has no button, so the row around it has to hold the place.
-    top_row = p.locator(".procs tbody tr").first
-    top_row.scroll_into_view_if_needed()
-    box = top_row.bounding_box()
+    }"""
+    for height in (700, 1500):  # in a tall window the details cannot scroll to make up for it
+        p.set_viewport_size({"width": before["width"] + 400, "height": height})
+        p.evaluate("() => { scrollTo(0, 0); return load(true); }")
+        button = p.locator("#details [data-pid]").nth(4)
+        button.scroll_into_view_if_needed()
+        box = button.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        p.mouse.move(x, y)
+        was = p.evaluate(under, [x, y])
+        count = p.locator("#details .procs tbody tr").count()
+        p.evaluate(ends)
+        need("The process under the pointer, before and after a refresh, in a window of %d" % height,
+             (bool(was), p.evaluate(under, [x, y]), p.locator("#details .procs tbody tr").count()), (True, was, count - 1))
+        p.mouse.move(0, 0)
+    p.set_viewport_size(before)
+    p.keyboard.press("Escape")
+    # A row of the list goes that stands above the pointer.
+    row = p.locator(".owners > tbody > tr").nth(20)
+    row.scroll_into_view_if_needed()
+    p.evaluate("scrollBy(0, 300)")
+    box = row.bounding_box()
     p.mouse.move(box["x"] + 60, box["y"] + box["height"] / 2)
-    was = p.evaluate("() => document.querySelector('.procs tbody tr').getBoundingClientRect().top")
+    at = "() => { const r = document.querySelector('.owners tr[data-hold]:hover'); return [r.dataset.hold, Math.round(r.getBoundingClientRect().top)]; }"
+    was = p.evaluate(at)
     p.evaluate("""async () => {
-      const page = api.page;
+      const page = api.page, first = document.querySelector(".owners tr[data-hold]").dataset.hold;
       api.page = async (fresh) => {
-        const next = await page(fresh), first = document.querySelector(".owners > tbody > tr [data-focus]").closest("tr").textContent;
-        next.rows = next.rows.filter((r) => !first.includes(r.label));
+        const next = await page(fresh);
+        next.rows = next.rows.filter((r) => list.id(r) !== first);
         return next;
       };
       await load(true);
       api.page = page;
     }""")
-    need("The row under the pointer stayed when one above it went",
-         abs(p.evaluate("() => document.querySelector('.procs tbody tr').getBoundingClientRect().top") - was) < 2, True)
+    need("The row under the pointer stayed when one above it went", p.evaluate(at), was)
     p.mouse.move(0, 0)
-    p.locator(".owners > tbody > tr").filter(has_text="Speed up the search page").first.locator(".arrow").click()
+    p.evaluate("() => { scrollTo(0, 0); return load(true); }")
+
+
+def check_slips(p):
+    """What moves under a resting pointer either comes back, or cannot be clicked until the pointer moves."""
+    size = p.viewport_size
+    p.set_viewport_size({"width": 1500, "height": 900})
+    p.evaluate("() => { scrollTo(0, 0); return load(true); }")
+    change = """async (how) => {
+      const page = api.page;
+      api.page = async (fresh) => {
+        const next = await page(fresh), codex = next.rows.find((r) => r.label === "Codex" && r.tree.length > 20);
+        if (how.fail) throw new Error("not now");
+        if (how.row) next.rows = next.rows.filter((r) => list.id(r) !== how.row);
+        if (how.pid) codex.tree = codex.tree.filter((q) => q.pid !== how.pid);
+        if (how.ends) {
+          codex.tree.pop();
+          codex.tree.splice(1, 0, { ...codex.tree[1], pid: 999990 }, { ...codex.tree[1], pid: 999991 });
+        }
+        return next;
+      };
+      await load(true);
+      api.page = page;
+    }"""
+
+    def rest(button):
+        """Leave the pointer on a button. Gives how to click there without moving it, and to say what would be stopped."""
+        button.scroll_into_view_if_needed()
+        box = button.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        p.mouse.move(x, y)
+
+        def press():
+            p.mouse.down()
+            p.mouse.up()
+            p.wait_for_timeout(150)
+            said = p.text_content("#askWhat") if p.is_visible("#ask") else None
+            if said:
+                p.keyboard.press("Escape")
+                p.wait_for_selector("#ask", state="hidden")
+            return said
+        return press, (x, y)
+
+    for how in ({"fail": True}, {"row": "browser|firefox.exe"}):
+        row = p.locator(".owners > tbody > tr[data-hold='browser|firefox.exe'] [data-stop]")
+        press, at = rest(row)
+        p.evaluate(change, how)
+        need("What a click meets after %s" % how, press() in (None, "Firefox"), True)
+        p.mouse.move(at[0] + 3, at[1])
+        need("Stop works again once the pointer has moved", press() is not None, True)
+        p.mouse.move(0, 0)
+        p.evaluate("() => load(true)")
+    pick(p, "Codex")
+    parts = p.locator("#details [data-pid]")
+    pid = int(parts.nth(6).get_attribute("data-pid"))
+    press, _ = rest(parts.nth(6))
+    p.evaluate(change, {"pid": pid})
+    need("What a click meets when the process under it has ended", press(), None)
+    p.mouse.move(0, 0)
+    p.evaluate("() => load(true)")
+    p.evaluate("() => { const d = document.getElementById('details'); d.scrollTop = d.scrollHeight; }")
+    last = parts.nth(parts.count() - 4)
+    pid = last.get_attribute("data-pid")
+    press, at = rest(last)
+    p.evaluate("() => { const d = document.getElementById('details'); d.scrollTop = d.scrollHeight; }")
+    box = p.locator("#details [data-pid='%s']" % pid).bounding_box()
+    p.mouse.move(box["x"] + 20, box["y"] + 10)
+    p.evaluate(change, {"ends": True})
+    need("At the end of the details, the process stays under the pointer", abs(p.locator("#details [data-pid='%s']" % pid).bounding_box()["y"] - box["y"]) < 2, True)
+    p.mouse.move(0, 0)
+    close = p.locator("#details .close").bounding_box() if p.evaluate("() => { document.getElementById('details').scrollTop = 0; return true; }") else None
+    p.mouse.dblclick(close["x"] + 16, close["y"] + 16)
+    p.wait_for_timeout(100)
+    need("A double click on the close button asks nothing", (p.is_visible("#details"), p.is_visible("#ask")), (False, False))
+    p.locator(".owners [data-stop]").nth(2).hover()
+    p.mouse.down(click_count=2)  # as the second half of a double click, whose first half brought the button there
+    p.mouse.up(click_count=2)
+    need("The second half of a double click on a Stop button asks nothing", p.is_visible("#ask"), False)
+    p.evaluate("() => getSelection().selectAllChildren(document.getElementById('listNote'))")
+    p.locator(".owners .pick").first.click()
+    need("Selected text elsewhere does not keep a row shut", p.is_visible("#details"), True)
+    p.keyboard.press("Escape")
+    p.set_viewport_size(size)
+    p.evaluate("() => { getSelection().removeAllRanges(); scrollTo(0, 0); return load(true); }")
+
+
+def check_details(p):
+    """The details with the mouse and with the keyboard alone, over the list in a small window, and after the row has ended."""
+    title = "document.querySelector('#details h2')?.textContent"
+    focus = "document.activeElement.id || document.activeElement.dataset.row"
+    red = "(b) => getComputedStyle(b).color === getComputedStyle(document.querySelector('#details .main')).color"
+    size = p.viewport_size
+    p.set_viewport_size({"width": 1500, "height": 900})
+    pick(p, "Speed up the search page")
+    p.mouse.move(0, 0)
+    stops = p.locator(".owners [data-stop]")
+    need("Red in the list, only where the choice is", sum(b.evaluate(red) for b in stops.all()), 1)
+    stops.nth(8).hover()
+    need("Red under the pointer", stops.nth(8).evaluate(red), True)
+    p.mouse.move(0, 0)
+    first = p.evaluate(title)
+    p.keyboard.press("ArrowDown")
+    second = p.evaluate(title)
+    need("The details follow the arrow keys", (second != first, second in p.evaluate("document.activeElement.textContent")), (True, True))
+    p.keyboard.press("Enter")
+    need("Enter goes into the details", p.evaluate(focus), "details")
+    p.evaluate("() => load(true)")
+    need("The focus after a refresh", p.evaluate(focus), "details")
+    p.keyboard.press("Escape")
+    need("Escape closes them and goes back to the row", (p.is_visible("#details"), second in p.evaluate("document.activeElement.textContent")), (False, True))
+    p.keyboard.press("Enter")
+    p.locator("#details .main").click()
+    p.wait_for_selector("#ask[open]")
+    p.keyboard.press("Escape")
+    p.wait_for_selector("#ask", state="hidden")
+    need("Escape in the question leaves the details open", p.is_visible("#details"), True)
+    p.click("#details .close")
+    for by, texts in (("active", ("Now", "ago")), ("started", ("AM", "PM"))):  # one click, and then the other direction
+        for _ in range(2):
+            p.click("[data-focus=sort-%s]" % by)
+        cells = p.locator(".owners > tbody > tr > td:nth-child(%d)" % (4 if by == "active" else 3)).all_text_contents()
+        need("Every kind of time in the column " + by, [any(t in c for c in cells) for t in texts], [True, True])
+    p.click("[data-focus=sort-commit]")
+    pick(p, "Fix the checkout flow")
+    for width in (390, 800, 1199, 1200, 1600, 2560):
+        p.set_viewport_size({"width": width, "height": 800})
+        need("The details fit a window of %d, and nothing in them is cut off" % width, p.evaluate("""() => {
+          const d = document.getElementById("details"), r = d.getBoundingClientRect(), list = document.getElementById("list").getBoundingClientRect();
+          return [document.documentElement.scrollWidth <= innerWidth, d.scrollWidth <= d.clientWidth, r.right <= innerWidth && r.left >= 0, r.left >= list.right];
+        }"""), [True, True, True, width >= 1200])
+        if width >= 1200:
+            need("No Stop button lies over a figure in a window of %d" % width, p.evaluate("() => { const l = document.getElementById('list'); return l.scrollWidth <= l.clientWidth; }"), True)
+    p.set_viewport_size(size)
+    p.evaluate("""async () => {
+      const page = api.page;
+      api.page = async (fresh) => {
+        const next = await page(fresh);
+        next.rows = next.rows.filter((r) => r.label !== "Fix the checkout flow");
+        return next;
+      };
+      await load(true);
+      api.page = page;
+    }""")
+    need("Details of a row that has ended", ("not running any more" in p.text_content("#details"), p.locator("#details [data-stop]").count()), (True, 0))
+    p.click("#details .close")
+    p.evaluate("() => load(true)")
 
 
 def set_number(p, key, value):
@@ -204,7 +361,8 @@ def check_combined(p):
     p.locator("#origin-claude button").click()
     need("Where the row leads", p.evaluate("document.activeElement.closest('tr').textContent.includes('Ask Codex for a second opinion')"), True)
     need("The page it leads to", p.is_visible("#processes"), True)
-    p.keyboard.press("Enter")  # close it again
+    p.keyboard.press("Escape")
+    need("The details after Escape", p.is_visible("#details"), False)
     p.click("#tab-overview")
     arrow.click()
     p.locator("[data-focus='originunknown']").click()
@@ -293,9 +451,9 @@ def check_recording(browser, address):
 def check_listed(p):
     """When a newer page cannot be drawn, the old list stays. Its Stop buttons have to name the page that they show."""
     got = p.evaluate("""async () => {
-      const real = { page: api.page, ask: api.ask, cancel: api.cancel, drawRow }, out = [];
+      const real = { page: api.page, ask: api.ask, cancel: api.cancel, drawRow, drawDetails }, out = [];
       const row = page.rows.find((r) => r.label === "Speed up the search page"), key = list.id(row);
-      const button = (part) => [...document.querySelectorAll("#list [data-stop]")].find((b) =>
+      const button = (part) => [...document.querySelectorAll("#list [data-stop], #details [data-stop]")].find((b) =>
         part ? b.dataset.focus.startsWith("stop" + key + "|") : b.dataset.focus === "stop" + key);
       const closed = () => new Promise((done) => {
         document.getElementById("ask").addEventListener("close", done, { once: true });
@@ -307,6 +465,9 @@ def check_listed(p):
       const look = async () => {
         const said = [page.id];
         button(false).click();
+        said.push(asking.page);
+        await closed();
+        document.querySelector("#details .main").click();
         said.push(asking.page);
         await closed();
         button(true).click();
@@ -322,24 +483,28 @@ def check_listed(p):
         api.page = async (fresh) => ({ ...await real.page(fresh), id });
         await load(false);
       };
-      open.add(key);
       await read("first");
+      select(row);
       await look();
-      drawRow = () => { throw new TypeError("a row that cannot be drawn"); };
-      await read("second");
-      out.push(document.getElementById("notice").textContent.startsWith("This page could not be updated"));
-      await look();
-      drawRow = real.drawRow;
+      for (const part of ["row", "details"]) {
+        if (part === "row") drawRow = () => { throw new TypeError("a row that cannot be drawn"); };
+        else drawDetails = () => { throw new TypeError("details that cannot be drawn"); };
+        await read("second");
+        out.push(document.getElementById("notice").textContent.startsWith("This page could not be updated"));
+        await look();
+        drawRow = real.drawRow;
+        drawDetails = real.drawDetails;
+      }
       await read("third");
       await look();
-      open.delete(key);
+      unselect();
       api.page = real.page; api.ask = real.ask; api.cancel = real.cancel;
       await load(false);
       return out;
     }""")
     need("The newest page, and the page that each Stop button names", got,
-         [["first", "first", "first", "question of first"], True, ["second", "first", "first", "question of first"],
-          ["third", "third", "third", "question of third"]])
+         [["first", "first", "first", "first", "question of first"], *2 * [True, ["second", "first", "first", "first", "question of first"]],
+          ["third", "third", "third", "third", "question of third"]])
 
 
 def check_escape(p):
@@ -373,7 +538,7 @@ def check_demo(browser, address):
     p = watch.page
     p.goto(address)
     p.click("#tab-processes")
-    p.wait_for_selector(".owners .spark")
+    p.wait_for_selector(".owners")
 
     def state():
         held = int(re.search(r"protects (\d+) of", p.text_content("#wordsNow")).group(1))
@@ -398,7 +563,12 @@ def check_demo(browser, address):
 
     gb, rows, held = state()
     p.fill("#search", "playwright")
-    p.wait_for_selector(".procs mark, .procs")
+    need("Rows say which of their processes was found", "playwright" in p.input_value("#search") and p.locator(".owners mark").count() > 1, True)
+    p.locator(".owners .pick").first.click()
+    need("Only what was found, and how to see the rest", (p.locator("#details mark").count() > 0, p.locator("#details button", has_text="Show all").count()), (True, 1))
+    p.locator("#details button", has_text="Show all").click()
+    need("All of it", (p.locator("#details button", has_text="Show all").count(), p.locator("#details .procs mark").count() > 0), (0, True))
+    p.keyboard.press("Escape")
     p.fill("#search", "dark mode")
     need("Rows that match a title", p.locator(".owners > tbody > tr:not(.inside)").count(), 1)
     stop(p.locator(".owners [data-stop]").first, risky=False)
@@ -408,17 +578,20 @@ def check_demo(browser, address):
     need("Less memory after stopping one", after[0] < gb, True)
 
     p.fill("#search", "checkout")
-    p.click(".owners .arrow")
+    pick(p, "Fix the checkout flow")
     browsers = p.locator(".procs tbody tr").filter(has_text="chrome-headless-shell.exe")
     many = browsers.count()
     script = p.locator(".procs tbody tr").nth(1)  # the first one below the session itself
-    need("What the session runs", script.locator("td").first.text_content(), "node.exe")
+    need("What the session runs", script.locator("td").first.text_content().startswith("node.exe"), True)
     stop(script.locator("[data-pid]"), risky=True)
     need("Browsers before and after stopping the script that started them", (many > 5, browsers.count()), (True, 0))
     p.click("#clear")
+    p.click("#details .close")
     need("Rows after stopping a part", state()[1], rows - 1)
 
     check_combined(p)
+    check_details(p)
+    check_slips(p)
     check_pointer(p)
     check_listed(p)
     check_escape(p)

@@ -9,7 +9,7 @@ All notable changes to this project are documented in this file. The format foll
 - **ChatGPT and Codex together:** one part of the page adds up all their processes, also those in the rows of Claude sessions and leftovers. It says what started them, and how many copies of each tool Codex runs. Each process counts once. Nothing can be stopped there.
 - With the new setting `codex_jobs`, that part also says which Claude sessions gave jobs to the Codex plugin since its server for that project started. It is off by default, because the file that says so also holds a piece of each task.
 - **Record 30 seconds:** a short recording, started by a person, of the processor, paging, the disks and what programs read and write, once a second. It shows bursts that a sample every few minutes averages away. It can be cancelled, and nothing of it is stored.
-- An open row of a session or a leftover lists the tools that Codex started in it, as the row of Codex did. The recorder stores them too, from this version on.
+- The details of a session or a leftover list the tools that Codex started in it, as the row of Codex did. The recorder stores them too, from this version on.
 - The History tab has a chart of ChatGPT and Codex together, by what started them. It begins with the first sample of this version, and shows the time before as not recorded.
 - The History tab shows how many copies of each tool Codex ran in a period and how much memory they held. It says how much of the period this covers.
 - The table of these tools shows their private RAM, with a "~" when a part of it is estimated.
@@ -17,6 +17,8 @@ All notable changes to this project are documented in this file. The format foll
 - The time of the last reading and what this tool itself uses are always at the top.
 - **Settings** is a page. A value that differs from its default has a button that sets it back. How long history and titles are kept and the never-stop list have none, because a reset could delete something or take a protection away.
 - **About** shows the version and links to the code, the safety model, the changelog and the licence.
+- **Details beside the list:** a click on a row shows its figures, folder, charts, tools and processes next to the list, and no longer inside it. The arrow keys, Enter and Escape work there too.
+- The list shows when each row was started and when it was last active, and sorts by both.
 - A switch for the theme: light, dark or as Windows. The page remembers it. It now needs Chrome or Edge 123, Firefox 120, or a newer version.
 - Each app has a sign of its own in the filter and in every row. The signs are our own drawings, and not the logos of the makers.
 
@@ -25,12 +27,16 @@ All notable changes to this project are documented in this file. The format foll
 - **New colours:** Claude is orange, Codex and ChatGPT are two shades of green, browsers are blue and leftovers are magenta. A colour now stands for an app only. What is chosen or at work, and the small charts, are in the colour of the text.
 - The tab **Now** became two pages. **Overview** shows how full the memory is, and **Processes** has the list with the Stop buttons.
 - The first start of this version upgrades the history file, and an older version cannot open it afterwards. To be able to go back, turn off **Record history**, close the screen, and copy the folder `~/.agent-resource-monitor` first.
-- An open row calls the sum of its working sets by that name, because shared pages count in each process. It was called RAM.
+- **Stop** is quiet in the list. It turns red where the pointer, the focus or the choice is, and in the details.
+- The small line of the last 24 hours moved from the list into the details, and "Idle for" became "Last active".
+- A search no longer opens rows. Each row names the processes that were found in it, and its details show these first.
+- The details of a row call the sum of its working sets by that name, because shared pages count in each process. It was called RAM.
 - Processor use that no program was seen to use is called unattributed CPU, and the page names more reasons for it than programs that ended early.
 - A leftover with a Codex server is called "Detached Codex server, launcher not known". It was called a Codex plugin runtime, which its shape alone does not prove.
 
 ### Fixed
 
+- A refresh could move another Stop button under a pointer that rests on one, for example when the process below it had ended. The page now holds it in place, or ignores the click until the pointer moves.
 - When a newer reading could not be drawn, the older list stayed on the page, but its Stop buttons named the newer reading. The check before a stop then compared with something you had not seen. They now name the reading that the list shows.
 
 ## [0.6.0] - 2026-12-26
