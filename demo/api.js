@@ -195,12 +195,6 @@ const sample = (data, clock) => {
     return { outcome: "stopped", problems: [], ended: tree.length, free_mb: was.free, commit_mb: was.commit, still_there: 0 };
   }
 
-  function program(tree) {  // the one that uses the most of the processor
-    const by = new Map();
-    for (const p of tree) by.set(p.name, (by.get(p.name) || 0) + (p.cpu || 0));
-    return [...by].reduce((best, one) => (one[1] > best[1] ? one : best))[0];
-  }
-
   // The jobs in the project of a server of the Codex plugin. Only a setting shows it, as in the tool.
   function jobsOf(origin) {
     if (!number("codex_jobs")) return null;
@@ -210,9 +204,7 @@ const sample = (data, clock) => {
 
   function page() {
     const groups = Object.fromEntries(Object.keys(data.page.groups).map((app) => [app, sum(rows.filter((r) => r.app === app), (r) => r.commit)]));
-    const busiest = rows.filter((r) => r.cpu).sort((a, b) => b.cpu - a.cpu).slice(0, data.page.busiest.length)
-      .map((r) => ({ kind: r.kind, name: r.label, cpu: r.cpu, program: program(r.tree) }));
-    const at_ms = Math.round(clock()), out = present({ ...data.page, memory, groups, busiest, view, warn_pct: number("warn_commit_pct"),
+    const at_ms = Math.round(clock()), out = present({ ...data.page, memory, groups, view, warn_pct: number("warn_commit_pct"),
       idle_hours: number("idle_hours"), rows: rows.map(shown),
       combined: { ...together, origins: together.origins.map((o) => ({ ...o, jobs: jobsOf(o.origin) })) } });
     return { ...out, at_ms, recorder: { ...out.recorder, last_ms: at_ms - (data.page.at_ms - data.page.recorder.last_ms) } };

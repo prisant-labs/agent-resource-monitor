@@ -89,6 +89,7 @@ function drawDetails(hits) {
     r.problems.length ? el("ul", { class: "cautions" }, ...r.problems.map((p) => el("li", {}, p))) : stopButton(r, "part"),
     el("dl", { class: "facts" }, ...facts.map(([name, value]) => el("div", { title: name === "Last active" ? ACTIVE_NOTE : null }, el("dt", {}, name), el("dd", { class: "num" }, value)))),
     where(r) ? el("p", { class: "where" }, where(r)) : null,
+    r.kind === "leftover" ? el("p", { class: "note" }, LEFTOVER) : null,
     el("p", { class: "note" }, "Working sets count shared pages in each process."),
     rowCharts(r, list.id(r)), ...(r.helpers ? drawHelpers(r.helpers) : []), ...drawProcesses(r, hits)];
 }
@@ -131,26 +132,30 @@ document.addEventListener("keydown", (e) => {
 
 // ---------- holding still ----------
 
-let slipped = false;      // something else may lie under the pointer now, and the pointer has not moved since
+let pointer = null;       // where the mouse was last seen in the page, as [x, y]
+let aimed = "";           // the Stop button that it last moved onto, by its name, or ""
+let hinting = 0;          // the timer of the hint about a click that did not count
 
-// Draw, and bring what is under the pointer back to it. Something above may have grown or gone, and the
-// next click must not land on the button of another process. Where that cannot be done, a click on
-// a Stop button does nothing until the pointer moves.
+const stopName = (node) => node?.closest?.("[data-stop]")?.dataset.focus || "";
+// Not :hover, which the browser brings up to date only some time after a drawing.
+const underPointer = () => pointer && document.elementFromPoint(...pointer);
+
+// Draw, and bring what is under the pointer back to it, because something above may have grown or gone.
 function steady(draw) {
-  const panel = $("details"), box = panel.matches(":hover") ? panel : $("list");
-  const pointed = [...box.querySelectorAll("[data-hold]:hover")].pop(), was = pointed && pointed.getBoundingClientRect().top;
+  const pointed = underPointer()?.closest("#list [data-hold], #lanes [data-hold], #details [data-hold]"), was = pointed && pointed.getBoundingClientRect().top;
+  const box = pointed && pointed.closest("#list, #lanes, #details");
   try {
     draw();
   } finally {  // also after an error, which can leave a part of the page changed
-    if (pointed && !hold(box, pointed.dataset.hold, was)) slipped = true;
+    if (pointed) hold(box, pointed.dataset.hold, was);
   }
 }
 
 function hold(box, name, was) {
   const now = [...box.querySelectorAll("[data-hold]")].find((n) => n.dataset.hold === name);
-  if (!now) return false;
+  if (!now) return;
   const off = () => now.getBoundingClientRect().top - was;
-  if (box === $("list")) scrollBy(0, off());
+  if (box !== $("details")) scrollBy(0, off());
   else {
     // At either end the details cannot scroll any further without more space. The next drawing takes it away again.
     const inner = box.firstElementChild;
@@ -158,16 +163,37 @@ function hold(box, name, was) {
     box.scrollTop += off();
     if (off() < 0) inner.style.marginTop = -off() + "px";
   }
-  return Math.abs(off()) < 2;
 }
 
-for (const type of ["pointermove", "pointerdown"]) {
-  document.addEventListener(type, (e) => { if (type === "pointermove" || e.pointerType !== "mouse") slipped = false; }, true);
+// That is a comfort and no protection. The protection is here: a click of the mouse on a Stop button counts only
+// when the mouse moved onto that button. Whatever brought another one under a resting pointer, such as a drawing,
+// a question that closed, a scroll or a change of the page, a click on it does nothing until the mouse moves.
+document.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "touch") return;  // a finger does not rest anywhere
+  if (pointer && pointer[0] === e.clientX && pointer[1] === e.clientY) return;  // a browser may say so when only the page moved
+  pointer = [e.clientX, e.clientY];
+  aimed = stopName(e.target);
+}, true);
+document.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") aimed = stopName(e.target); }, true);
+document.documentElement.addEventListener("pointerleave", (e) => {
+  if (e.pointerType !== "mouse") return;  // a finger leaves before its click arrives
+  pointer = null;
+  aimed = "";
+});
+// It lies over the page, so that it moves nothing.
+function hint() {
+  $("hint").textContent = "Nothing was asked. Move the mouse onto the button first.";
+  clearTimeout(hinting);
+  hinting = setTimeout(() => { $("hint").textContent = ""; }, 4000);
 }
 // A key gives no detail. The second click of a double click may meet a button that the first one brought there.
-document.addEventListener("click", (e) => {
-  if (e.detail && (slipped || e.detail > 1) && e.target.closest("[data-stop]")) {
+// Without its mousedown, a click that does not count does not take the focus there either.
+for (const type of ["mousedown", "click"]) {
+  document.addEventListener(type, (e) => {
+    const name = stopName(e.target);
+    if (!name || !e.detail || (e.detail === 1 && name === aimed)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-  }
-}, true);
+    if (type === "click" && e.detail === 1) hint();
+  }, true);
+}

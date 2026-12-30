@@ -26,6 +26,10 @@ const ALL = { app: "all", state: "any", group: "none" };
 const look = (view, search = "", sort = { by: "commit", down: true }) => list.arrange(ROWS, { ...ALL, ...view }, search, sort, 24);
 const keys = (r) => r.groups.flatMap((g) => g.items.map((i) => i.row.key));
 
+const stopRow = (key, commit, problems, risks, cpu = null) => row("program", key, key, "other", commit, { problems, cpu, ...(problems.length ? {} : { risks }) });
+const STOPS = [stopRow("d", 5, [], []), stopRow("a", 50, [], [], 0), stopRow("b", 35, [], []), stopRow("c", 10, [], [], 2),
+  stopRow("e", 70, [], [{ code: "unsaved" }], 7), stopRow("f", 40, ["It is part of Windows."])];
+
 const tests = {
   "everything is shown, the largest first"() {
     const r = look({});
@@ -139,6 +143,35 @@ const tests = {
     assert.deepEqual([id, "7F3A4242", "7f3a4242-0000"].map((t) => find(t)), [1, 1, 1]);
     assert.deepEqual(["cafe", "4242", "7f3a"].map((t) => find(t)), [0, 0, 0]);
     assert.equal(find("7f3a", "Untitled session"), 1, "there it can be read in the row");
+  },
+  "each row stands in the column of what a stop would need, and only the largest are shown"() {
+    const [one, two, never] = list.lanes(STOPS, "commit");
+    assert.deepEqual([one, two, never].map((l) => [l.lane, l.total, l.few.map((r) => r.key), l.rest.map((r) => r.key)]),
+      [["one", 100, ["a", "b"], ["c", "d"]], ["two", 70, ["e"], []], ["never", 40, ["f"], []]]);
+    const even = Array.from({ length: 20 }, (_, i) => stopRow("x" + i, 10, [], []));
+    assert.deepEqual([list.lanes(even, "commit")[0].few.length, list.lanes(even, "commit")[0].rest.length], [8, 12], "many of one size are not few");
+    assert.deepEqual(list.lanes([], "commit").map((l) => [l.total, l.few, l.rest]), Array(3).fill([0, [], []]));
+  },
+  "a row without a figure, or without use, is in no column of the ranking"() {
+    const got = list.lanes(STOPS, "cpu");
+    assert.deepEqual(got.map((l) => [...l.few, ...l.rest].map((r) => r.key)), [["c"], ["e"], []]);
+  },
+  "held, the columns show the same rows in the same places, but never in a column that is wrong"() {
+    const held = list.lanesPlaced(list.lanes(STOPS, "commit"));
+    const now = [stopRow("new", 900, [], []), ...STOPS.map((r) => (r.key === "a" ? { ...r, commit: 1 } : r.key === "d" ? { ...r, commit: 500 } : r.key === "b" ? { ...r, risks: [{}] } : r))];
+    const show = (lanes) => lanes.map((l) => [l.few.map((r) => r.key), l.rest.map((r) => r.key)]);
+    const got = list.lanes(now, "commit", held);
+    assert.deepEqual(show(got), [[["a"], ["c", "d", "new"]], [["e"], ["b"]], [["f"], []]]);
+    assert.deepEqual(show(list.lanes(now, "commit", list.lanesPlaced(got))), show(got), "also the next time");
+    assert.deepEqual(show(list.lanes(now, "commit"))[0], [["new", "d"], ["c", "a"]], "sorted again, they move");
+  },
+  "a sum of unknown figures is not known, although it says 0"() {
+    assert.deepEqual([[null, [null]], [0, [null, null]], [0, [null, 0]], [2, [2]]].map(([cpu, parts]) => list.cpuUnknown({ cpu, tree: parts.map((c) => ({ cpu: c })) })), [true, true, false, false]);
+  },
+  "the program that uses the most of the processor, all of its processes together"() {
+    const q = (name, cpu) => ({ name, cpu });
+    assert.equal(list.mostly([q("claude.exe", 5), q("node.exe", 3), q("node.exe", 4), q("cmd.exe", null)]), "node.exe");
+    assert.equal(list.mostly([q("claude.exe", null)]), "claude.exe");
   },
   "nothing it was given is changed"() {
     const before = JSON.stringify(ROWS);

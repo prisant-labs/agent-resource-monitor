@@ -79,9 +79,27 @@ h3 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; color: var(--ink-2);
 .slow p + p { margin-top: 2px; color: var(--ink-2); font-size: 14px; }
 .slow b { color: var(--critical-ink); }
 
-.busiest { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.busiest li { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; overflow-wrap: anywhere; }
-.busiest .num { font-size: 24px; line-height: 1.3; }
+.slow .btn { margin-top: 10px; }
+
+.lanes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 34px; margin-bottom: 4px; }
+.lanes-head h2, .lanes-head .chips { margin: 0; }
+.lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 20px; align-items: start; }
+.lane { min-width: 0; margin: 0; }
+.lane header { padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+.lane header p { margin: 0; }
+.lane h3 { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 16px; color: var(--ink); }
+.lane ol { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; }
+.lane li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0 10px; align-items: center; padding: 8px 12px; }
+.lane li + li { border-top: 1px solid var(--line-soft); }
+.lane li .sign { margin: 0; }
+.lane li > .num { min-width: 58px; text-align: right; font-weight: 600; white-space: nowrap; }
+.lane .pick { display: block; line-height: 1.35; }  /* never cut off, because Stop stands beside it */
+.lane li .sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; }
+.lane .pick:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lane .track { height: 4px; margin-top: 3px; }
+.lane > .btn, .lane > .leftover { margin-top: 10px; }
+#combinedMore > summary h2 { display: inline; color: var(--ink); }
+#combinedMore > summary { margin-bottom: 8px; }
 
 .hero { margin-top: 26px; }
 .hero h1 { margin: 0; font-family: var(--display); font-weight: 400; font-size: clamp(28px, 4.2vw, 44px); line-height: 1.1; }
@@ -122,7 +140,8 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .folders .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folders .num { text-align: right; }
 .track { height: 12px; }
-.track i { display: block; height: 100%; min-width: 2px; background: var(--app-claude); border-radius: 0 4px 4px 0; }
+.track i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; }
+.folders .track i { background: var(--app-claude); }
 
 .waiting { opacity: 0.55; }
 #pastBody .legend { margin: 0 0 4px; }
@@ -235,7 +254,7 @@ td.r.num { white-space: nowrap; }
 .owners .chosen > * { background: var(--surface-2) !important; }
 .owners .chosen > :first-child { box-shadow: inset 3px 0 0 var(--accent); }
 /* Every row says Stop. It turns red only where the pointer, the focus or the choice is. */
-tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .stop.main { border-color: var(--critical-ink); color: var(--critical-ink); }
+tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .lane li:hover > .stop, .lane li:focus-within > .stop, .stop.main { border-color: var(--critical-ink); color: var(--critical-ink); }
 .stop:hover:not(:disabled), .stop.main:hover:not(:disabled) { border-color: var(--critical-ink); background: var(--surface-2); }
 /* The last column, with the Stop buttons, stays in view when the list is wider than its place. */
 .owners > thead > tr > :last-child, .owners > tbody > tr:not(.group) > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
@@ -265,8 +284,8 @@ tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .stop
 .inside > td { border-top: 0; background: var(--surface-2); padding: 0 12px 14px 42px; }
 .inside .note { margin: 0 0 8px; overflow-wrap: anywhere; }
 .procs { font-size: 13px; background: var(--surface); border: 1px solid var(--line-soft); }
-#combinedPart details { margin-top: 14px; }
-#combinedPart details .note { margin-top: 8px; }
+#repeatedPart { margin-top: 14px; }
+#repeatedPart .note { margin-top: 8px; }
 #combined .inside table + .note { margin-top: 16px; }
 #recorded table + .note, #recorded .scroll + .note { margin-top: 10px; }
 #recorded thead td { background: var(--surface-2); }
@@ -281,6 +300,9 @@ tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .stop
 mark { background: var(--mark); color: var(--mark-ink); border-radius: 3px; padding: 0 3px; }
 
 .empty { margin: 0; padding: 22px; text-align: center; color: var(--ink-2); }
+
+.hint { position: fixed; left: 50%; bottom: 24px; z-index: 6; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: var(--ink); color: var(--page); pointer-events: none; }
+.hint:empty { display: none; }
 
 dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
 dialog::backdrop { background: rgb(10 15 20 / 0.5); }
@@ -352,7 +374,6 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   #combined .inside .note { max-width: calc(100vw - 100px); }
   .top, main { padding-left: 16px; padding-right: 16px; }
   .side { padding-left: 6px; padding-right: 6px; }
-  .busiest { grid-template-columns: 1fr; }
   #slowdowns thead { display: none; }
   #slowdowns table, #slowdowns tbody, #slowdowns tr, #slowdowns td { display: block; }
   #slowdowns td { border-top: 0; padding-bottom: 0; white-space: normal; }

@@ -25,13 +25,12 @@ CLOSING_S = 90            # how long closing may wait for a stop that is under w
 KEPT = 10                 # how many drawn pages can still be acted on, over all open windows
 REMEMBERED = 200          # of how many older pages and questions it is still known what they showed, for the log
 MAX_BODY = 4096
-BUSIEST = 3
 SLOW_DAYS = 7
 RECENT = 12
 JOBS_SHOWN = 8            # of each server of the Codex plugin
 FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
          **{"/" + name: (name, "text/javascript") for name in (
-             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "record.js", "settings.js", "details.js", "page.js")}}
+             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "record.js", "settings.js", "details.js", "overview.js", "page.js")}}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -113,7 +112,6 @@ class Monitor:
             if r["kind"] in collector.USS_KINDS and (helpers := collector.helper_rows(procs, r, use, uss, found)):
                 row["helpers"] = helpers
             listed.append(row)
-        busiest = sorted((r for r in rows if r["cpu"]), key=lambda r: -r["cpu"])[:BUSIEST]
         last = store.last_sample(con)
         page = {
             "id": page_id, "at_ms": now, "memory": m, "groups": groups,
@@ -122,8 +120,6 @@ class Monitor:
             "recorder": {"last_ms": last, "interval_min": minutes,
                          "totals_ms": store.last_totals(con)},
             "cpu": use.machine_cpu,
-            "busiest": [{"kind": r["kind"], "name": r["label"], "cpu": r["cpu"],
-                         "program": _busiest_program(r["pids"], procs, use)} for r in busiest],
             "slowdowns": store.slowdowns(con, now - SLOW_DAYS * store.DAY_MS, now),
             "rows": listed,
             "combined": self._combined(con, found, procs, use, uss, rows, now, settings),  # for reading only: a stop knows rows
@@ -344,14 +340,6 @@ class Monitor:
         """What was drawn before may offer a stop that is no longer allowed."""
         self.changes += 1
         self.last = None
-
-
-def _busiest_program(pids, procs, use):
-    """The name of the program that uses the most processor time among some processes."""
-    names = collections.defaultdict(list)
-    for p in pids:
-        names[procs[p]["name"]].append(p)
-    return max(names, key=lambda name: use.cpu(names[name]))
 
 
 def recent(con):

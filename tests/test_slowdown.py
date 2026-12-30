@@ -513,14 +513,15 @@ class OnThePage(unittest.TestCase):
         return screen.Monitor(connect=lambda: store.connect(path), read=pc.reading,
                               read_sessions=lambda: (pc.files, 0, set()), me=-1, only=set()).page()
 
-    def test_the_three_busiest_owners(self):
+    def test_the_figures_for_the_ranking_by_processor(self):
         """AC-8."""
         with database() as con:
             pc = Pc(con, ROOT, LOAD, *(proc(400 + i, 100, "app%d.exe" % i, priv=90) for i in range(3)))
             pc.files = [session(ROOT)]
             pc.pass_time(100, p302=50, p400=5, p401=20, p402=10)
             page = self.page(pc)
-            self.assertEqual([(b["name"], b["program"], round(b["cpu"])) for b in page["busiest"]],
+            busiest = sorted(page["rows"], key=lambda r: -r["cpu"])[:3]
+            self.assertEqual([(r["label"], max(r["tree"], key=lambda p: p["cpu"])["name"], round(r["cpu"])) for r in busiest],
                              [("Fix the parser", "node.exe", 50), ("app1.exe", "app1.exe", 20), ("app2.exe", "app2.exe", 10)])
             self.assertEqual(page["cpu"], 100)
 
@@ -529,7 +530,7 @@ class OnThePage(unittest.TestCase):
             pc = Pc(con, ROOT)
             con.execute("DELETE FROM run_state")
             page = self.page(pc)
-            self.assertEqual((page["busiest"], page["cpu"]), ([], None))
+            self.assertEqual(({r["cpu"] for r in page["rows"]}, page["cpu"]), ({None}, None))
 
     def test_a_running_slowdown_and_those_of_the_last_seven_days(self):
         """AC-9."""

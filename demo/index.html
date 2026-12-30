@@ -88,9 +88,27 @@ h3 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; color: var(--ink-2);
 .slow p + p { margin-top: 2px; color: var(--ink-2); font-size: 14px; }
 .slow b { color: var(--critical-ink); }
 
-.busiest { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.busiest li { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; overflow-wrap: anywhere; }
-.busiest .num { font-size: 24px; line-height: 1.3; }
+.slow .btn { margin-top: 10px; }
+
+.lanes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 34px; margin-bottom: 4px; }
+.lanes-head h2, .lanes-head .chips { margin: 0; }
+.lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 20px; align-items: start; }
+.lane { min-width: 0; margin: 0; }
+.lane header { padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+.lane header p { margin: 0; }
+.lane h3 { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 16px; color: var(--ink); }
+.lane ol { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; }
+.lane li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0 10px; align-items: center; padding: 8px 12px; }
+.lane li + li { border-top: 1px solid var(--line-soft); }
+.lane li .sign { margin: 0; }
+.lane li > .num { min-width: 58px; text-align: right; font-weight: 600; white-space: nowrap; }
+.lane .pick { display: block; line-height: 1.35; }  /* never cut off, because Stop stands beside it */
+.lane li .sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; }
+.lane .pick:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lane .track { height: 4px; margin-top: 3px; }
+.lane > .btn, .lane > .leftover { margin-top: 10px; }
+#combinedMore > summary h2 { display: inline; color: var(--ink); }
+#combinedMore > summary { margin-bottom: 8px; }
 
 .hero { margin-top: 26px; }
 .hero h1 { margin: 0; font-family: var(--display); font-weight: 400; font-size: clamp(28px, 4.2vw, 44px); line-height: 1.1; }
@@ -131,7 +149,8 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .folders .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folders .num { text-align: right; }
 .track { height: 12px; }
-.track i { display: block; height: 100%; min-width: 2px; background: var(--app-claude); border-radius: 0 4px 4px 0; }
+.track i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; }
+.folders .track i { background: var(--app-claude); }
 
 .waiting { opacity: 0.55; }
 #pastBody .legend { margin: 0 0 4px; }
@@ -244,7 +263,7 @@ td.r.num { white-space: nowrap; }
 .owners .chosen > * { background: var(--surface-2) !important; }
 .owners .chosen > :first-child { box-shadow: inset 3px 0 0 var(--accent); }
 /* Every row says Stop. It turns red only where the pointer, the focus or the choice is. */
-tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .stop.main { border-color: var(--critical-ink); color: var(--critical-ink); }
+tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .lane li:hover > .stop, .lane li:focus-within > .stop, .stop.main { border-color: var(--critical-ink); color: var(--critical-ink); }
 .stop:hover:not(:disabled), .stop.main:hover:not(:disabled) { border-color: var(--critical-ink); background: var(--surface-2); }
 /* The last column, with the Stop buttons, stays in view when the list is wider than its place. */
 .owners > thead > tr > :last-child, .owners > tbody > tr:not(.group) > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
@@ -274,8 +293,8 @@ tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .stop
 .inside > td { border-top: 0; background: var(--surface-2); padding: 0 12px 14px 42px; }
 .inside .note { margin: 0 0 8px; overflow-wrap: anywhere; }
 .procs { font-size: 13px; background: var(--surface); border: 1px solid var(--line-soft); }
-#combinedPart details { margin-top: 14px; }
-#combinedPart details .note { margin-top: 8px; }
+#repeatedPart { margin-top: 14px; }
+#repeatedPart .note { margin-top: 8px; }
 #combined .inside table + .note { margin-top: 16px; }
 #recorded table + .note, #recorded .scroll + .note { margin-top: 10px; }
 #recorded thead td { background: var(--surface-2); }
@@ -290,6 +309,9 @@ tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .stop
 mark { background: var(--mark); color: var(--mark-ink); border-radius: 3px; padding: 0 3px; }
 
 .empty { margin: 0; padding: 22px; text-align: center; color: var(--ink-2); }
+
+.hint { position: fixed; left: 50%; bottom: 24px; z-index: 6; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: var(--ink); color: var(--page); pointer-events: none; }
+.hint:empty { display: none; }
 
 dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
 dialog::backdrop { background: rgb(10 15 20 / 0.5); }
@@ -361,7 +383,6 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   #combined .inside .note { max-width: calc(100vw - 100px); }
   .top, main { padding-left: 16px; padding-right: 16px; }
   .side { padding-left: 6px; padding-right: 6px; }
-  .busiest { grid-template-columns: 1fr; }
   #slowdowns thead { display: none; }
   #slowdowns table, #slowdowns tbody, #slowdowns tr, #slowdowns td { display: block; }
   #slowdowns td { border-top: 0; padding-bottom: 0; white-space: normal; }
@@ -416,7 +437,10 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
 <main>
   <div class="notice" id="notice" role="alert" hidden></div>
 
-  <div class="slow" id="slow" role="region" aria-label="Slowdown" hidden></div>
+  <div class="slow" id="slow" role="region" aria-label="Slowdown" hidden>
+    <div id="slowText"></div>
+    <button class="btn small" type="button" id="slowRecord">Record 30 seconds…</button>
+  </div>
 
   <div id="overview" role="tabpanel" aria-labelledby="tab-overview">
   <section class="hero" aria-label="Committed memory">
@@ -436,21 +460,30 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
     </div>
   </section>
 
-  <section id="busiestPart" hidden>
-    <h2>Busiest now</h2>
-    <p class="note" id="busiestNote"></p>
-    <ol class="busiest" id="busiest"></ol>
+  <section id="lanesPart" hidden>
+    <div class="lanes-head">
+      <h2>What would a stop need?</h2>
+      <div class="chips" id="rank" role="group" aria-label="Rank by">
+        <button type="button" class="chip" data-rank="commit">By memory</button>
+        <button type="button" class="chip" data-rank="cpu">By processor</button>
+      </div>
+      <button class="btn small" type="button" id="lanesResort" title="The rows keep their places while you work in the columns" hidden>Sort again</button>
+    </div>
+    <p class="note" id="lanesNote"></p>
+    <div class="lanes" id="lanes" role="region" aria-label="Rows by what a stop would need" tabindex="-1"></div>
   </section>
 
   <section id="combinedPart" hidden>
-    <h2>ChatGPT and Codex together</h2>
-    <p class="note" id="combinedNote"></p>
-    <dl class="facts wide" id="combinedFacts"></dl>
-    <div class="scroll" id="combined" role="region" aria-label="ChatGPT and Codex by what started them" tabindex="0"></div>
-    <details id="repeatedPart">
-      <summary id="repeatedName"></summary>
-      <p class="note" id="repeatedNote"></p>
-      <div class="scroll" id="repeated" role="region" aria-label="Tools that Codex started" tabindex="0"></div>
+    <details id="combinedMore">
+      <summary><h2>ChatGPT and Codex together</h2> <span class="num" id="combinedSum"></span></summary>
+      <p class="note" id="combinedNote"></p>
+      <dl class="facts wide" id="combinedFacts"></dl>
+      <div class="scroll" id="combined" role="region" aria-label="ChatGPT and Codex by what started them" tabindex="0"></div>
+      <details id="repeatedPart">
+        <summary id="repeatedName"></summary>
+        <p class="note" id="repeatedNote"></p>
+        <div class="scroll" id="repeated" role="region" aria-label="Tools that Codex started" tabindex="0"></div>
+      </details>
     </details>
   </section>
 
@@ -589,6 +622,8 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
 </main>
 </div>
 </div>
+
+<div class="hint" id="hint" role="status"></div>
 
 <dialog id="ask" aria-labelledby="askTitle" aria-describedby="askWhat askWhere askRisks askCautions askAfter">
   <div class="dlg">
@@ -811,12 +846,6 @@ const sample = (data, clock) => {
     return { outcome: "stopped", problems: [], ended: tree.length, free_mb: was.free, commit_mb: was.commit, still_there: 0 };
   }
 
-  function program(tree) {  // the one that uses the most of the processor
-    const by = new Map();
-    for (const p of tree) by.set(p.name, (by.get(p.name) || 0) + (p.cpu || 0));
-    return [...by].reduce((best, one) => (one[1] > best[1] ? one : best))[0];
-  }
-
   // The jobs in the project of a server of the Codex plugin. Only a setting shows it, as in the tool.
   function jobsOf(origin) {
     if (!number("codex_jobs")) return null;
@@ -826,9 +855,7 @@ const sample = (data, clock) => {
 
   function page() {
     const groups = Object.fromEntries(Object.keys(data.page.groups).map((app) => [app, sum(rows.filter((r) => r.app === app), (r) => r.commit)]));
-    const busiest = rows.filter((r) => r.cpu).sort((a, b) => b.cpu - a.cpu).slice(0, data.page.busiest.length)
-      .map((r) => ({ kind: r.kind, name: r.label, cpu: r.cpu, program: program(r.tree) }));
-    const at_ms = Math.round(clock()), out = present({ ...data.page, memory, groups, busiest, view, warn_pct: number("warn_commit_pct"),
+    const at_ms = Math.round(clock()), out = present({ ...data.page, memory, groups, view, warn_pct: number("warn_commit_pct"),
       idle_hours: number("idle_hours"), rows: rows.map(shown),
       combined: { ...together, origins: together.origins.map((o) => ({ ...o, jobs: jobsOf(o.origin) })) } });
     return { ...out, at_ms, recorder: { ...out.recorder, last_ms: at_ms - (data.page.at_ms - data.page.recorder.last_ms) } };
@@ -915,9 +942,6 @@ const api = sample({"version":"0.7.0.dev0",
 "interval_min":5,
 "totals_ms":null},
 "cpu":99.5,
-"busiest":[{"kind":"session","name":"Fix the checkout flow","cpu":71.1733,"program":"chrome-headless-shell.exe"},
-{"kind":"browser","name":"Google Chrome","cpu":4.5009,"program":"chrome.exe"},
-{"kind":"program","name":"code.exe","cpu":2.2728,"program":"code.exe"}],
 "slowdowns":[{"start_ms":1797431040000,"last_ms":1797432000000,"running":true,"why":"cpu","cpu_peak":99.5,"ram_peak":84.7,"unowned":0.2,"sampled":true,"causes":[{"kind":"session","owner":"Fix the checkout flow","program":"chrome-headless-shell.exe","script":"","of":"cpu","share":65.5},{"kind":"session","owner":"Fix the checkout flow","program":"node.exe","script":"run-e2e.js","of":"cpu","share":7.74},{"kind":"browser","owner":"Google Chrome","program":"chrome.exe","script":"","of":"cpu","share":4.69}]},
 {"start_ms":1797377640000,"last_ms":1797378540000,"running":false,"why":"cpu","cpu_peak":99.5,"ram_peak":86.2,"unowned":78.1,"sampled":true,"causes":[{"kind":"browser","owner":"Google Chrome","program":"chrome.exe","script":"","of":"cpu","share":3.88},{"kind":"program","owner":"code.exe","program":"code.exe","script":"","of":"cpu","share":2.1},{"kind":"leftover","owner":"Google Chrome (headless)","program":"chrome.exe","script":"","of":"cpu","share":1.49}]}],
 "rows":[{"kind":"monitor","key":"","label":"This monitor","detail":null,"app":"other","commit":58,"ram":36,"cpu":0.1656,"age_ms":10800000,"tree":[{"pid":3164,"name":"pythonw.exe","what":"","commit":58,"cpu":0.1656,"depth":0}],"problems":["This is the monitor itself."]},
@@ -5751,10 +5775,50 @@ const list = (() => {
     return { groups: all, shown: shown.length, total: rows.length, counts };
   }
 
+  // ---------- what a stop would need ----------
+
+  const ENOUGH = 0.8;  // a column shows its largest rows up to this share of the whole,
+  const FEW = 8;       // and never more than this many
+  const LANES = ["one", "two", "never"];
+  // The server decided it. A row that can never be stopped comes without risks.
+  const laneOf = (r) => (r.problems.length ? "never" : r.risks.length ? "two" : "one");
+
+  // A row adds up its processes, and comes to 0 when no figure of any of them is known.
+  const cpuUnknown = (r) => r.cpu === null || r.tree.every((p) => p.cpu === null);
+
+  // The rows by what a stop would need: one yes, a second one, or never. Each column has its few largest
+  // rows and the rest. Rows without a figure, or with 0, are in neither. `held` is what lanesPlaced()
+  // gave for the last drawing: what was shown then stays where it was, and nothing new is shown.
+  function lanes(rows, by, held) {
+    const order = compare({ by, down: true }), value = SORT[by], was = new Map((held || []).map((h, i) => [h.lane + "|" + h.id, { ...h, i }]));
+    return LANES.map((lane) => {
+      const before = (r) => was.get(lane + "|" + id(r)), at = (r) => before(r)?.i ?? was.size;
+      const all = rows.filter((r) => laneOf(r) === lane && value(r) > 0).sort((a, b) => at(a) - at(b) || order(a, b));
+      const total = all.reduce((sum, r) => sum + value(r), 0);
+      let sum = 0;
+      const few = all.filter((r, i) => {
+        if (held) return Boolean(before(r)?.few);
+        const wanted = i < FEW && sum < ENOUGH * total;
+        sum += value(r);
+        return wanted;
+      });
+      return { lane, total, few, rest: all.filter((r) => !few.includes(r)) };
+    });
+  }
+
+  const lanesPlaced = (now) => now.flatMap((l) => [...l.few.map((r) => ({ id: id(r), lane: l.lane, few: true })), ...l.rest.map((r) => ({ id: id(r), lane: l.lane, few: false }))]);
+
+  // The name of the program that uses the most of the processor among some processes.
+  function mostly(tree) {
+    const by = new Map();
+    for (const p of tree) by.set(p.name, (by.get(p.name) || 0) + (p.cpu || 0));
+    return [...by].reduce((best, one) => (one[1] > best[1] ? one : best))[0];
+  }
+
   // Where each row stands now, to keep it there.
   const placed = (groups) => groups.flatMap((g) => g.items.map((item) => ({ id: id(item.row), group: [g.key, g.name, g.path] })));
 
-  return { APPS, KIND, id, folderName, state, active, folders, arrange, placed, branch, UNNAMED };
+  return { APPS, KIND, FEW, id, folderName, state, active, folders, arrange, placed, laneOf, lanes, lanesPlaced, cpuUnknown, mostly, branch, UNNAMED };
 })();
 
 if (typeof module !== "undefined") module.exports = list;
@@ -6430,6 +6494,7 @@ function drawCombined() {
     if (page.combined) return drawTogether(page.combined);
   } catch { /* said below */ }
   $("combinedPart").hidden = false;
+  $("combinedSum").textContent = "not known";
   $("combinedNote").textContent = "This could not be worked out. The list under Processes does not depend on it.";
   for (const id of ["combinedFacts", "combined", "repeated"]) $(id).replaceChildren();
   $("repeatedName").textContent = "Tools that Codex started (not known)";
@@ -6440,6 +6505,7 @@ function drawTogether(c) {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   $("combinedPart").hidden = !c.procs;
   if (!c.procs) return;
+  $("combinedSum").textContent = gb(c.commit);
   $("combinedNote").textContent = "Read " + clock(page.at_ms) + ". Every process counts once here, and is also in a row of the list under Processes, so do not add the two. " +
     (c.window_ms === null ? "Processor use is not known until the next sample." : "Processor use is an average over the last " + lastly(c.window_ms) + ".");
   $("combinedFacts").replaceChildren(...fact("Committed", gb(c.commit)), ...fact("Private RAM", privateText(c)), ...fact("Working sets, shared pages included", gb(c.ws)),
@@ -6818,6 +6884,7 @@ function drawDetails(hits) {
     r.problems.length ? el("ul", { class: "cautions" }, ...r.problems.map((p) => el("li", {}, p))) : stopButton(r, "part"),
     el("dl", { class: "facts" }, ...facts.map(([name, value]) => el("div", { title: name === "Last active" ? ACTIVE_NOTE : null }, el("dt", {}, name), el("dd", { class: "num" }, value)))),
     where(r) ? el("p", { class: "where" }, where(r)) : null,
+    r.kind === "leftover" ? el("p", { class: "note" }, LEFTOVER) : null,
     el("p", { class: "note" }, "Working sets count shared pages in each process."),
     rowCharts(r, list.id(r)), ...(r.helpers ? drawHelpers(r.helpers) : []), ...drawProcesses(r, hits)];
 }
@@ -6860,26 +6927,30 @@ document.addEventListener("keydown", (e) => {
 
 // ---------- holding still ----------
 
-let slipped = false;      // something else may lie under the pointer now, and the pointer has not moved since
+let pointer = null;       // where the mouse was last seen in the page, as [x, y]
+let aimed = "";           // the Stop button that it last moved onto, by its name, or ""
+let hinting = 0;          // the timer of the hint about a click that did not count
 
-// Draw, and bring what is under the pointer back to it. Something above may have grown or gone, and the
-// next click must not land on the button of another process. Where that cannot be done, a click on
-// a Stop button does nothing until the pointer moves.
+const stopName = (node) => node?.closest?.("[data-stop]")?.dataset.focus || "";
+// Not :hover, which the browser brings up to date only some time after a drawing.
+const underPointer = () => pointer && document.elementFromPoint(...pointer);
+
+// Draw, and bring what is under the pointer back to it, because something above may have grown or gone.
 function steady(draw) {
-  const panel = $("details"), box = panel.matches(":hover") ? panel : $("list");
-  const pointed = [...box.querySelectorAll("[data-hold]:hover")].pop(), was = pointed && pointed.getBoundingClientRect().top;
+  const pointed = underPointer()?.closest("#list [data-hold], #lanes [data-hold], #details [data-hold]"), was = pointed && pointed.getBoundingClientRect().top;
+  const box = pointed && pointed.closest("#list, #lanes, #details");
   try {
     draw();
   } finally {  // also after an error, which can leave a part of the page changed
-    if (pointed && !hold(box, pointed.dataset.hold, was)) slipped = true;
+    if (pointed) hold(box, pointed.dataset.hold, was);
   }
 }
 
 function hold(box, name, was) {
   const now = [...box.querySelectorAll("[data-hold]")].find((n) => n.dataset.hold === name);
-  if (!now) return false;
+  if (!now) return;
   const off = () => now.getBoundingClientRect().top - was;
-  if (box === $("list")) scrollBy(0, off());
+  if (box !== $("details")) scrollBy(0, off());
   else {
     // At either end the details cannot scroll any further without more space. The next drawing takes it away again.
     const inner = box.firstElementChild;
@@ -6887,19 +6958,145 @@ function hold(box, name, was) {
     box.scrollTop += off();
     if (off() < 0) inner.style.marginTop = -off() + "px";
   }
-  return Math.abs(off()) < 2;
 }
 
-for (const type of ["pointermove", "pointerdown"]) {
-  document.addEventListener(type, (e) => { if (type === "pointermove" || e.pointerType !== "mouse") slipped = false; }, true);
+// That is a comfort and no protection. The protection is here: a click of the mouse on a Stop button counts only
+// when the mouse moved onto that button. Whatever brought another one under a resting pointer, such as a drawing,
+// a question that closed, a scroll or a change of the page, a click on it does nothing until the mouse moves.
+document.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "touch") return;  // a finger does not rest anywhere
+  if (pointer && pointer[0] === e.clientX && pointer[1] === e.clientY) return;  // a browser may say so when only the page moved
+  pointer = [e.clientX, e.clientY];
+  aimed = stopName(e.target);
+}, true);
+document.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") aimed = stopName(e.target); }, true);
+document.documentElement.addEventListener("pointerleave", (e) => {
+  if (e.pointerType !== "mouse") return;  // a finger leaves before its click arrives
+  pointer = null;
+  aimed = "";
+});
+// It lies over the page, so that it moves nothing.
+function hint() {
+  $("hint").textContent = "Nothing was asked. Move the mouse onto the button first.";
+  clearTimeout(hinting);
+  hinting = setTimeout(() => { $("hint").textContent = ""; }, 4000);
 }
 // A key gives no detail. The second click of a double click may meet a button that the first one brought there.
-document.addEventListener("click", (e) => {
-  if (e.detail && (slipped || e.detail > 1) && e.target.closest("[data-stop]")) {
+// Without its mousedown, a click that does not count does not take the focus there either.
+for (const type of ["mousedown", "click"]) {
+  document.addEventListener(type, (e) => {
+    const name = stopName(e.target);
+    if (!name || !e.detail || (e.detail === 1 && name === aimed)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (type === "click" && e.detail === 1) hint();
+  }, true);
+}
+</script>
+<script>
+// ---------- overview.js
+// The start page's three columns: what a stop would need, and the few rows of each that matter most.
+// page.js draws them together with the list, from the same reading, because they have Stop buttons too.
+"use strict";
+
+let rank = "commit";         // or "cpu". Never stored
+let laneOrder = null;        // the rows of the columns as they were last drawn
+const openLanes = new Set(); // the columns that show every row. Never stored
+
+const LANE = {
+  one: ["One yes", "Idle sessions and leftovers."],
+  two: ["A second yes", "Work can be lost. The question says what."],
+  never: ["Cannot be stopped", "Not as a whole. Each one says why."],
+};
+const LEFTOVER = "A leftover is a helper or a browser that has run for over 30 minutes although the program that started it has exited. " +
+  "Often nothing needs it any more, but a running session may still be using it.";
+
+const amount = (v) => (rank === "commit" ? gb(v) : pct(v));
+
+// What a row of a column says under its name.
+function laneText(r, lane) {
+  if (lane === "never") return r.problems[0];
+  const text = r.kind === "session" ? [(STATUS[r.status] || "Status not known") + (r.idle_ms ? " for " + span(r.idle_ms) : ""), list.folderName(r.folder)].filter(Boolean).join(", ")
+    : r.kind === "leftover" ? "Leftover, running for " + span(r.age_ms) : subText(r) || many(r.tree.length, "process", "processes");
+  return text + (rank === "cpu" && !byName(r.kind) ? ", mostly " + list.mostly(r.tree) : "");
+}
+
+function laneRow(r, lane, most) {
+  const key = list.id(r), bar = el("i", { class: "g-" + r.app });
+  bar.style.width = (100 * r[rank]) / most + "%";
+  return el("li", { "data-hold": key }, sign(r.app, true),
+    el("div", { class: "what" },
+      el("button", { type: "button", class: "title pick", "data-focus": "go" + key, title: r.label, "aria-label": [r.label, where(r)].filter(Boolean).join(", ") + ", show its details", onclick: () => showRow(r) }, r.label),
+      el("div", { class: "sub", title: lane === "never" ? r.problems.join("\n") : r.kind === "leftover" ? subText(r) : where(r) || null }, laneText(r, lane)),
+      el("div", { class: "track" }, bar)),
+    el("b", { class: "num" }, amount(r[rank])), lane === "never" ? null : stopButton(r, "lane"));
+}
+
+function drawLane({ lane, total, few, rest }, most, explains) {
+  const [name, text] = LANE[lane], isOpen = openLanes.has(lane), shown = isOpen ? [...few, ...rest] : few;
+  const left = rest.reduce((sum, r) => sum + r[rank], 0);
+  return el("section", { class: "lane", "aria-label": name },
+    el("header", {}, el("h3", {}, name, el("b", { class: "num" }, amount(total))), el("p", { class: "sub" }, text)),
+    shown.length ? el("ol", {}, ...shown.map((r) => laneRow(r, lane, most)))
+      : rest.length ? null : el("p", { class: "empty" }, rank === "commit" ? "Nothing here." : page.cpu === null ? "Not known." : page.rows.some((r) => list.laneOf(r) === lane && list.cpuUnknown(r)) ? "Nothing here is known to have used the processor." : "Nothing here used the processor."),
+    rest.length ? el("button", { class: "btn small", type: "button", "data-hold": "more" + lane, "data-focus": "more" + lane, "aria-expanded": String(isOpen), onclick: () => {
+      flip(openLanes, lane);
+      drawList(true);
+    } }, isOpen ? "Show only the largest" : "Show " + plain(rest.length) + " more, " + amount(left)) : null,
+    explains ? el("p", { class: "note leftover" }, sign("leftovers"), LEFTOVER) : null);
+}
+
+// Makes the columns and shows nothing yet. While the pointer or the focus is in them, every row keeps its place.
+function makeLanes() {
+  const box = $("lanes"), focused = document.activeElement;
+  const still = laneOrder !== null && (box.matches(":hover") || (box.contains(focused) && focused !== box));
+  const rows = rank === "cpu" && page.cpu === null ? [] : page.rows;
+  const now = list.lanes(rows, rank, still ? laneOrder : null);
+  const most = Math.max(...now.flatMap((l) => [...l.few, ...l.rest].map((r) => r[rank])), 0) || 1;
+  const told = now.find((l) => [...l.few, ...l.rest].some((r) => r.kind === "leftover"));
+  return { still, order: list.lanesPlaced(now), nodes: now.map((l) => drawLane(l, most, l === told)) };
+}
+
+function showLanes({ still, order, nodes }) {
+  laneOrder = order;
+  $("lanes").replaceChildren(...nodes);
+  $("lanesPart").hidden = false;
+  $("lanesResort").hidden = !still;
+  for (const button of $("rank").children) button.setAttribute("aria-pressed", String(button.dataset.rank === rank));
+  $("lanesNote").textContent = laneNote();
+}
+
+function laneNote() {
+  if (rank === "commit") return "Each column shows its largest rows, until they reach 80% of its committed memory, and at most " + list.FEW + ".";
+  if (page.cpu === null) return "Processor use is not known until the next sample.";
+  const unknown = page.rows.filter(list.cpuUnknown).length;
+  return "Share of the whole processor since the last sample, " + agoText(page.at_ms - page.recorder.last_ms) + ". All programs together: " + whole(page.cpu) +
+    ". Each column shows its busiest rows, until they reach 80% of its use, and at most " + list.FEW + ". Rows that used none are left out" +
+    (unknown ? ", and so " + (unknown === 1 ? "is 1" : "are " + plain(unknown)) + " whose use is not known." : ".");
+}
+
+function sortLanes() {
+  laneOrder = null;
+  drawList(true);
+}
+
+function startOverview() {
+  for (const button of $("rank").children) {
+    button.addEventListener("click", () => {
+      rank = button.dataset.rank;
+      sortLanes();
+    });
   }
-}, true);
+  $("lanesResort").addEventListener("click", () => {
+    sortLanes();
+    $("lanes").focus({ preventScroll: true });
+  });
+  $("slowRecord").addEventListener("click", () => {  // it only leads there, and starts nothing
+    choose({ tab: "overview" });
+    $("recordPart").scrollIntoView({ block: "center" });
+    $("recordStart").focus({ preventScroll: true });
+  });
+}
 </script>
 <script>
 // ---------- page.js
@@ -7019,7 +7216,7 @@ function drawAbout() {
 const COLUMNS = 9;
 
 function stopButton(t, place) {
-  return el("button", { class: place ? "btn stop main" : "btn small stop", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + (place || "") + list.id(t),
+  return el("button", { class: place === "part" ? "btn stop main" : "btn small stop", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + (place || "") + list.id(t),
     "aria-label": ["Stop " + t.label, where(t)].filter(Boolean).join(", "), onclick: () => ask(t, listed) }, "Stop…");
 }
 
@@ -7089,10 +7286,11 @@ function drawGroup(g, number) {
   g.path ? el("span", { class: "sub" }, g.path) : null)));
 }
 
+// The list, the details and the columns of the start page, which all have Stop buttons.
 // `hold` keeps the rows where they are, so that no other Stop button moves under the pointer.
 function drawList(hold) {
   const focused = document.activeElement && document.activeElement.dataset.focus;
-  const inside = ["details", "list"].find((id) => $(id).contains(document.activeElement));
+  const inside = ["details", "list", "lanes"].find((id) => $(id).contains(document.activeElement));
   for (const r of page.rows) r.active = list.active(r, page.at_ms, lines && lines.active[list.id(r)]);
   const now = list.arrange(page.rows, { ...view, folder }, $("search").value, sort, page.idle_hours, hold ? order : null);
   order = list.placed(now.groups);
@@ -7110,19 +7308,21 @@ function drawList(hold) {
   const bodies = now.groups.map((g, i) => el("tbody", { id: grouped ? "group" + i : null }, grouped ? drawGroup(g, i) : null,
     ...(grouped && closedGroups().has(groupId(g)) ? [] : g.items.map(drawRow))));
   const hits = chosen && names() && now.groups.flatMap((g) => g.items).find((item) => isChosen(item.row));
-  // Everything is made before any of it is shown, so that an error leaves both parts at the older reading.
+  // Everything is made before any of it is shown, so that an error leaves every part at the older reading.
   const panel = chosen && el("div", {}, ...drawDetails(hits ? hits.hits : []).filter(Boolean));
   const rows = now.shown ? el("table", { class: "owners" },
     el("thead", {}, el("tr", {}, head("Name"), head("Status"), sortHead("Started", "started", true, "less"), sortHead("Last active", "active", false, "later"), el("th", { scope: "col", class: "r less" }, "Processes"),
       sortHead("Committed", "commit"), sortHead("CPU", "cpu"), sortHead("Would free", "free", true, "less"), head("Stop", true))), ...bodies)
     : el("p", { class: "empty" }, "Nothing matches.");
+  const columns = makeLanes();
   $("list").replaceChildren(rows);
   $("details").replaceChildren(...(panel ? [panel] : []));
   $("details").hidden = !panel;
   $("work").classList.toggle("beside", Boolean(panel));
+  showLanes(columns);
   listed = page.id;  // only now, so that a Stop button never sends a newer number than its row shows
   // When its row is gone, the focus must not land on another row's button.
-  if (!again(focused) && inside) $(inside === "details" && panel ? "details" : "list").focus({ preventScroll: true });
+  if (!again(focused) && inside) $(inside === "details" && !panel ? "list" : inside).focus({ preventScroll: true });
 }
 
 // Give the keyboard focus back to the button that was drawn again.
@@ -7218,7 +7418,7 @@ const unseen = (s) => (s.why !== "ram" && s.unowned >= 10
 function drawSlow() {
   const s = page.slowdowns.find((x) => x.running);
   $("slow").hidden = !s;
-  if (!s) return $("slow").replaceChildren();
+  if (!s) return $("slowText").replaceChildren();
   const [main, ...others] = s.causes;
   const lines = [el("p", {}, el("b", {}, "Slow since " + clock(s.start_ms) + "."),
     main ? " Main cause: " + causeName(main) + ", " + causeShare(main) + "." : s.sampled ? " No single program stands out." : " The cause is not known yet.",
@@ -7227,18 +7427,7 @@ function drawSlow() {
   if (owner) lines.push(el("p", {}, owner));
   if (others.length) lines.push(el("p", {}, "Also: " + others.map((c) => causeName(c) + ", " + causeShare(c)).join("; ") + "."));
   if (unseen(s)) lines.push(el("p", {}, unseen(s)));
-  return $("slow").replaceChildren(...lines);
-}
-
-function drawBusiest() {
-  const since = page.recorder.last_ms === null ? null : page.at_ms - page.recorder.last_ms;
-  $("busiestNote").textContent = page.cpu === null ? "Processor use is not known until the next sample."
-    : "Share of the whole processor since the last sample, " + agoText(since) + ". All programs together: " + whole(page.cpu) + ".";
-  $("busiest").replaceChildren(...page.busiest.map((b) => {
-    const known = ["session", "leftover"].includes(b.kind) ? OWNER[b.kind] + ", mostly " + b.program : "";
-    return el("li", {}, el("div", { class: "num" }, pct(b.cpu)), el("div", { class: "title" }, b.name),
-      known ? el("div", { class: "sub" }, known) : null);
-  }));
+  return $("slowText").replaceChildren(...lines);
 }
 
 function slowCauses(s) {
@@ -7307,7 +7496,7 @@ function redraw() {
   drawSlowdowns();
   drawActivity();
   if ($("recordPart").hidden) followRecording(api.recording);  // one may run already, started before a reload
-  for (const id of ["busiestPart", "recordPart", "listPart", "activityPart"]) $(id).hidden = false;
+  for (const id of ["recordPart", "listPart", "activityPart"]) $(id).hidden = false;
   tick();
 }
 
@@ -7324,7 +7513,6 @@ function drawAll() {
   drawFolders();
   again(focused);
   if (!rush) drawProtected();  // otherwise the list changed since, and another reading follows
-  drawBusiest();
   drawListNote();
   // The list itself has the focus after "Sort again", which must not hold the order at once.
   const busyHere = ["list", "details", "resort"].some((id) => $(id).matches(":hover") || $(id).contains(document.activeElement)) &&
@@ -7606,6 +7794,7 @@ setInterval(tick, 5_000);
 startHistory();
 startSettings();
 startRecord();
+startOverview();
 load(false);
 </script>
 </body>
