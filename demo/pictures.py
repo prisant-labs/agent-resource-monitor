@@ -276,6 +276,7 @@ def check_aim(p):
         p.mouse.up()
         p.wait_for_timeout(100)
         need("A click after " + what, (p.is_visible("#ask"), p.evaluate("document.activeElement.hasAttribute('data-stop')")), (False, False))
+        need("The page says why nothing happened", "Move the mouse" in p.text_content("#hint"), True)
         p.mouse.move(at[0] + 1, at[1])
         p.mouse.down()
         p.mouse.up()
@@ -302,18 +303,12 @@ def check_aim(p):
     p.evaluate("(by) => { document.activeElement.blur(); scrollBy(0, by); }", p.evaluate(apart, ".owners"))
     p.wait_for_timeout(200)
     ignored("a scroll that nobody asked for", at, was)
-    # The wheel is how a person aims without moving the mouse.
+    # The wheel moves the page and not the mouse.
     fresh("processes")
     at, was = rest(p.locator(".owners [data-stop]").nth(2))
     p.mouse.wheel(0, p.evaluate(apart, ".owners"))
-    p.wait_for_timeout(700)
-    need("The wheel brought another Stop button there", p.evaluate(under, at) not in ("", was), True)
-    p.mouse.down()
-    p.mouse.up()
-    p.wait_for_timeout(100)
-    need("A click after the wheel asks", p.is_visible("#ask"), True)
-    p.keyboard.press("Escape")
-    p.wait_for_selector("#ask", state="hidden")
+    p.wait_for_timeout(400)
+    ignored("a turn of the wheel", at, was)
     # The question closes, and a Stop button of the page lies where its own button was.
     fresh("processes")
     p.locator(".owners [data-stop]").first.click()
@@ -635,6 +630,28 @@ def check_frame(p):
     p.click("#fold")
 
 
+def check_touch(browser, address):
+    """A finger rests nowhere. A tap on a Stop button asks, everywhere on the page."""
+    watch = Watch(browser, address, has_touch=True)
+    p = watch.page
+    p.goto(address)
+    p.wait_for_selector("#lanes [data-stop]")
+
+    def tap(where):
+        p.locator(where).first.tap()
+        p.wait_for_selector("#ask[open]")
+        p.locator("#askCancel").tap()
+        p.wait_for_selector("#ask", state="hidden")
+    tap("#lanes [data-stop]")
+    p.locator("#tab-processes").tap()
+    tap(".owners [data-stop]")
+    p.locator(".owners .pick").first.tap()
+    tap("#details .main")
+    tap("#details [data-pid]")
+    need("What went wrong with a finger", watch.bad, [])
+    p.close()
+
+
 def check_theme(browser, address):
     """A chosen theme wins over that of Windows, and "As Windows" gives it back."""
     for windows, other in (("light", "dark"), ("dark", "light")):
@@ -871,6 +888,7 @@ def check_demo(browser, address):
     need("What went wrong in the demo", watch.bad, [])
     check_recording(browser, address)
     check_theme(browser, address)
+    check_touch(browser, address)
 
 
 def check_site(browser, address):

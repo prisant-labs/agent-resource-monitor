@@ -134,7 +134,7 @@ document.addEventListener("keydown", (e) => {
 
 let pointer = null;       // where the mouse was last seen in the page, as [x, y]
 let aimed = "";           // the Stop button that it last moved onto, by its name, or ""
-let wheeled = -Infinity;  // when a person last turned the wheel
+let hinting = 0;          // the timer of the hint about a click that did not count
 
 const stopName = (node) => node?.closest?.("[data-stop]")?.dataset.focus || "";
 // Not :hover, which the browser brings up to date only some time after a drawing.
@@ -167,20 +167,25 @@ function hold(box, name, was) {
 
 // That is a comfort and no protection. The protection is here: a click of the mouse on a Stop button counts only
 // when the mouse moved onto that button. Whatever brought another one under a resting pointer, such as a drawing,
-// a question that closed or a change of the page, a click on it does nothing until the mouse moves.
+// a question that closed, a scroll or a change of the page, a click on it does nothing until the mouse moves.
 document.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "touch") return;  // a finger does not rest anywhere
   if (pointer && pointer[0] === e.clientX && pointer[1] === e.clientY) return;  // a browser may say so when only the page moved
   pointer = [e.clientX, e.clientY];
   aimed = stopName(e.target);
 }, true);
 document.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") aimed = stopName(e.target); }, true);
-document.documentElement.addEventListener("pointerleave", () => { pointer = null; aimed = ""; });
-// A person who scrolls to a button with the wheel has aimed too.
-document.addEventListener("wheel", () => { wheeled = performance.now(); }, { capture: true, passive: true });
-document.addEventListener("scrollend", () => {
-  if (performance.now() - wheeled < 1000) aimed = stopName(underPointer());
-  wheeled = -Infinity;
-}, true);
+document.documentElement.addEventListener("pointerleave", (e) => {
+  if (e.pointerType !== "mouse") return;  // a finger leaves before its click arrives
+  pointer = null;
+  aimed = "";
+});
+// It lies over the page, so that it moves nothing.
+function hint() {
+  $("hint").textContent = "Nothing was asked. Move the mouse onto the button first.";
+  clearTimeout(hinting);
+  hinting = setTimeout(() => { $("hint").textContent = ""; }, 4000);
+}
 // A key gives no detail. The second click of a double click may meet a button that the first one brought there.
 // Without its mousedown, a click that does not count does not take the focus there either.
 for (const type of ["mousedown", "click"]) {
@@ -189,5 +194,6 @@ for (const type of ["mousedown", "click"]) {
     if (!name || !e.detail || (e.detail === 1 && name === aimed)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (type === "click" && e.detail === 1) hint();
   }, true);
 }

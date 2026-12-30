@@ -132,7 +132,7 @@ A sample every few minutes cannot show a burst of a few seconds. A person can th
 
 ## Rules for stopping
 
-The screen can stop any row of its list, or one process of a row, one at a time. The start page shows some of the same rows with the same Stop button, question and checks. Some things can never be stopped, and whatever can lose work needs a second yes.
+The screen can stop any row of its list, or one process of a row, one at a time. The start page shows some of the same rows with the same Stop button, question and checks. A click of the mouse on a Stop button counts only when the mouse was moved onto that button, so a page that moves under a resting mouse cannot change what is asked about. Some things can never be stopped, and whatever can lose work needs a second yes.
 
 1. Nothing stops without a person choosing it and confirming it.
 2. Every check runs again at the moment of the stop, not only when the page was drawn.

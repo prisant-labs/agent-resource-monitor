@@ -301,6 +301,9 @@ mark { background: var(--mark); color: var(--mark-ink); border-radius: 3px; padd
 
 .empty { margin: 0; padding: 22px; text-align: center; color: var(--ink-2); }
 
+.hint { position: fixed; left: 50%; bottom: 24px; z-index: 6; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: var(--ink); color: var(--page); pointer-events: none; }
+.hint:empty { display: none; }
+
 dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
 dialog::backdrop { background: rgb(10 15 20 / 0.5); }
 .dlg { padding: 22px 24px 8px; }
