@@ -339,6 +339,7 @@ PERSON = {
     "an option in a file that File Explorer opens": browser(after="--single-argument D:\\about --headless --user-data-dir=%s --enable-automation" % GEMINI),
     "an option after two dashes": browser("", GEMINI, after="-- --remote-debugging-pipe"),
     "a temporary folder in a file name": browser("--remote-debugging-port=9222", "D:\\mine", after=HOME + "AppData\\Local\\Temp\\report.html"),
+    "a way out of a temporary folder": browser("--remote-debugging-port=9222", HOME + "AppData\\Local\\Temp\\..\\mine"),
     "a temporary folder alone": browser("", HOME + "AppData\\Local\\Temp\\p"),
     "a tab in a file name": browser(after='"D:\\about --type=renderer.html"'),
     "Vivaldi, which has no row for scripts": browser(DRIVEN, GEMINI, "vivaldi.exe"),

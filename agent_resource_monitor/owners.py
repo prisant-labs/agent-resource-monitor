@@ -369,25 +369,41 @@ def _is_part(row):
     return "-contentproc" in arguments(row["cmd"]) if row["name"] == "firefox.exe" else _has_option(row, "--type=")
 
 
+def _is_headless(row):
+    """Whether a browser was started without a window."""
+    if row["name"] == "firefox.exe":
+        return any(re.fullmatch(r"--?headless(?:=.*)?", word, re.S) for word in arguments(row["cmd"]))
+    return "headless" in row["name"] or _has_option(row, "--headless")
+
+
+def _profile(row):
+    """The folder that a Chromium browser keeps its profile in, as its command line has it. When it has two, the last one counts."""
+    return ([""] + [o.partition("=")[2] for o in _options(row) if o.startswith("--user-data-dir=")])[-1]
+
+
+def _is_kept_by_a_tool(row):
+    """Whether a tool started this browser with the profile that it keeps for a browser of its own.
+
+    A person can open that folder too, such as to sign in there, and can add a port for a tool to connect to. So a
+    port says nothing. The pipe only works for the program that started the browser.
+    """
+    return row["name"] in CHROMIUM and (_has_option(row, "--remote-debugging-pipe") or _has_option(row, "--enable-automation")) \
+        and re.fullmatch(r".*\\(?:%s)" % "|".join(TOOL_PROFILES), ntpath.normpath(_profile(row)), re.S) is not None
+
+
 def is_automated(row):
     """Whether the main process of a browser was started by a script and not by a person.
 
     When that is not certain, the answer is no: a stop of a session leaves the browser of a person open, and
     closes one that a script runs.
     """
-    if row["name"] == "firefox.exe":
-        return any(re.fullmatch(r"--?headless(?:=.*)?", word, re.S) for word in arguments(row["cmd"]))
-    options = list(_options(row))
-    if "headless" in row["name"] or any(o.startswith("--headless") for o in options):
-        return True
-    profile = ([""] + [o.partition("=")[2] for o in options if o.startswith("--user-data-dir=")])[-1]  # the last one counts
-    by_program = any(o.startswith(("--remote-debugging-pipe", "--enable-automation")) for o in options)
-    if "\\temp\\" in profile or "/tmp/" in profile:
-        return by_program or any(o.startswith("--remote-debugging") for o in options)
-    # A person can open the folder of a tool too, such as to sign in there, and can add a port for a tool to connect to.
-    # The pipe only works for the program that started the browser, so a person cannot use it.
-    return by_program and row["name"] in CHROMIUM and re.fullmatch(
-        r".*\\(?:%s)" % "|".join(TOOL_PROFILES), ntpath.normpath(profile), re.S) is not None
+    if _is_headless(row) or row["name"] == "firefox.exe":
+        return _is_headless(row)
+    profile = _profile(row)
+    folder = ntpath.normpath(profile)  # `..` can lead out of a folder again
+    if ("\\temp\\" in profile or "/tmp/" in profile) and ("\\temp\\" in folder or "\\tmp\\" in folder):
+        return _has_option(row, "--remote-debugging") or _has_option(row, "--enable-automation")
+    return _is_kept_by_a_tool(row)
 
 
 def is_scripted(row):
@@ -403,6 +419,14 @@ def is_own_app(row):
     if row["name"] in CHROMIUM or row["name"] in BROWSERS:
         return not _is_part(row) and not is_automated(row)
     return row["name"] == "claude.exe" and any(f in row["exe"].lower() for f in DESKTOP_FOLDERS)
+
+
+def may_hold_work(row):
+    """Whether work of a person can be lost here: in their browser, in the Claude app, or in the window of a tool.
+
+    A person can sign in and type in the window of a tool. That counts where the tool keeps the profile, and not where it is thrown away.
+    """
+    return is_own_app(row) or is_scripted(row) and _is_kept_by_a_tool(row) and not _is_headless(row)
 
 
 # ---------- leftovers ----------
@@ -430,8 +454,7 @@ def leftover_kind(procs, kids, pid):
 def leftover_label(procs, kids, pid, kind):
     row = procs[pid]
     if kind == "headless-browser":
-        hidden = _has_option(row, "--headless") or "headless" in row["name"]
-        return BROWSERS.get(row["name"], row["name"]) + (" (headless)" if hidden else " (started by a script)")
+        return BROWSERS.get(row["name"], row["name"]) + (" (headless)" if _is_headless(row) else " (started by a script)")
     if kind == "shell":
         below = sorted({procs[p]["name"] for p in subtree(kids, pid)[1:]} - {"conhost.exe"})
         return row["name"] + (" running " + ", ".join(below[:4]) if below else "")
