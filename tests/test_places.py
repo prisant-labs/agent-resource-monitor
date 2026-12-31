@@ -369,6 +369,7 @@ class WhatAFileSays(unittest.TestCase):
             self.assertEqual(self.said(program((0x409, good), bits=bits)), "A small tool")
         self.assertEqual(self.said(program((0x407, version(_040704B0={"FileDescription": "Ein Werkzeug"})))), "Ein Werkzeug")
         self.assertEqual(self.said(program((0x407, version(_040704B0={"FileDescription": "Ein Werkzeug"})), (0x409, good))), "A small tool", "English first, like the page")
+        self.assertEqual(self.said(program((0x409, version(_040904B0={"FileDescription": "Box"})), (0, good))), "A small tool", "a setup program can hold both, and Windows takes this one")
         self.assertEqual(self.said(program((0, version(_040704B0={"FileDescription": "Ein Werkzeug"}, _040904E4={"FileDescription": "A tool"})))), "A tool")
         self.assertEqual(self.said(program((0x409, version(_040904B0={"FileDescription": "  "})), (0x407, version(_040704B0={"FileDescription": "Etwas"})))), "Etwas", "not an empty one")
         self.assertEqual(self.said(program((0x409, version(_040904B0={"FileDescription": "Caf\u00e9 \u65e5\u672c \U0001f600"})))), "Caf\u00e9 \u65e5\u672c \U0001f600")

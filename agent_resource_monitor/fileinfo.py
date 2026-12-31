@@ -10,14 +10,14 @@ limit too, because every reading and every stop would wait for a file that keeps
 import struct
 
 VERSION = 16        # the number of this sort of resource
-ENGLISH = 0x409     # the language of the page
+FIRST = (0, 0x409)  # no language in particular, which Windows prefers too, and English, the language of the page
 BELOW = 0x80000000  # marks a folder in the tree of resources, and not data
 MOST_SECTIONS = 96  # of a file. Programs have a handful, and older versions of Windows allow no more than this
 MOST_LANGUAGES = 16  # of which the text is looked for
 
 
 def description(f):
-    """The FileDescription of a program that is open for reading, English first, or None. A drive that fails raises OSError."""
+    """The FileDescription of a program that is open for reading, or None. A drive that fails raises OSError."""
     try:
         for data in _versions(f):
             said = _said(data)
@@ -69,7 +69,7 @@ def _versions(f):
         return entries(at - BELOW)
 
     names = below(dict(entries(0))[VERSION])
-    for _, at in sorted(below(names[0][1]) if names else (), key=lambda entry: entry[0] != ENGLISH)[:MOST_LANGUAGES]:
+    for _, at in sorted(below(names[0][1]) if names else (), key=lambda entry: FIRST.index(entry[0]) if entry[0] in FIRST else len(FIRST))[:MOST_LANGUAGES]:
         address, length = struct.unpack("<2I", _read(f, root + at, 8))
         yield _read(f, place(address), min(length, 0xFFFF))  # it states its own length in 16 bits
 
