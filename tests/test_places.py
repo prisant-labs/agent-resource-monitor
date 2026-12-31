@@ -3,6 +3,7 @@
 import _winapi
 import builtins
 import collections
+import contextlib
 import ctypes
 import os
 import stat
@@ -54,12 +55,16 @@ class Case(unittest.TestCase):
 class NothingTouchesTheNetwork(Case):
     """AC-3 of the plan. Even asking whether a network path exists can make Windows sign in to another computer."""
 
-    def setUp(self):
-        for of, name in ((os, "stat"), (os, "lstat"), (os, "readlink"), (os, "scandir"), (os, "listdir"), (os, "open"), (os.path, "exists"), (os.path, "isdir"), (os.path, "isfile"),
-                         (os.path, "realpath"), (os.path, "abspath"), (builtins, "open"), (subprocess, "Popen")):
-            patch = mock.patch.object(of, name, fail)
-            patch.start()
-            self.addCleanup(patch.stop)
+    def said(self, work):
+        """What this work says while no function may look at a file. It is judged afterwards, because unittest itself needs these functions to report a failure."""
+        with contextlib.ExitStack() as blocked:
+            for of, name in ((os, "stat"), (os, "lstat"), (os, "readlink"), (os, "scandir"), (os, "listdir"), (os, "open"), (os.path, "exists"), (os.path, "isdir"), (os.path, "isfile"),
+                             (os.path, "realpath"), (os.path, "abspath"), (builtins, "open"), (subprocess, "Popen")):
+                blocked.enter_context(mock.patch.object(of, name, fail))
+            try:
+                return work()
+            except (store.Refused, AssertionError) as e:
+                return str(e)
 
     def files(self, drive_of=fail):
         return places.Files(drive_of=drive_of, look=fail, leads_to=fail, describe=fail, start=fail)
@@ -76,15 +81,15 @@ class NothingTouchesTheNetwork(Case):
                 ("C:\\x.", "name"), ("C:\\x \\y", "name"), ("C:\\...\\y", "name"), ("C:\\x.{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "name"),
                 ("C:\\x.{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\y.exe", "name"), ("C:\\" + "x" * 257, "long")):
             for folder in (True, False):
-                self.refused(why, self.files(), path, folder)
-            self.assertEqual(self.files().about(path), (None, places.WHY[why]))
+                self.assertEqual(self.said(lambda: self.files().open(path, folder)), places.WHY[why], path)
+            self.assertEqual(self.said(lambda: self.files().about(path)), (None, places.WHY[why]), path)
 
     def test_a_drive_of_another_computer_is_not_looked_at(self):
         for sort, why in (("network", "network"), ("other", "drive"), ("new word", "drive")):
             asked = []
-            self.refused(why, self.files(lambda letter: asked.append(letter) or sort), "Z:\\x\\y")
+            self.assertEqual(self.said(lambda: self.files(lambda letter: asked.append(letter) or sort).open("Z:\\x\\y", True)), places.WHY[why])
             self.assertEqual(asked, ["Z"])
-            self.assertEqual(self.files(lambda letter: sort).about("Z:\\x\\y.exe"), (None, places.WHY[why]))
+            self.assertEqual(self.said(lambda: self.files(lambda letter: sort).about("Z:\\x\\y.exe")), (None, places.WHY[why]))
 
     def test_a_refusal_quotes_no_path(self):
         self.assertFalse([text for text in places.WHY.values() if "%" in text or "\\" in text])
