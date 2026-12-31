@@ -39,11 +39,13 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/warning.py` | When to warn about memory, and the text. Pure functions |
 | `agent_resource_monitor/slowdown.py` | When the PC counts as slow, from its totals alone. Pure functions |
 | `agent_resource_monitor/stop.py` | What may be stopped, the checks, and the stop itself |
+| `agent_resource_monitor/places.py` | Which folders and program files the screen may show or read, the texts for a refusal, and what programs of Windows usually are. The only way to File Explorer |
 | `agent_resource_monitor/screen.py` | The screen's local web server. The page is in `web/` |
 | `agent_resource_monitor/web/list.js` | Search, filters, order and groups of the list. Pure functions, tested by `tests/list_test.js` |
 | `agent_resource_monitor/web/charts.js` | The geometry of the charts. Pure functions, tested by `tests/charts_test.js` |
 | `agent_resource_monitor/web/combined.js`, `record.js` | ChatGPT and Codex together, and the short recording. Nothing in them may lead to a stop |
 | `agent_resource_monitor/web/details.js` | The details beside the list, the times of a row, and what keeps the page still under the pointer |
+| `agent_resource_monitor/web/places.js` | The buttons that open File Explorer, and what the programs of a row are |
 | `agent_resource_monitor/web/overview.js` | The three columns of the start page, by what a stop would need |
 | `agent_resource_monitor/web/history.js`, `settings.js`, `ui.js`, `page.js` | The History page and the small charts, the Settings page, shared helpers, and the rest. `page.js` loads last and starts the others |
 | `tray/Tray.cs` | The tray program. It starts and stops the screen, and turns the recorder's task and its own start with Windows on and off. `scripts/build-tray.ps1` builds it, and `tests/test_tray.py` checks that it compiles |
@@ -89,6 +91,11 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - `origins.py` never changes an owner, its label or its processes. A stop, the never-stop list and the history hang on them.
 - Everything with a Stop button is drawn in `drawList`, before `listed` is set. A click of the mouse on one counts only when the mouse moved onto it, see the end of `details.js`. Do not work around that.
 - `capture.py` never takes `Monitor.lock` and never opens the database, so that neither a reading nor a stop waits for a recording.
+- A path never comes from the page. `Monitor.open` and `Monitor.describe` take it from `Monitor.shown`, which holds what a drawn page showed. Never add a request that holds a path.
+- Every path passes all checks of `places.check` before anything asks Windows about it. Even `os.path.exists` on a network path can sign in to another computer.
+- `places.py` turns each error into a fixed sentence, because the text of an `OSError` holds the path, and `Handler._answer` logs it.
+- The sentence about what stays after a stop is in `afterText` of `page.js` only. The question and the result show it, so it has to be true before the stop and after it.
+- The page's security policy forbids `eval`. In `demo/pictures.py`, a condition for `wait_for_function` therefore has to be a function, `() => ...`. A bare expression fails unless it is true at once.
 - `demo/index.html` is built. After a merge conflict in it, build it again instead of resolving it.
 - The demo has to come out the same on every PC. `demo/pc.py` uses fixed random numbers, and no sine or logarithm.
 - A new reason not to stop something is either a limit (`stop.problems`) or a risk that a person can accept (`stop.risks`). Its `why` is logged, so it must not quote a title or a folder.

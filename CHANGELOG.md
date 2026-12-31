@@ -22,6 +22,10 @@ All notable changes to this project are documented in this file. The format foll
 - The message about a slowdown has a button that leads to the short recording.
 - **Details beside the list:** a click on a row shows its figures, folder, charts, tools and processes next to the list, and no longer inside it. The arrow keys, Enter and Escape work there too.
 - The list shows when each row was started and when it was last active, and sorts by both.
+- **Open folder** in the details of a session or a leftover shows its folder in File Explorer. A folder on the network is refused, and the page says why.
+- **What its programs are:** the details show each program of a row once, with where its file is and what the file says about itself. **Show file** selects the file in File Explorer and starts nothing. For programs of Windows such as `msmpeng.exe`, the list and the details say what they usually are.
+- **Settings** shows where the folder, the database and the log of this tool are. A button copies each path, and one opens the folder.
+- After a stop, the result says what stays, and not only what ended.
 - A switch for the theme: light, dark or as Windows. The page remembers it. It now needs Chrome or Edge 123, Firefox 120, or a newer version.
 - Each app has a sign of its own in the filter and in every row. The signs are our own drawings, and not the logos of the makers.
 
@@ -35,12 +39,14 @@ All notable changes to this project are documented in this file. The format foll
 - The small line of the last 24 hours moved from the list into the details, and "Idle for" became "Last active".
 - A search no longer opens rows. Each row names the processes that were found in it, and its details show these first.
 - The details of a row call the sum of its working sets by that name, because shared pages count in each process. It was called RAM.
+- One word stands for each figure of memory: **Committed**, **Would free** and **Working sets**. The README explains them. `status` calls the last one "working sets" too. It was "RAM".
 - Processor use that no program was seen to use is called unattributed CPU, and the page names more reasons for it than programs that ended early.
 - A leftover with a Codex server is called "Detached Codex server, launcher not known". It was called a Codex plugin runtime, which its shape alone does not prove.
 
 ### Fixed
 
 - A refresh could move another Stop button under a pointer that rests on one, for example when the process below it had ended. The page now holds it in place. A click of the mouse also counts only when the mouse was moved onto that button.
+- When Windows refused a stop, or nothing had ended yet, the result said "Only part of it was stopped". It now says that nothing ended, and otherwise how many processes did.
 - When a newer reading could not be drawn, the older list stayed on the page, but its Stop buttons named the newer reading. The check before a stop then compared with something you had not seen. They now name the reading that the list shows.
 
 ## [0.6.0] - 2026-12-26
