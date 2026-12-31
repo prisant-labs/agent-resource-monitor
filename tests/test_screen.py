@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_resource_monitor import machine, screen, store
+from agent_resource_monitor import machine, places, screen, store
 
 from .helpers import SECOND, proc, reading, session, table
 from .test_helpers_and_titles import TREE as CODEX_TREE
@@ -576,15 +576,86 @@ class Opening(Case):
         self.assertEqual((self.places.opened, lines), ([], []))
 
     def test_it_needs_what_a_stop_needs(self):
-        for bad in ({"X_Monitor_Token": None}, {"X_Monitor_Token": "x"}, {"Host": "evil.example"}, {"Origin": None}, {"Origin": "https://evil.example"}, {"Content_Type": "text/plain"}):
-            self.assertEqual(self.ask("POST", "/api/open", {"what": "data"}, **bad)[0], 403, bad)
-        self.assertEqual(self.ask("GET", "/api/open")[0], 404)
-        self.assertEqual(self.places.opened, [])
+        page = self.draw()
+        for path, body in (("/api/open", {"what": "data"}), ("/api/describe", {"page": page, "kind": "session", "key": "s1"})):
+            for bad in ({"X_Monitor_Token": None}, {"X_Monitor_Token": "x"}, {"Host": "evil.example"}, {"Origin": None}, {"Origin": "https://evil.example"}, {"Content_Type": "text/plain"}):
+                self.assertEqual(self.ask("POST", path, body, **bad)[0], 403, bad)
+            self.assertEqual(self.ask("GET", path)[0], 404)
+        self.assertEqual((self.places.opened, self.places.looked), ([], []))
 
     def test_it_waits_for_no_reading_and_no_stop(self):
         page = self.draw()
         with self.monitor.lock, self.server.answering:
             self.assertEqual(self.open(what="folder", page=page, kind="session", key="s1")[0], 200)
+            self.assertEqual(self.describe(page, "session", "s1")[0], 200)
+
+    def describe(self, page, kind, key):
+        return self.ask("POST", "/api/describe", {"page": page, "kind": kind, "key": key})[:2]
+
+    def test_each_program_of_a_row_once(self):
+        node, other = "c:\\apps\\node.exe", "c:\\apps\\other\\node.exe"
+        for path in (node, other):
+            self.places.there[path] = types.SimpleNamespace(st_mode=stat.S_IFREG, st_file_attributes=0, st_size=1, st_mtime_ns=1)
+        self.monitor.files.describe = {node: "Node <b>runtime</b>\u202e\n" + "x" * 10_000}.get
+        self.rows += [proc(700, 301, "node.exe", exe=node), proc(701, 301, "node.exe", exe="c:\\apps\\sub\\..\\node.exe"), proc(702, 301, "node.exe", exe=other),
+                      proc(703, 301, "far.exe", exe="\\\\server\\share\\far\u202e.exe"), proc(704, 301, "msmpeng.exe"), proc(705, 301, "none.exe")]
+        code, got = self.describe(self.draw(), "session", "s1")
+        by = {(p["name"], p["path"]): p for p in got["programs"]}
+        self.assertEqual((code, len(by)), (200, len(got["programs"])))
+        said = by.pop(("node.exe", node))
+        self.assertEqual((sorted(said["pids"]), said["text"][:21], len(said["text"]), said["usual"], said["why"]), ([700, 701], "Node <b>runtime</b> x", places.MAX_TEXT, None, None))
+        self.assertEqual({k: (p["text"], p["usual"], p["why"], p["pids"]) for k, p in by.items()}, {
+            ("claude.exe", None): (None, None, None, [301]), ("cmd.exe", None): (None, None, None, [302]), ("none.exe", None): (None, None, None, [705]),
+            ("node.exe", other): (None, None, None, [702]), ("msmpeng.exe", None): (None, places.USUAL["msmpeng.exe"], None, [704]),
+            ("far.exe", "\\\\server\\share\\far.exe"): (None, None, places.WHY["network"], [703])})
+
+    def test_only_a_row_of_a_drawn_page_is_described(self):
+        page = self.draw()
+        for body, why in ((("made-up", "session", "s1"), "This page is too old. Refresh it and try again."), ((page, "session", "s2"), "This page did not show it."), ((page, "process", "800-1"), "This page did not show it.")):
+            self.assertEqual(self.describe(*body), (400, {"error": why}))
+        good = {"page": page, "kind": "session", "key": "s1"}
+        for bad in ({**good, "path": "C:\\x"}, {**good, "pid": 1}, {**good, "key": 1}, {"page": page, "kind": "session"}, b"[]", b"null", b"1", b""):
+            self.assertEqual(self.ask("POST", "/api/describe", bad)[:2], (400, {"error": "bad request"}), bad)
+        self.assertEqual(self.places.looked, [])
+
+    def test_windows_defender_says_what_it_is_although_windows_gives_no_path(self):
+        self.rows.append(proc(850, 100, "msmpeng.exe"))
+        page = self.ask("GET", "/api/page?fresh")[1]
+        rows = {r["key"]: r.get("usual") for r in of_kind(page, "program")}
+        self.assertEqual((rows["msmpeng.exe"], rows["editor.exe"]), (places.USUAL["msmpeng.exe"], None))
+        got, = self.describe(page["id"], "program", "msmpeng.exe")[1]["programs"]
+        self.assertEqual((got["path"], got["usual"]), (None, places.USUAL["msmpeng.exe"]))
+        self.assertEqual(self.places.looked, [], "without a path there is nothing to look at")
+
+    def test_no_path_and_no_description_is_kept_anywhere(self):
+        """AC-11 of the plan: not in the database, not in the log, and not in the page. Also after an error, whose text would hold the path."""
+        lines, mark = [], "ZZMARKERZZ"
+        self.server.log = self.monitor.log = lines.append
+        exe = "C:\\%s\\editor.exe" % mark
+        self.rows[-2] = {**self.EDITOR, "exe": exe, "cmd": '"%s"' % exe}
+        self.places.there[exe] = types.SimpleNamespace(st_mode=stat.S_IFREG, st_file_attributes=0, st_size=1, st_mtime_ns=1)
+        self.monitor.files.describe = lambda path: "It is " + mark + " itself"
+        with contextlib.closing(store.connect(self.path)) as con:
+            take(con, reading(table(*self.rows)), self.files)  # as the recorder does
+        page = self.draw()
+        self.assertIn(mark, json.dumps(self.describe(page, "program", "editor.exe")[1]))
+        self.assertEqual(self.open(what="program", page=page, pid=800)[0], 200)
+        self.assertEqual(self.places.opened, [(exe, True)])
+        for broken in (PermissionError(13, "no", exe), OSError(121, "no", exe), ValueError(exe)):
+            self.places.there[exe] = broken
+            self.assertEqual(self.open(what="program", page=page, pid=800)[0], 400)
+            self.assertEqual(self.describe(page, "program", "editor.exe")[0], 200)
+        del self.places.there[exe]
+        with mock.patch.object(self.monitor.files, "start", side_effect=OSError(5, "no", exe)):
+            self.places.there[exe] = types.SimpleNamespace(st_mode=stat.S_IFREG, st_file_attributes=0, st_size=2, st_mtime_ns=1)
+            self.assertEqual(self.open(what="program", page=page, pid=800)[0], 400)
+        for fresh in ("/api/page?fresh", "/api/page"):
+            self.assertNotIn(mark, json.dumps(self.ask("GET", fresh)[1]))
+        self.assertNotIn(mark, "\n".join(lines))
+        held = b"".join(p.read_bytes() for p in self.path.parent.iterdir())
+        self.assertGreater(len(held), 10_000, "the database is there")
+        for form in ("utf-8", "utf-16-le"):
+            self.assertNotIn(mark.encode(form), held)
 
 
 class Stopping(Case):

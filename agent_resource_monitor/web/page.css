@@ -274,6 +274,13 @@ tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .lane
 .details .cautions { list-style: none; padding: 10px 14px; }
 .place { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 4px 12px; margin-bottom: 10px; }
 .place .where { flex: 1 1 180px; margin: 3px 0 0; }
+.programs { list-style: none; margin: 0 0 8px; padding: 0; border: 1px solid var(--line-soft); border-radius: 6px; font-size: 13.5px; }
+.programs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 7px 10px; overflow-wrap: anywhere; }
+.programs li + li { border-top: 1px solid var(--line-soft); }
+.programs li > * { grid-column: 1; }
+.programs li > .btn { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+.programs li > .told { grid-column: 1 / -1; }
+.programs .title .sub { font-weight: 400; }
 .told { flex-basis: 100%; margin: 0; color: var(--critical-ink); font-size: 13.5px; }
 .details .duo { margin-top: 14px; }
 .details .procs { border: 0; }

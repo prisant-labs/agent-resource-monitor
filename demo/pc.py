@@ -48,6 +48,17 @@ SHELL = USER + "\\AppData\\Local\\ms-playwright\\chromium_headless_shell-1200\\c
 SYSTEM32 = "C:\\Windows\\System32\\"
 
 # Where the tool keeps its files on this PC, and what it answers when a person wants to open something.
+# What the program files of this PC say about themselves. Those that are not here say nothing, as many small tools do.
+SAYS = {
+    "bash.exe": "GNU Bourne-Again SHell", "bun.exe": "Bun JavaScript runtime", "chatgpt.exe": "ChatGPT", "chrome.exe": "Google Chrome", "chrome-headless-shell.exe": "Google Chrome for Testing", "claude.exe": "Claude",
+    "cmd.exe": "Windows Command Processor", "code.exe": "Visual Studio Code", "codex-app.exe": "Codex", "com.docker.backend.exe": "Docker Desktop Backend", "conhost.exe": "Console Window Host",
+    "ctfmon.exe": "CTF Loader", "docker desktop.exe": "Docker Desktop", "dwm.exe": "Desktop Window Manager", "excel.exe": "Microsoft Excel", "explorer.exe": "Windows Explorer", "firefox.exe": "Firefox",
+    "msedge.exe": "Microsoft Edge", "msedgewebview2.exe": "Microsoft Edge WebView2", "ms-teams.exe": "Microsoft Teams", "node.exe": "Node.js JavaScript Runtime", "notepad.exe": "Notepad", "obsidian.exe": "Obsidian",
+    "onedrive.exe": "Microsoft OneDrive", "outlook.exe": "Microsoft Outlook", "postgres.exe": "PostgreSQL Server", "powershell.exe": "Windows PowerShell", "python.exe": "Python", "pythonw.exe": "Python (no console)",
+    "runtimebroker.exe": "Runtime Broker", "searchindexer.exe": "Microsoft Windows Search Indexer", "sihost.exe": "Shell Infrastructure Host", "slack.exe": "Slack", "snippingtool.exe": "Snipping Tool",
+    "spoolsv.exe": "Spooler SubSystem App", "spotify.exe": "Spotify", "svchost.exe": "Host Process for Windows Services", "taskhostw.exe": "Host Process for Windows Tasks", "timeout.exe": "timeout (Git for Windows)",
+    "windowsterminal.exe": "Windows Terminal Host",
+}
 OWN_FILES = {"folder": USER + "\\.agent-resource-monitor", "database": USER + "\\.agent-resource-monitor\\monitor.db", "log": USER + "\\.agent-resource-monitor\\collector.log"}
 NOTHING_OPENS = "This PC is invented, so nothing opens here. On your own PC, File Explorer would show it."
 
@@ -159,9 +170,9 @@ class PC:
                 ("excel.exe", (384,), 0), ("onedrive.exe", (132,), 0.1), ("spotify.exe", (150, 210, 45), 0.2), ("obsidian.exe", (120, 260, 60), 0.1),
                 ("docker desktop.exe", (190, 120), 0.1), ("com.docker.backend.exe", (240,), 0.2), ("postgres.exe", (22, 14, 12, 12, 11, 9), 0),
                 ("everything.exe", (88,), 0), ("snippingtool.exe", (64,), 0), ("notepad.exe", (31,), 0), ("chatgpt.exe", (180, 460, 240, 70), 0.2)):
-            first = None
+            first, exe = None, "Z:\\Tools\\everything.exe" if name == "everything.exe" else ""  # started from another computer
             for mb in sizes:
-                row = add(first or explorer, name, mb, hours=rnd.uniform(20, 70) if first is None else 20, load=load)
+                row = add(first or explorer, name, mb, exe=exe, hours=rnd.uniform(20, 70) if first is None else 20, load=load)
                 first = first or row
         # The monitor itself, below the tray program that started it.
         tray = add(explorer, "agentresourcemonitor.exe", 19, hours=3, exe=USER + "\\tools\\AgentResourceMonitor.exe")
@@ -448,13 +459,13 @@ class PC:
 
 
 def files():
-    """The drives of this PC. Every folder and program that it names is there, and nothing of the real PC is looked at."""
+    """The drives of this PC, with Z: on another one. Every folder and program that it names is there, and nothing of the real PC is looked at."""
     def look(at):
         return types.SimpleNamespace(st_mode=stat.S_IFREG if at.lower().endswith(".exe") else stat.S_IFDIR, st_file_attributes=0, st_size=1, st_mtime_ns=1)
 
     def start(path, select):
         raise store.Refused(NOTHING_OPENS)
-    return places.Files(drive_of=lambda letter: "fixed", look=look, leads_to=None, describe=None, start=start)
+    return places.Files(drive_of=lambda letter: "network" if letter == "Z" else "fixed", look=look, leads_to=None, describe=lambda path: SAYS.get(path.rsplit("\\", 1)[-1].lower()), start=start)
 
 
 # ---------- what the recorder stored ----------

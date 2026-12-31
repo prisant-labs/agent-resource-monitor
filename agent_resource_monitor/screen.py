@@ -33,6 +33,7 @@ FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
              "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "record.js", "settings.js", "places.js", "details.js", "overview.js", "page.js")}}
 # What a request to open something holds, by what it wants. Anything else in it, such as a path, makes it a bad request.
 OPENS = {"folder": {"what": str, "page": str, "kind": str, "key": str}, "program": {"what": str, "page": str, "pid": int}, "data": {"what": str}}
+DESCRIBE = {"page": str, "kind": str, "key": str}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -192,6 +193,8 @@ class Monitor:
         out = {"problems": stop.problems(r, there, never_stop, self.me)}
         if not out["problems"]:
             out |= {"risks": self._risks(r, there), "cautions": stop.cautions(r, there, r["cpu"]), "others": stop.left_out(r, there)}
+        if r["kind"] == "program" and r["key"] in places.USUAL:
+            out["usual"] = places.USUAL[r["key"]]
         if r["uss"] is not None:
             out |= {"free": r["uss"], "free_estimated": bool(r["uss_estimated"])}
         if r["kind"] in ("session", "leftover"):
@@ -310,6 +313,22 @@ class Monitor:
                 raise store.Refused("This page showed no %s for it." % ("folder" if what == "folder" else "file"))
         self.files.open(path, folder=what != "program")
         return {}
+
+    def describe(self, page, kind, key):
+        """The programs of one row of a drawn page, each once: its name, where its file is, what it says it is, and its processes."""
+        rows, programs = self._on_page(page)
+        if (kind, key) not in rows:
+            raise store.Refused("This page did not show it.")
+        found = {}
+        for pid in rows[kind, key][1]:
+            name, path = programs[pid]
+            path = os.path.normpath(path) if path else ""  # Windows gives some of them with a .. inside
+            found.setdefault((name, path.lower()), (name, path, []))[2].append(pid)
+        out = []
+        for name, path, pids in found.values():
+            text, why = self.files.about(path) if path else (None, None)
+            out.append({"name": name, "path": places.plain(path) or None, "text": text, "usual": None if text else places.USUAL.get(name), "why": why, "pids": pids})
+        return {"programs": out}
 
     def keep_view(self, choices):
         """Remember how the person arranged the page."""
@@ -501,7 +520,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         work = {"/api/stop": monitor.stop, "/api/ask": monitor.ask, "/api/cancel": monitor.cancel, "/api/view": monitor.keep_view,
                 "/api/setting": monitor.change_setting, "/api/never-stop": monitor.change_never_stop,
                 "/api/record": monitor.record,
-                "/api/open": lambda data: monitor.open(**data)}.get(self.path)
+                "/api/open": lambda data: monitor.open(**data), "/api/describe": lambda data: monitor.describe(**data)}.get(self.path)
         if work is None:
             return self._json(404, {"error": "not found"})
         try:
@@ -515,6 +534,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/open":
                 args = [data]
                 if not _fits(data, OPENS.get(data["what"])):
+                    raise ValueError
+            elif self.path == "/api/describe":
+                args = [data]
+                if not _fits(data, DESCRIBE):
                     raise ValueError
             elif self.path == "/api/setting":
                 args = [data["key"], data["value"]]

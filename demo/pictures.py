@@ -21,6 +21,7 @@ import urllib.parse
 from pathlib import Path
 
 import build
+from agent_resource_monitor import places
 
 IMAGES = build.ROOT / "docs" / "images"
 NOTE = IMAGES / "made-from.json"
@@ -449,6 +450,77 @@ def check_opening(p):
     folder.click()
     told.wait_for()
     need("The demo opens nothing and says so", "nothing opens here" in told.text_content(), True)
+    p.click("#details .close")
+    p.mouse.move(0, 0)
+    p.set_viewport_size(size)
+
+
+def check_programs(p):
+    """What the programs of a row are: each once, with its name, where its file is, and what the file says, shown as plain text."""
+    size = p.viewport_size
+    p.set_viewport_size({"width": 1500, "height": 900})
+    items = p.locator("#details .programs li")
+    lines = """() => [...document.querySelectorAll("#details .programs li")].map((li) => ({ name: li.querySelector(".title").firstChild.textContent,
+      says: li.querySelector(".says").textContent, path: li.querySelector(".path").textContent, button: li.querySelector("button")?.getAttribute("aria-label") || null, text: li.textContent }))"""
+    usual = "Usually Windows Defender, the virus protection of Windows"
+    p.click("#tab-processes")
+    need("What a program of Windows usually is, in the list", p.evaluate("""() => [...document.querySelectorAll("#list .owners tr")].find((r) => r.textContent.includes("msmpeng.exe")).textContent""").count(usual), 1)
+    pick(p, "msmpeng.exe")
+    items.first.wait_for()
+    need("The same in the details, for a file that cannot be read", [(o["name"], o["says"], o["path"][:32], o["button"]) for o in p.evaluate(lines)],
+         [("msmpeng.exe", usual + ".", "Where its file is, is not known.", None)])
+    pick(p, "Fix the checkout flow")
+    items.nth(1).wait_for()
+    got, of = p.evaluate(lines), p.evaluate("() => page.rows.find((r) => r.label === 'Fix the checkout flow').tree.map((t) => t.name)")
+    need("Each program of a row once", sorted(o["name"] for o in got), sorted(set(of)))
+    node = next(o for o in got if o["name"] == "node.exe")
+    need("Name, what the file says, where it is, and how many", (node["says"], node["path"], "%d processes" % of.count("node.exe") in node["text"], node["button"]),
+         ("Node.js JavaScript Runtime", "C:\\Program Files\\nodejs\\node.exe", True, "Show file of node.exe in File Explorer"))
+    pick(p, "everything.exe")
+    p.wait_for_function("document.querySelector('#details .programs')?.textContent.includes('everything.exe')")
+    far = p.evaluate(lines)[0]
+    need("A file on a network drive is neither read nor opened, and the page says why", (far["says"][:27], "It is on another computer or on a network drive." in far["text"], far["button"]),
+         ("What it is, is not known. I", True, None))
+
+    # Any program can say anything about itself.
+    odd = places.plain('<img src=x onerror="window.ran = 1"><b>Windows Update</b>\r\nIt is safe \u202eexe.txt ' + "very " * 60, places.MAX_TEXT)
+    p.evaluate("""(odd) => {
+      window.realDescribe = api.describe; window.realOpen = api.open; window.sent = [];
+      api.open = async (what) => { sent.push(what); return {}; };
+      api.describe = async (at, r) => ({ programs: [{ name: "odd.exe", path: "C:\\\\Odd <i>folder</i>\\\\" + "long".repeat(50) + "\\\\odd.exe", text: odd, usual: null, why: null, pids: [r.tree[0].pid] }] });
+    }""", odd)
+    pick(p, "slack.exe")
+    p.wait_for_function("document.querySelector('#details .programs')?.textContent.includes('odd.exe')")
+    shown = p.evaluate(lines)[0]
+    need("What a file says is text and nothing else, beside its real name", (shown["name"], shown["says"], p.locator("#details .programs :is(img, b, i)").count(), p.evaluate("window.ran === undefined")),
+         ("odd.exe", odd, 0, True))
+    need("It is short, on one line, and nothing turns its direction", (len(odd) <= 120, "\n" in odd, "\u202e" in odd), (True, False, False))
+    need("The page says who says it", "This is what each file says about itself. Any program can say anything." in p.text_content("#details"), True)
+    need("A long path does not make the details wider", p.evaluate("(() => { const d = document.querySelector('#details'); return d.scrollWidth <= d.clientWidth; })()"), True)
+    button = items.first.locator("button")
+    button.focus()
+    p.keyboard.press("Enter")
+    p.wait_for_timeout(100)
+    need("Show file names the process and the page, and no path", p.evaluate("sent"),
+         p.evaluate("[{ what: 'program', page: page.id, pid: page.rows.find((r) => r.label === 'slack.exe').tree[0].pid }]"))
+    p.evaluate("() => { api.describe = async () => { throw new Error('The reading is too old.'); }; }")
+    pick(p, "spotify.exe")
+    p.wait_for_function("document.querySelector('#details').textContent.includes('This could not be read. The reading is too old.')")
+
+    # An answer that comes while a question is open waits, because closing gives the focus back to the button that opened it.
+    p.evaluate("""() => { api.describe = async (at, r) => { await new Promise((done) => { window.answer = done; }); return window.realDescribe(at, r); }; }""")
+    pick(p, "slack.exe")
+    p.locator("#details [data-stop]").first.focus()
+    at = p.evaluate("document.activeElement.dataset.focus")
+    p.keyboard.press("Enter")
+    p.wait_for_selector("#ask[open]")
+    p.evaluate("() => { window.answer(); }")
+    p.wait_for_timeout(100)
+    need("The details hold still under a question", items.count(), 0)
+    p.keyboard.press("Escape")
+    items.first.wait_for()
+    need("They follow when it closes, and the focus is back", p.evaluate("document.activeElement.dataset.focus"), at)
+    p.evaluate("() => { api.describe = window.realDescribe; api.open = window.realOpen; }")
     p.click("#details .close")
     p.mouse.move(0, 0)
     p.set_viewport_size(size)
@@ -897,6 +969,7 @@ def check_demo(browser, address):
     check_combined(p)
     check_details(p)
     check_opening(p)
+    check_programs(p)
     check_slips(p)
     check_pointer(p)
     check_listed(p)

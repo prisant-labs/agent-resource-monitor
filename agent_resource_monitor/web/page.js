@@ -128,6 +128,7 @@ function flip(set, key) {
 function subText(r) {
   if (r.kind === "session") return list.folderName(r.folder) || where(r);
   if (r.kind === "leftover") return "Leftover: " + (list.KIND[r.detail] || r.detail) + ", running for " + span(r.age_ms);
+  if (r.usual) return "Usually " + r.usual;  // a name alone proves nothing
   return r.kind === "codex" && r.detail ? "Started by " + r.detail : "";
 }
 
@@ -221,6 +222,7 @@ function drawList(hold) {
   listed = page.id;  // only now, so that a Stop button never sends a newer number than its row shows
   // When its row is gone, the focus must not land on another row's button.
   if (!again(focused) && inside) $(inside === "details" && !panel ? "list" : inside).focus({ preventScroll: true });
+  askAbout();
 }
 
 // Give the keyboard focus back to the button that was drawn again.
@@ -255,6 +257,7 @@ function choose(change) {
     scrollTo(0, 0);
     if (view.tab === "history" && past) drawPast();
     if (view.tab === "settings") openSettings();
+    if (page && listed) askAbout();
     refreshIfDue();
     pastIfDue();
   }
@@ -620,7 +623,7 @@ function closed_question() {
   if (was.answered || missed) {
     missed = false;
     load(false);
-  }
+  } else if (aboutWaits) showAbout();
 }
 
 $("askGo").addEventListener("click", go);

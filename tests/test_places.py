@@ -133,6 +133,46 @@ class Checks(Case):
             Asked().files(start=start).open("C:\\x", True)
 
 
+class Descriptions(Case):
+
+    def about(self, said, **more):
+        return Asked({"C:\\a.exe": state(stat.S_IFREG)}).files(describe=lambda path: said, **more).about("C:\\a.exe")
+
+    def test_a_text_of_another_program_becomes_one_short_plain_line(self):
+        for said, shown in (("Node.js JavaScript Runtime", "Node.js JavaScript Runtime"), ("  a \t b\r\nc\u2028d\u00a0e ", "a b c d e"), ("<img src=x onerror=alert(1)>", "<img src=x onerror=alert(1)>"),
+                            ("a\0b\x07c\x1b[31md\x7fe\x9ff", "abc[31mdef"), ("\u202egnp.exe\u202c \u2066x\u2069\u200f\u200e\u061c\u200b\ufeff", "gnp.exe x"), ("\ud800x\ue000", "x"),
+                            ("Caf\u00e9 \u65e5\u672c \u05d0\u05d1", "Caf\u00e9 \u65e5\u672c \u05d0\u05d1"), ("", None), (None, None), (" \n\u202e ", None)):
+            self.assertEqual(self.about(said), (shown, None), repr(said))
+        text, _ = self.about("word " * 2000)
+        self.assertEqual((len(text) <= places.MAX_TEXT, text[-6:]), (True, " word\u2026"[-6:]))
+        self.assertEqual(self.about("x" * 120)[0], "x" * 120)
+        self.assertEqual(self.about("x" * 10_000)[0], "x" * 119 + "\u2026")
+
+    def test_a_file_is_read_once_until_it_changes(self):
+        pc, read = Asked({"C:\\a.exe": state(stat.S_IFREG)}), []
+        files = pc.files(describe=lambda path: read.append(path) or "text %d" % len(read))
+        self.assertEqual([files.about(p)[0] for p in ("C:\\a.exe", "C:\\a.exe")], ["text 1"] * 2)
+        for change in ({"size": 2}, {"size": 2, "changed": 2}):
+            pc.there["C:\\a.exe"] = state(stat.S_IFREG, **change)
+            files.about("C:\\a.exe")
+        self.assertEqual(len(read), 3)
+        pc.there["C:\\a.exe"] = state(stat.S_IFREG, places.stat.IO_REPARSE_TAG_SYMLINK)
+        self.assertEqual(files.about("C:\\a.exe"), (None, places.WHY["link"]), "what is remembered does not replace the checks")
+
+    def test_only_so_many_are_remembered(self):
+        files = places.Files(drive_of=lambda letter: "fixed", look=lambda at: state(stat.S_IFREG), describe=lambda path: path)
+        with mock.patch.object(places, "KEPT", 3):
+            for name in "abcad":
+                files.about("C:\\%s.exe" % name)
+        self.assertEqual([path for path, _, _ in files.known], ["c:\\c.exe", "c:\\a.exe", "c:\\d.exe"], "the one that was used longest ago goes first")
+
+    def test_the_built_in_list(self):
+        for name, text in places.USUAL.items():
+            self.assertEqual((name, places.plain(text, places.MAX_TEXT)), (name.lower(), text))
+            self.assertNotRegex(text, r"^[A-Z](?!indows )|\.$", "it stands behind the word Usually and before a full stop")
+        self.assertIn("Windows Defender", places.USUAL["msmpeng.exe"])
+
+
 SYMLINK, JUNCTION = stat.IO_REPARSE_TAG_SYMLINK, stat.IO_REPARSE_TAG_MOUNT_POINT
 
 
@@ -244,6 +284,35 @@ class OfWindows(unittest.TestCase):
         out = ctypes.create_unicode_buffer(260)
         ctypes.WinDLL("kernel32").GetSystemWindowsDirectoryW(out, 260)
         return out.value
+
+    def test_the_description_of_a_real_program(self):
+        """On a PC in another language the words can be others. Windows itself says which ones."""
+        path = self.windows() + "\\explorer.exe"
+        text = machine.file_description(path)
+        self.assertTrue(text and "xplorer" in text, text)
+        self.assertEqual(places.Files(start=fail).about(path), (text, None), "through all checks, with the real functions")
+        self.assertTrue(machine.file_description(self.windows() + "\\System32\\cmd.exe"))
+
+    def test_a_file_that_says_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, held in (("empty.exe", b""), ("text.exe", b"MZ" + b"x" * 5000)):
+                Path(d, name).write_bytes(held)
+                self.assertIsNone(machine.file_description(str(Path(d, name))))
+            self.assertIsNone(machine.file_description(d))
+            self.assertIsNone(machine.file_description(str(Path(d, "none.exe"))))
+
+    def test_a_file_that_names_a_language_that_it_does_not_have(self):
+        def info(path, what):
+            if what.endswith("Translation"):
+                return [(0x407, 1200)]
+            if "040904E4" in what:
+                return "In another one"
+            raise OSError
+        import win32api
+        with mock.patch.object(win32api, "GetFileVersionInfo", info):
+            self.assertEqual(machine.file_description("C:\\x"), "In another one")
+        with mock.patch.object(win32api, "GetFileVersionInfo", lambda path, what: None):
+            self.assertIsNone(machine.file_description("C:\\x"))
 
     def started(self, path, select):
         run = collections.namedtuple("Run", "wait")(lambda: 1)

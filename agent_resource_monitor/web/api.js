@@ -43,6 +43,7 @@ const api = (() => {
     recording: () => ask("/api/record"),
     record: (what, id) => ask("/api/record", { do: what, id }),
     open: (what) => ask("/api/open", what),
+    describe: (page, target) => ask("/api/describe", { page, kind: target.kind, key: target.key }),
     settings: () => ask("/api/settings"),
     setting: (key, value) => ask("/api/setting", { key, value }),
     neverStop: (add, word, confirm) => ask("/api/never-stop", { add, word, confirm }),

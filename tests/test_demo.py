@@ -151,6 +151,8 @@ class Complete(unittest.TestCase):
         for name in ("ask", "history"):
             for answer in data[name].values():
                 fields(answer, name, found)
+        for row in real["rows"]:
+            fields(monitor.describe(drawn(), row["kind"], row["key"]), "describe", found)
         missing = [f for f, filled in sorted(found.items()) if not filled and f not in EMPTY_FIELDS]
         self.assertEqual(missing, [], "These fields are empty everywhere in the sample. " + ADD)
         self.assertEqual([f for f in EMPTY_FIELDS if found.get(f) is not False], [], "EMPTY_FIELDS is out of date")
@@ -282,6 +284,20 @@ class LikeTheRealTool(unittest.TestCase):
                 monitor.open(**what, **({} if what["what"] == "data" else {"page": drawn()}))
             self.assertEqual(demo, {"error": str(caught.exception)})
             self.assertIn("invented", demo["error"])
+
+    def test_what_the_programs_of_a_row_are(self):
+        rows = [{"kind": r["kind"], "key": r["key"]} for r in real["rows"]]
+        *answers, unknown = self.play([*(["describe", "demo", r] for r in rows), ["describe", "demo", {"kind": "session", "key": "x"}]])["runs"][0]
+        for row, demo in zip(rows, answers):
+            self.assertEqual(demo["answer"], monitor.describe(drawn(), **row), row)
+        self.assertEqual(unknown, {"error": "This page did not show it."})
+        every = [p for a in answers for p in a["answer"]["programs"]]
+        for what, some in (("without a path", [not p["path"] for p in every]), ("with a description", [p["text"] for p in every]), ("that says nothing", [p["path"] and not (p["text"] or p["usual"]) for p in every])):
+            self.assertTrue(any(some), "The sample PC needs a program " + what)
+        checkout = next(r for r in real["rows"] if r["label"] == "Fix the checkout flow")
+        browsers = [p["pid"] for p in checkout["tree"] if p["name"] == "chrome-headless-shell.exe"]
+        *_, before, _, after = self.play([["describe", "demo", checkout], ["stop", "demo", {"kind": "process", "pid": next(p["pid"] for p in checkout["tree"] if p["cpu"] > 3)}], ["describe", "demo", checkout]])["runs"][0]
+        self.assertEqual([sorted(q for p in a["answer"]["programs"] if p["name"] == "chrome-headless-shell.exe" for q in p["pids"]) for a in (before, after)], [sorted(browsers), []])
 
     def after(self, gone):
         """The real page once these processes are gone, from a PC on which they never were."""

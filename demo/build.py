@@ -117,6 +117,14 @@ def answers(m, con):
     noted = m.read_jobs(servers, at_ms)  # with the numbers of the sessions, so that api.js knows which still run
     jobs = [[r.broker, r.origin, *stop.ident(found.of[r.broker]), {**shown, "jobs": [{**j, "session": n["session"]} for j, n in zip(shown["jobs"], noted[r.broker]["jobs"])]}]
             for r in found.runtimes if r.broker is not None for shown in [m._jobs(con, found, there.procs, there.owned, at_ms)[r.broker]]]
+    # Every program once, and for each process which one it is. api.js puts them together for a row.
+    programs, program_of = [], {}
+    for r in page["rows"]:
+        for one in m.describe(page["id"], r["kind"], r["key"])["programs"]:
+            itself = {k: v for k, v in one.items() if k != "pids"}
+            if itself not in programs:
+                programs.append(itself)
+            program_of |= dict.fromkeys(one["pids"], programs.index(itself))
     m.record("start")
     m.recording.thread.join()
     return tidy({
@@ -127,6 +135,7 @@ def answers(m, con):
                    "alone": [stop.LIMITS["monitor"], stop.LIMITS["session-itself"]]},
         "used": stop.USED.replace("%.0f%%", "{}%"), "apps": stop.APPS, "consoles": sorted(stop.CONSOLES),
         "texts": list(texts), "says": says, "procs": procs, "helpers": helpers, "together": together, "jobs": jobs, "recording": m.recording.status(),
+        "programs": programs, "program_of": program_of,
         "opens_nothing": sample.NOTHING_OPENS, "runtimes": [[r.pid, r.origin, r.broker] for r in found.runtimes], "opened": found.opened, "roles": origins.ROLES, "origins": origins.ORIGINS})
 
 

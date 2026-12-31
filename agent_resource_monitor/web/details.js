@@ -91,7 +91,7 @@ function drawDetails(hits) {
     drawFolder(r),
     r.kind === "leftover" ? el("p", { class: "note" }, LEFTOVER) : null,
     el("p", { class: "note" }, "Working sets count shared pages in each process."),
-    rowCharts(r, list.id(r)), ...(r.helpers ? drawHelpers(r.helpers) : []), ...drawProcesses(r, hits)];
+    rowCharts(r, list.id(r)), ...(r.helpers ? drawHelpers(r.helpers) : []), ...drawPrograms(r), ...drawProcesses(r, hits)];
 }
 
 // ---------- choosing a row ----------
