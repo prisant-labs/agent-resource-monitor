@@ -724,11 +724,20 @@ class Cautions(Case):
                 self.assertEqual(texts("leftover", 9999), [at_once] * says, "it is the leftover itself")
                 mine = proc(420, 410, "chrome.exe", 1, "chrome.exe D:\\a.html")
                 self.assertEqual(texts("leftover", 9999, mine), [at_once] * says + [stop.WINDOW_INSIDE], "and one of a person below it is named as well")
-        # One that opened after the question was not in it, so a yes to the commands does not cover it.
-        shell, late = proc(304, 301, "bash.exe", 3), proc(410, 9999, "chrome.exe", start=NOW + 1, cmd=window, bash=304)
+                # A tab from which something started the browser of a person, and that browser alone.
+                helper = proc(419, 411, "openwith.exe", 1)
+                self.assertEqual(texts("leftover", 9999, helper, dict(mine, ppid=419), part=411), [stop.TAB_INSIDE.split(" Unsaved")[0]] * says + [stop.WINDOW_INSIDE])
+                self.assertEqual(texts("leftover", 9999, mine, part=420), [at_once])
+
+    def test_the_window_of_a_tool_that_opened_after_the_question_was_not_in_it(self):
+        cmd = "chrome.exe --remote-debugging-pipe --user-data-dir=" + TOOL
+        shell, waits, first = proc(304, 301, "bash.exe", 3), proc(305, 9998, "sleep.exe", 2, bash=304), proc(400, 302, "chrome.exe", 2, cmd)
         with database() as con:
-            waits = proc(305, 9998, "sleep.exe", 2, bash=304)
-            self.refused(*self.attempt(con, (*TREE, shell, waits, late), then_rows=(*TREE, shell, waits), accept=["commands"]), "browser window")
+            for late in (proc(410, 9999, "chrome.exe", start=NOW + 1, cmd=cmd, bash=304), proc(410, 302, "chrome.exe", start=NOW + 1, cmd=cmd)):
+                was = (*TREE, shell, waits, first)
+                self.assertEqual(self.attempt(con, was, accept=["commands", "unsaved"])[0]["outcome"], "stopped")
+                self.refused(*self.attempt(con, (*was, late), then_rows=was, accept=["commands", "unsaved"]), "after this page was drawn")
+                self.refused(*self.attempt(con, (*TREE, shell, waits, late), then_rows=(*TREE, shell, waits), accept=["commands"]), "browser window")
 
     def test_a_stop_ends_the_browser_of_a_tool_and_leaves_the_one_of_a_person(self):
         """The tool keeps the folder of its browser. The person gave theirs a folder and a port too."""

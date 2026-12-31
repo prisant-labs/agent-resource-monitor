@@ -114,7 +114,7 @@ class Now:
         for p in target["pids"]:
             r = self.procs[p]
             session = _other_claude(r) and not (row["kind"] == "session" and p == row["pids"][0])  # not the session itself
-            app = owners.is_own_app(r) and not (r["name"] == "claude.exe" and re.search(r"\s--type=", r["cmd"]))  # a part of it
+            app = owners.may_hold_work(r) and not (r["name"] == "claude.exe" and re.search(r"\s--type=", r["cmd"]))  # a part of it
             # Codex starts itself again, so only the topmost one counts.
             codex = r["name"] == "codex.exe" and row["kind"] != "codex" and not any(
                 a != p and self.of.get(a) is row and self.procs[a]["name"] == "codex.exe" for a in owners.ancestry(self.procs, p))
@@ -244,9 +244,11 @@ def risks(target, now):
     if kind == "claude-desktop" and any(owners.may_hold_work(procs[p]) and procs[p]["name"] != "claude.exe" for p in pids):
         add("unsaved", WINDOW_OF_APP, WINDOW_OF_APP)
     elif kind not in (*BY_NAME, "claude-desktop"):
-        if any(r["name"] == procs[pids[0]]["name"] and owners.may_hold_work(r) for r in above):
-            add("unsaved", "It may hold unsaved work.", TAB_INSIDE)  # such as one tab
-        elif any(owners.may_hold_work(procs[p]) for p in pids[itself:]):
+        tab = not itself and any(r["name"] == procs[pids[0]]["name"] and owners.may_hold_work(r) for r in above)
+        if tab:
+            add("unsaved", "It may hold unsaved work.", TAB_INSIDE)
+        # What was chosen is named by now if it is a browser or a tab. Another browser below it is not.
+        if any(owners.may_hold_work(procs[p]) for p in (pids[1:] if itself or tab else pids)):
             add("unsaved", WINDOW_INSIDE, WINDOW_INSIDE)
     # Windows does not know that these belong to it, so a person may not expect them here either. A session
     # at work starts commands all the time, and its own risk speaks of that already.
