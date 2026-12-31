@@ -747,7 +747,7 @@ def check_lanes(p):
     for by in ("cpu", "commit"):
         p.click("#rank [data-rank=%s]" % by)
         got = p.evaluate(figures)
-        need("The columns by " + by, [name for name, _, _ in got], ["One yes", "A second yes", "Cannot be stopped"])
+        need("The columns by " + by, [name for name, _, _ in got], ["Low risk", "Work can be lost", "Cannot be stopped"])
         need("Every column has rows, and all but the last have a Stop button on each", [n > 0 and stops == (0 if i == 2 else n) for i, (_, n, stops) in enumerate(got)], [True] * 3)
         need("The rows are in the column that the server decided", p.evaluate("""() => page.rows.every((r) => {
           const at = document.querySelector("#lanes li[data-hold='" + CSS.escape(list.id(r)) + "']"), lane = [...document.querySelectorAll("#lanes .lane")].indexOf(at && at.closest(".lane"));

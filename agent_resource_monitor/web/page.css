@@ -83,11 +83,15 @@ h3 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; color: var(--ink-2);
 
 .lanes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 34px; margin-bottom: 4px; }
 .lanes-head h2, .lanes-head .chips { margin: 0; }
+#rank { align-items: center; }
+#rankName { color: var(--ink-2); font-size: 14px; }
 .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 20px; align-items: start; }
 .lane { min-width: 0; margin: 0; }
 .lane header { padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
 .lane header p { margin: 0; }
 .lane h3 { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 16px; color: var(--ink); }
+.lane .sum { color: var(--ink-2); font-size: 13.5px; font-weight: 400; white-space: nowrap; }
+.lane .sum b { color: var(--ink); font-size: 16px; }
 .lane ol { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; }
 .lane li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0 10px; align-items: center; padding: 8px 12px; }
 .lane li + li { border-top: 1px solid var(--line-soft); }

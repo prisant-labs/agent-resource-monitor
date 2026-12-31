@@ -78,15 +78,16 @@
 
   <section id="lanesPart" hidden>
     <div class="lanes-head">
-      <h2>What would a stop need?</h2>
-      <div class="chips" id="rank" role="group" aria-label="Rank by">
-        <button type="button" class="chip" data-rank="commit">By memory</button>
-        <button type="button" class="chip" data-rank="cpu">By processor</button>
+      <h2>What can be stopped</h2>
+      <div class="chips" id="rank" role="group" aria-labelledby="rankName">
+        <span id="rankName">Sort by</span>
+        <button type="button" class="chip" data-rank="commit">Memory</button>
+        <button type="button" class="chip" data-rank="cpu">Processor</button>
       </div>
       <button class="btn small" type="button" id="lanesResort" title="The rows keep their places while you work in the columns" hidden>Sort again</button>
     </div>
     <p class="note" id="lanesNote"></p>
-    <div class="lanes" id="lanes" role="region" aria-label="Rows by what a stop would need" tabindex="-1"></div>
+    <div class="lanes" id="lanes" role="region" aria-label="Rows by what a stop could cost" tabindex="-1"></div>
   </section>
 
   <section id="combinedPart" hidden>
