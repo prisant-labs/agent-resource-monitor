@@ -703,6 +703,28 @@ class Cautions(Case):
         self.assertEqual(now.apps_below(script), set())
         self.assertEqual(stop.left_out(script, now), ["Google Chrome, run by a script"])
 
+    def test_a_stop_ends_the_browser_of_a_tool_and_leaves_the_one_of_a_person(self):
+        """The tool keeps the folder of its browser. The person gave theirs a folder and a port too."""
+        shell, tab = proc(304, 301, "bash.exe", 3), "chrome.exe --type=renderer"
+        driven = "chrome.exe --enable-automation --remote-debugging-pipe --user-data-dir=C:\\Users\\x\\.gemini\\cli-browser-profile"
+
+        def pc(below, mine="chrome.exe --remote-debugging-port=9222 --user-data-dir=D:\\mine", **bash):
+            return (*TREE, shell, proc(400, below, "chrome.exe", 2, mine, exe=PAGE, **bash), proc(401, 400, "chrome.exe", 1, tab, exe=PAGE),
+                    proc(410, below, "chrome.exe", 2, driven, exe=PAGE, **bash), proc(411, 410, "chrome.exe", 1, tab, exe=PAGE))
+        with database() as con:
+            result, fake = self.attempt(con, pc(9999, bash=304), accept=["below", "commands"])
+            self.assertEqual((result["outcome"], sorted(fake.ended)), ("stopped", [301, 302, 303, 304, 410, 411]))
+            self.refused(*self.attempt(con, pc(9999, bash=304), accept=["below"]), "Git Bash started programs")
+            for kind, ended in (("browser", [400, 401]), ("scripted-browser", [410, 411])):
+                self.refused(*self.attempt(con, pc(100), target=kind), "unsaved work")
+                self.assertEqual(sorted(self.attempt(con, pc(100), target=kind, accept=["unsaved"])[1].ended), ended)
+            # A person's browser that was opened out of the one of the tool is named, and goes on.
+            rows = (*pc(100)[:-2], proc(410, 100, "chrome.exe", 2, driven, exe=PAGE), proc(420, 410, "chrome.exe", 1, "chrome.exe D:\\a.html", exe=PAGE))
+            self.assertEqual(self.attempt(con, rows, target="scripted-browser", accept=["unsaved", "below"])[1].ended, [410])
+        procs, owned = owned_by(rows, [session(ROOT)])
+        now, row = stop.Now(procs, owned), find(owned, "scripted-browser")
+        self.assertEqual((codes(row, owned, procs), stop.left_out(row, now)), (["unsaved", "below"], ["Google Chrome"]))
+
     def test_a_console_window_is_never_stopped_on_its_own_not_even_as_a_leftover(self):
         console = proc(500, 999, "conhost.exe")
         with database() as con:

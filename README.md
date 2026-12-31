@@ -12,7 +12,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-  <img src="docs/images/overview-light.png" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 44.1 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
+  <img src="docs/images/overview-light.png" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 44.6 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
 </picture>
 
 *All pictures show the invented PC of the demo.*

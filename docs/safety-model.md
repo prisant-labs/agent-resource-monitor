@@ -172,6 +172,24 @@ The screen can stop any row of its list, or one process of a row, one at a time.
 8. Every stop, refusal and cancellation goes into the activity log, which is never deleted. A stop is written down before it begins. Accepted risks are logged as fixed words. A request that names something the screen never showed is refused without a row. So is an answer to a page or question that more than 200 newer ones have replaced.
 9. The page can add a word to the never-stop list at once. Taking one off makes something stoppable again, so the page asks first, and the server refuses a removal that was not confirmed. Each change is logged as one word added or removed.
 
+### Whose browser it is
+
+A browser that a script runs has a row of its own, such as "Google Chrome, run by a script". It ends with the session that started it. The browser of a person does not, when only Git Bash's list ties it to that session. A mistake here could therefore close your browser, so **a browser counts as yours when the tool is not sure**.
+
+A Chromium browser, such as Chrome or Edge, counts as run by a script in three cases only:
+
+1. **It has no window.** It was started with `--headless`, or it is the version of Chrome without one.
+2. **It can be controlled from outside, and its profile is below a folder named `Temp` or `/tmp`.** Any of `--remote-debugging-port`, `--remote-debugging-pipe` and `--enable-automation` counts as such control.
+3. **It was started with `--remote-debugging-pipe` or `--enable-automation`, and its profile is the folder that a known tool keeps for its own browser.** The tools are Gemini CLI, `chrome-devtools-mcp` and Playwright's MCP server. The end of the path has to match the folder that the published code of the tool names, with whole names.
+
+For Firefox, only the first case counts. Vivaldi and Opera have no row for scripts, and the third case does not apply to them.
+
+- **A port is not enough for the third case.** You can start your own browser with `--remote-debugging-port` and any folder, also with the folder of a tool. The pipe only works for the program that started the browser.
+- **Only real options count.** The tool splits the command line as Windows does, and stops where the browser stops looking for options. An address or a file whose name holds the text of an option or of a folder changes nothing.
+- **One case can still be wrong.** When you start your own browser with `--remote-debugging-port` and keep its profile below a folder named `Temp`, it looks exactly like one that a script started, and counts as that. Choose another folder for it.
+- **What the tool misses stays with yours.** A tool that keeps its profile in a folder of your choice, or in one that is not known here, appears in the row of your browser. A stop of that row ends both.
+- **Your browser below one that a script runs** keeps its own row, for example when you open a downloaded page from there. A stop of the row of the script names it and leaves it open. When the browser of the script belongs to a session or a leftover, yours can end with it, and the question then asks for a second yes.
+
 ### What can never be stopped
 
 - The monitor itself, and anything it runs inside.
