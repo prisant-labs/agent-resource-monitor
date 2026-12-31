@@ -1,4 +1,4 @@
-// The start page's three columns: what a stop would need, and the few rows of each that matter most.
+// The start page's three columns: what a stop could cost, and the few rows of each that matter most.
 // page.js draws them together with the list, from the same reading, because they have Stop buttons too.
 "use strict";
 
@@ -7,9 +7,9 @@ let laneOrder = null;        // the rows of the columns as they were last drawn
 const openLanes = new Set(); // the columns that show every row. Never stored
 
 const LANE = {
-  one: ["One yes", "Idle sessions and leftovers."],
-  two: ["A second yes", "Work can be lost. The question says what."],
-  never: ["Cannot be stopped", "Not as a whole. Each one says why."],
+  one: ["Low risk", "Idle sessions and leftovers."],
+  two: ["Work can be lost", "Such as sessions at work, browsers and Codex."],
+  never: ["Cannot be stopped", "Each row says why. Some allow stopping a single process."],
 };
 const LEFTOVER = "A leftover is a helper or a browser that has run for over 30 minutes although the program that started it has exited. " +
   "Often nothing needs it any more, but a running session may still be using it.";
@@ -39,7 +39,7 @@ function drawLane({ lane, total, few, rest }, most, explains) {
   const [name, text] = LANE[lane], isOpen = openLanes.has(lane), shown = isOpen ? [...few, ...rest] : few;
   const left = rest.reduce((sum, r) => sum + r[rank], 0);
   return el("section", { class: "lane", "aria-label": name },
-    el("header", {}, el("h3", {}, name, el("b", { class: "num" }, amount(total))), el("p", { class: "sub" }, text)),
+    el("header", {}, el("h3", {}, name, el("span", { class: "sum" }, el("b", { class: "num" }, amount(total)), " in total")), el("p", { class: "sub" }, text)),
     shown.length ? el("ol", {}, ...shown.map((r) => laneRow(r, lane, most)))
       : rest.length ? null : el("p", { class: "empty" }, rank === "commit" ? "Nothing here." : page.cpu === null ? "Not known." : page.rows.some((r) => list.laneOf(r) === lane && list.cpuUnknown(r)) ? "Nothing here is known to have used the processor." : "Nothing here used the processor."),
     rest.length ? el("button", { class: "btn small", type: "button", "data-hold": "more" + lane, "data-focus": "more" + lane, "aria-expanded": String(isOpen), onclick: () => {
@@ -65,16 +65,16 @@ function showLanes({ still, order, nodes }) {
   $("lanes").replaceChildren(...nodes);
   $("lanesPart").hidden = false;
   $("lanesResort").hidden = !still;
-  for (const button of $("rank").children) button.setAttribute("aria-pressed", String(button.dataset.rank === rank));
+  for (const button of $("rank").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.rank === rank));
   $("lanesNote").textContent = laneNote();
 }
 
 function laneNote() {
-  if (rank === "commit") return "Each column shows its largest rows, until they reach 80% of its committed memory, and at most " + list.FEW + ".";
+  if (rank === "commit") return "The largest rows, by committed memory. Stop asks before it ends anything.";
   if (page.cpu === null) return "Processor use is not known until the next sample.";
   const unknown = page.rows.filter(list.cpuUnknown).length;
-  return "Share of the whole processor since the last sample, " + agoText(page.at_ms - page.recorder.last_ms) + ". All programs together: " + whole(page.cpu) +
-    ". Each column shows its busiest rows, until they reach 80% of its use, and at most " + list.FEW + ". Rows that used none are left out" +
+  return "The busiest rows, by their share of the whole processor since the last sample, " + agoText(page.at_ms - page.recorder.last_ms) + ". All programs together: " + whole(page.cpu) +
+    ". Rows that used none are left out" +
     (unknown ? ", and so " + (unknown === 1 ? "is 1" : "are " + plain(unknown)) + " whose use is not known." : ".");
 }
 
@@ -84,7 +84,7 @@ function sortLanes() {
 }
 
 function startOverview() {
-  for (const button of $("rank").children) {
+  for (const button of $("rank").querySelectorAll("button")) {
     button.addEventListener("click", () => {
       rank = button.dataset.rank;
       sortLanes();

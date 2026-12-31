@@ -17,7 +17,7 @@ All notable changes to this project are documented in this file. The format foll
 - The time of the last reading and what this tool itself uses are always at the top.
 - **Settings** is a page. A value that differs from its default has a button that sets it back. How long history and titles are kept and the never-stop list have none, because a reset could delete something or take a protection away.
 - **About** shows the version and links to the code, the safety model, the changelog and the licence.
-- **What would a stop need?** The start page sorts everything into three columns: one yes, a second yes, and what cannot be stopped. Each column shows the few rows that hold most of its memory, or use most of the processor. A name leads to its details, and Stop asks the same question as in the list.
+- **What can be stopped:** the start page sorts everything into three columns: low risk, work can be lost, and what cannot be stopped. Each column shows the few rows that hold most of its memory, or use most of the processor. A name leads to its details, and Stop asks the same question as in the list.
 - Leftovers explain themselves, on the start page and in their details.
 - The message about a slowdown has a button that leads to the short recording.
 - **Details beside the list:** a click on a row shows its figures, folder, charts, tools and processes next to the list, and no longer inside it. The arrow keys, Enter and Escape work there too.

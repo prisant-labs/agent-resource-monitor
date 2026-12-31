@@ -204,7 +204,7 @@ const list = (() => {
   // Where each row stands now, to keep it there.
   const placed = (groups) => groups.flatMap((g) => g.items.map((item) => ({ id: id(item.row), group: [g.key, g.name, g.path] })));
 
-  return { APPS, KIND, FEW, id, folderName, state, active, folders, arrange, placed, laneOf, lanes, lanesPlaced, cpuUnknown, mostly, branch, UNNAMED };
+  return { APPS, KIND, id, folderName, state, active, folders, arrange, placed, laneOf, lanes, lanesPlaced, cpuUnknown, mostly, branch, UNNAMED };
 })();
 
 if (typeof module !== "undefined") module.exports = list;
