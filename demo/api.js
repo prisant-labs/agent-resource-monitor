@@ -247,6 +247,7 @@ const sample = (data, clock) => {
       if (what === "cancel" && recorded().state === "running") took.state = "cancelled";
       return recorded();
     },
+    open: async () => refuse(data.opens_nothing),
     settings: async () => copy(settings),
     setting: async (key, value) => {
       const s = settings.numbers.find((n) => n.key === key);

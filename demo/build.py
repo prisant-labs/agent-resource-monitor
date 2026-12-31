@@ -127,7 +127,7 @@ def answers(m, con):
                    "alone": [stop.LIMITS["monitor"], stop.LIMITS["session-itself"]]},
         "used": stop.USED.replace("%.0f%%", "{}%"), "apps": stop.APPS, "consoles": sorted(stop.CONSOLES),
         "texts": list(texts), "says": says, "procs": procs, "helpers": helpers, "together": together, "jobs": jobs, "recording": m.recording.status(),
-        "runtimes": [[r.pid, r.origin, r.broker] for r in found.runtimes], "opened": found.opened, "roles": origins.ROLES, "origins": origins.ORIGINS})
+        "opens_nothing": sample.NOTHING_OPENS, "runtimes": [[r.pid, r.origin, r.broker] for r in found.runtimes], "opened": found.opened, "roles": origins.ROLES, "origins": origins.ORIGINS})
 
 
 def apart(answer, target, there):

@@ -43,9 +43,10 @@ def setUpModule():
     """One sample PC for all tests here. Every way to the real PC is blocked while it is built."""
     global world, pc, monitor, con, data, real
     blocked = [mock.patch.object(machine, name, not_here) for name in (
-        "read", "read_processes", "read_gpu", "bash_parents", "totals", "memory_totals", "cpu_totals", "wall_ft", "uss_mb", "hold", "notify", "_powershell")]
+        "read", "read_processes", "read_gpu", "bash_parents", "totals", "memory_totals", "cpu_totals", "wall_ft", "uss_mb", "hold", "notify", "_powershell",
+        "drive_sort", "file_description", "start_explorer")]
     blocked += [mock.patch.object(machine, "awake_clock", lambda: 0), mock.patch.object(sessions, "read", not_here)]
-    blocked += [mock.patch.object(paths, name, not_here) for name in ("data_dir", "db_path", "log_path", "lock_path", "claude_sessions_dir")]
+    blocked += [mock.patch.object(paths, name, not_here) for name in ("data_dir", "db_path", "log_path", "lock_path", "own_files", "claude_sessions_dir")]
     for b in blocked:
         b.start()
         unittest.addModuleCleanup(b.stop)
@@ -56,12 +57,17 @@ def setUpModule():
     data = build.answers(monitor, con)
 
 
-def ask(pid):
-    """The tool's own answer about one process of the sample PC as it is."""
+def drawn():
+    """The number of a page of the sample PC as it is, which the tool still knows."""
     global real
     if real["id"] not in monitor.starts:  # other tests have drawn many pages since
         real = monitor.page(fresh=True)
-    return monitor.ask(real["id"], pid)
+    return real["id"]
+
+
+def ask(pid):
+    """The tool's own answer about one process of the sample PC as it is."""
+    return monitor.ask(drawn(), pid)
 
 
 def empty(value):
@@ -267,6 +273,15 @@ class LikeTheRealTool(unittest.TestCase):
             self.alike(answer["answer"], monitor.history(days), "history", 0.6)
         for pid, answer in zip(pids, asked):
             self.alike({**answer["answer"], "page": ""}, {**ask(pid), "page": ""}, "ask %d" % pid)
+
+    def test_nothing_opens_here_and_both_say_so(self):
+        session = next(r for r in real["rows"] if r["kind"] == "session" and r["folder"])
+        whats = [{"what": "folder", "kind": "session", "key": session["key"]}, {"what": "program", "pid": next(r for r in real["rows"] if r["label"] == "slack.exe")["tree"][0]["pid"]}, {"what": "data"}]
+        for what, demo in zip(whats, self.play([["open", {**what, "page": "demo"}] for what in whats])["runs"][0]):
+            with self.assertRaises(store.Refused) as caught:
+                monitor.open(**what, **({} if what["what"] == "data" else {"page": drawn()}))
+            self.assertEqual(demo, {"error": str(caught.exception)})
+            self.assertIn("invented", demo["error"])
 
     def after(self, gone):
         """The real page once these processes are gone, from a PC on which they never were."""

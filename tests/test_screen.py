@@ -7,11 +7,13 @@ import os
 import re
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -20,6 +22,7 @@ from agent_resource_monitor import machine, screen, store
 
 from .helpers import SECOND, proc, reading, session, table
 from .test_helpers_and_titles import TREE as CODEX_TREE
+from .test_places import Asked
 from .test_records import one, take
 from .test_stop import KID, ORPHAN, ROOT, Fake
 
@@ -37,8 +40,9 @@ class Case(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / "monitor.db"
         self.rows, self.files = [ROOT, KID, ORPHAN, *CODEX_TREE], [session(ROOT, title=TITLE)]
-        self.reads = 0
-        self.monitor = screen.Monitor(connect=lambda: store.connect(self.path), read=self.read,
+        self.reads, self.places = 0, Asked()
+        self.monitor = screen.Monitor(connect=lambda: store.connect(self.path), read=self.read, files=self.places.files(),
+                                      own_files=lambda: {"folder": folder.name, "database": str(self.path), "log": folder.name + "\\collector.log"},
                                       read_sessions=lambda: (list(self.files), 0, set()), me=-1, only=set())
         self.server = screen.Server(self.monitor)
         thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
@@ -495,6 +499,92 @@ class Settings(Case):
             self.assertEqual(monitor.page()["idle_hours"], 24)
         self.assertIsNone(monitor.last)
         self.assertEqual(monitor.page()["idle_hours"], 5)
+
+
+class Opening(Case):
+    """File Explorer opens what a drawn page showed, and nothing else."""
+    EDITOR = proc(800, 100, "editor.exe", exe="C:\\Apps\\E, 2\\editor.exe")
+
+    def setUp(self):
+        super().setUp()
+        self.rows += [self.EDITOR, proc(801, 100, "hidden.exe")]
+        self.places.there["C:\\Apps\\E, 2\\editor.exe"] = types.SimpleNamespace(st_mode=stat.S_IFREG, st_file_attributes=0, st_size=1, st_mtime_ns=1)
+
+    def draw(self):
+        return self.ask("GET", "/api/page?fresh")[1]["id"]
+
+    def open(self, **body):
+        return self.ask("POST", "/api/open", body)[:2]
+
+    def test_the_folder_of_a_row_a_program_and_the_data(self):
+        page = self.draw()
+        self.assertEqual(self.open(what="folder", page=page, kind="session", key="s1"), (200, {}))
+        self.assertEqual(self.open(what="program", page=page, pid=800), (200, {}))
+        self.assertEqual(self.open(what="data"), (200, {}))
+        self.assertEqual(self.places.opened, [("E:\\demo", False), ("C:\\Apps\\E, 2\\editor.exe", True), (self.monitor.own_files()["folder"], False)])
+        self.assertEqual(self.activity(), [], "it is no action on anything that runs")
+
+    def test_a_request_of_another_shape_or_with_a_path(self):
+        page = self.draw()
+        folder, program, data = {"what": "folder", "page": page, "kind": "session", "key": "s1"}, {"what": "program", "page": page, "pid": 800}, {"what": "data"}
+        for good in (folder, program, data):
+            for bad in ({**good, "path": "C:\\Windows"}, {**good, "folder": "C:\\Windows"}, {**good, "accept": []}, {**good, "what": "file"}, {**good, "what": None}, {**good, "what": ["data"]},
+                        *({k: v for k, v in good.items() if k != left} for left in good)):
+                self.assertEqual(self.ask("POST", "/api/open", bad)[:2], (400, {"error": "bad request"}), bad)
+        for bad in ({**folder, "page": 5}, {**folder, "key": ["s1"]}, {**folder, "kind": None}, {**folder, "pid": 301}, {**program, "pid": "800"}, {**program, "pid": True}, {**program, "pid": 800.0},
+                    {**program, "kind": "program", "key": "editor.exe"}, b"", b"[]", b"1", b'"data"', b"null", b"["):
+            self.assertEqual(self.ask("POST", "/api/open", bad)[:2], (400, {"error": "bad request"}), bad)
+        self.assertEqual((self.places.opened, self.places.looked), ([], []))
+
+    def test_what_no_page_showed_is_refused(self):
+        page = self.draw()
+        self.rows.append(proc(900, 100, "later.exe", exe="C:\\Apps\\later.exe"))
+        self.draw()
+        old, missing = "This page is too old. Refresh it and try again.", "This page showed no %s for it."
+        for body, why in (({"page": "made-up", "kind": "session", "key": "s1"}, old), ({"page": page, "kind": "session", "key": "s2"}, missing), ({"page": page, "kind": "program", "key": "editor.exe"}, missing),
+                          ({"page": page, "kind": "folder", "key": "E:\\demo"}, missing), ({"page": page, "kind": "leftover", "key": "500-%d" % ORPHAN["start"]}, missing)):
+            self.assertEqual(self.open(what="folder", **body), (400, {"error": why.replace("%s", "folder")}), body)
+        for body, why in (({"page": "made-up", "pid": 800}, old), ({"page": page, "pid": 900}, missing), ({"page": page, "pid": 801}, missing), ({"page": page, "pid": 0}, missing), ({"page": page, "pid": 99}, missing)):
+            self.assertEqual(self.open(what="program", **body), (400, {"error": why.replace("%s", "file")}), body)
+        self.assertEqual((self.places.opened, self.places.looked), ([], []))
+
+    def test_it_is_the_place_that_the_page_showed_also_when_it_changed_since(self):
+        first = self.draw()
+        self.files = [{**session(ROOT), "cwd": "E:\\other"}]
+        self.rows[-2] = {**self.EDITOR, "exe": "C:\\Apps\\other.exe"}
+        second = self.draw()
+        for page in (first, second):
+            self.open(what="folder", page=page, kind="session", key="s1")
+        self.open(what="program", page=first, pid=800)
+        self.assertEqual([path for path, _ in self.places.opened], ["E:\\demo", "E:\\other", "C:\\Apps\\E, 2\\editor.exe"])
+        for _ in range(screen.KEPT):
+            self.draw()
+        self.assertEqual(self.open(what="folder", page=first, kind="session", key="s1")[0], 400)
+        self.assertEqual(set(self.monitor.shown), set(self.monitor.drawn), "what is too old to act on is not kept")
+
+    def test_a_refusal_says_why_and_logs_no_path(self):
+        lines = []
+        self.server.log = self.monitor.log = lines.append
+        page, folder = self.draw(), {"what": "folder", "kind": "session", "key": "s1"}
+        self.places.there["E:\\demo"] = PermissionError(13, "no", "E:\\demo")
+        self.assertEqual(self.open(**folder, page=page), (400, {"error": "Windows does not let this tool look at it."}))
+        self.places.there.clear()
+        self.files = [{**session(ROOT), "cwd": "\\\\server\\share"}]
+        self.assertEqual(self.open(**folder, page=self.draw()), (400, {"error": "It is on another computer or on a network drive."}))
+        with mock.patch.object(self.monitor.files, "start", side_effect=OSError(5, "no", "E:\\demo")):
+            self.assertEqual(self.open(**folder, page=page), (400, {"error": "File Explorer could not be started."}))
+        self.assertEqual((self.places.opened, lines), ([], []))
+
+    def test_it_needs_what_a_stop_needs(self):
+        for bad in ({"X_Monitor_Token": None}, {"X_Monitor_Token": "x"}, {"Host": "evil.example"}, {"Origin": None}, {"Origin": "https://evil.example"}, {"Content_Type": "text/plain"}):
+            self.assertEqual(self.ask("POST", "/api/open", {"what": "data"}, **bad)[0], 403, bad)
+        self.assertEqual(self.ask("GET", "/api/open")[0], 404)
+        self.assertEqual(self.places.opened, [])
+
+    def test_it_waits_for_no_reading_and_no_stop(self):
+        page = self.draw()
+        with self.monitor.lock, self.server.answering:
+            self.assertEqual(self.open(what="folder", page=page, kind="session", key="s1")[0], 200)
 
 
 class Stopping(Case):

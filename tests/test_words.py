@@ -9,7 +9,7 @@ import re
 import unittest
 from pathlib import Path
 
-from agent_resource_monitor import capture, codex_jobs, origins, owners, sessions, stop, store
+from agent_resource_monitor import capture, codex_jobs, origins, owners, places, sessions, stop, store
 
 CODE = Path(owners.__file__).parent
 
@@ -94,6 +94,10 @@ class Lists(unittest.TestCase):
         for key, (default, low, high) in store.NUMBER_SETTINGS.items():
             self.assertRegex(text, r"\| `%s` \| %d \| %d to %d \|" % (key, default, low, high))
         self.assertIn("| `never_stop` |", text)
+
+    def test_why_something_is_not_opened(self):
+        found = [w for n in ast.walk(tree("places.py")) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "refused" for w in words(n.args[0])]
+        self.same(found, places.WHY, "places.WHY")
 
     def test_statuses_of_a_session(self):
         found = []

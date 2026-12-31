@@ -13,10 +13,12 @@ No trigonometry and no logarithm: those can differ in the last digit from one PC
 import contextlib
 import datetime
 import random
+import stat
 import time
+import types
 import uuid
 
-from agent_resource_monitor import capture, codex_jobs, collector, machine, owners, screen, stop, store
+from agent_resource_monitor import capture, codex_jobs, collector, machine, owners, places, screen, stop, store
 
 SECOND = owners.SECOND
 MINUTE = 60 * SECOND
@@ -44,6 +46,10 @@ EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
 FIREFOX = "C:\\Program Files\\Mozilla Firefox\\firefox.exe"
 SHELL = USER + "\\AppData\\Local\\ms-playwright\\chromium_headless_shell-1200\\chrome-headless-shell.exe"
 SYSTEM32 = "C:\\Windows\\System32\\"
+
+# Where the tool keeps its files on this PC, and what it answers when a person wants to open something.
+OWN_FILES = {"folder": USER + "\\.agent-resource-monitor", "database": USER + "\\.agent-resource-monitor\\monitor.db", "log": USER + "\\.agent-resource-monitor\\collector.log"}
+NOTHING_OPENS = "This PC is invented, so nothing opens here. On your own PC, File Explorer would show it."
 
 # The words of the never-stop list in the sample. They protect one session, and the app that it was started from.
 NEVER_STOP = ["payroll"]
@@ -441,6 +447,16 @@ class PC:
         return row["ws"] * 0.72, row["pid"] % 40 == 0
 
 
+def files():
+    """The drives of this PC. Every folder and program that it names is there, and nothing of the real PC is looked at."""
+    def look(at):
+        return types.SimpleNamespace(st_mode=stat.S_IFREG if at.lower().endswith(".exe") else stat.S_IFDIR, st_file_attributes=0, st_size=1, st_mtime_ns=1)
+
+    def start(path, select):
+        raise store.Refused(NOTHING_OPENS)
+    return places.Files(drive_of=lambda letter: "fixed", look=look, leads_to=None, describe=None, start=start)
+
+
 # ---------- what the recorder stored ----------
 
 @contextlib.contextmanager
@@ -604,7 +620,7 @@ def monitor(pc, connect, present=None):
     count = iter(range(1, 1 << 30))
     now = present or (lambda: pc.now)
     m = screen.Monitor(connect=connect, read=lambda: pc.reading(now()), read_sessions=lambda: pc.session_files(now()), me=pc.me, only=set(),
-                       uss_of=pc.uss, new_id=lambda: "%016x" % next(count), read_jobs=pc.codex_jobs)
+                       uss_of=pc.uss, new_id=lambda: "%016x" % next(count), read_jobs=pc.codex_jobs, files=files(), own_files=lambda: dict(OWN_FILES))
     m.clock = lambda: machine.ft_to_ms(now())
     m.recording = pc.recorder(present is not None)
     return m

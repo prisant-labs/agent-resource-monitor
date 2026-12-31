@@ -406,6 +406,54 @@ def check_details(p):
     p.evaluate("() => load(true)")
 
 
+def check_opening(p):
+    """The button that opens a folder: where it is, what it sends, one window for a double click, and why nothing opened."""
+    size = p.viewport_size
+    p.set_viewport_size({"width": 1500, "height": 900})
+    p.evaluate("""() => {
+      window.realOpen = api.open;
+      window.sent = [];
+      api.open = async (what) => { sent.push({ ...what, newest: what.page === page.id }); await new Promise((done) => setTimeout(done, 60)); if (window.refusing) throw new Error(window.refusing); return {}; };
+    }""")
+    folder, told = p.locator("#details [data-focus^=folder]"), p.locator("#details .told")
+    pick(p, "slack.exe")
+    need("A row without a folder has no button for it", folder.count(), 0)
+    pick(p, "Fix the checkout flow")
+    need("The button and its name", (folder.count(), folder.get_attribute("aria-label")), (1, "Open folder of Fix the checkout flow in File Explorer"))
+
+    def sent():
+        p.wait_for_timeout(200)
+        return p.evaluate("sent.splice(0)")
+    wanted = p.evaluate("() => { const r = page.rows.find((r) => r.label === 'Fix the checkout flow'); return { what: 'folder', page: page.id, kind: r.kind, key: r.key, newest: true }; }")
+    folder.dblclick()
+    need("A double click opens one window, and names no path", sent(), [wanted])
+    need("The page says where to look", "File Explorer shows it" in p.text_content("#hint"), True)
+    p.wait_for_timeout(1100)
+    folder.focus()
+    for _ in range(12):  # a key that is held down
+        p.keyboard.down("Enter")
+        p.wait_for_timeout(110)
+    p.keyboard.up("Enter")
+    need("With the keyboard, and once for a key held down", (len(sent()), p.evaluate("document.activeElement.dataset.focus.startsWith('folder')")), (1, True))
+    p.wait_for_timeout(1100)
+    p.evaluate("() => { window.refusing = 'It is on another computer or on a network drive.'; }")
+    p.keyboard.press("Enter")
+    told.wait_for()
+    need("Why nothing opened", (told.text_content(), len(sent()), told.get_attribute("role")), ("Not opened. It is on another computer or on a network drive.", 1, "alert"))
+    p.evaluate("() => load(true)")
+    need("The reason stays after a refresh, is not read out again, and the focus stays",
+         (told.count(), told.get_attribute("role"), p.evaluate("document.activeElement.dataset.focus.startsWith('folder')")), (1, None, True))
+    pick(p, "Write the release notes")
+    need("The reason belongs to its row", told.count(), 0)
+    p.evaluate("() => { api.open = window.realOpen; }")
+    folder.click()
+    told.wait_for()
+    need("The demo opens nothing and says so", "nothing opens here" in told.text_content(), True)
+    p.click("#details .close")
+    p.mouse.move(0, 0)
+    p.set_viewport_size(size)
+
+
 def check_lanes(p):
     """The columns of the start page: what they show, how they lead to a row, and that they hold still."""
     size = p.viewport_size
@@ -848,6 +896,7 @@ def check_demo(browser, address):
     check_aim(p)
     check_combined(p)
     check_details(p)
+    check_opening(p)
     check_slips(p)
     check_pointer(p)
     check_listed(p)

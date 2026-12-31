@@ -392,6 +392,7 @@ function showRow(r) {
   drawFolders();
   chosen = asChosen(r);
   allOf = "";
+  toldOf = null;
   shut.clear();
   choose({ tab: "processes", app: "all", state: "any" });
   again("open" + list.id(r));
