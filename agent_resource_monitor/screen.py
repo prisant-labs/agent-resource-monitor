@@ -324,10 +324,11 @@ class Monitor:
             name, path = programs[pid]
             path = os.path.normpath(path) if path else ""  # Windows gives some of them with a .. inside
             found.setdefault((name, path.lower()), (name, path, []))[2].append(pid)
+        said = iter(self.files.about([path for _, path, _ in found.values() if path]))
         out = []
         for name, path, pids in found.values():
-            text, why = self.files.about(path) if path else (None, None)
-            out.append({"name": name, "path": places.plain(path) or None, "text": text, "usual": None if text else places.USUAL.get(name), "why": why, "pids": pids})
+            text, why = next(said) if path else (None, None)
+            out.append({"name": name, "path": places.visible(path) or None, "text": text, "usual": None if text else places.USUAL.get(name), "why": why, "pids": pids})
         return {"programs": out}
 
     def keep_view(self, choices):

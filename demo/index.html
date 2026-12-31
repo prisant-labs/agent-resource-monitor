@@ -287,6 +287,7 @@ tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .lane
 .programs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 7px 10px; overflow-wrap: anywhere; }
 .programs li + li { border-top: 1px solid var(--line-soft); }
 .programs li > * { grid-column: 1; }
+.path { white-space: pre-wrap; }  /* two spaces in a path are not one */
 .programs li > .btn { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
 .programs li > .told { grid-column: 1 / -1; }
 .programs .title .sub { font-weight: 400; }
@@ -6620,7 +6621,7 @@ function drawCauses() {
       const starts = c.slowdowns.map((s) => s.start_ms), on = Boolean(picked && starts.length === picked.length && starts.every((t) => picked.includes(t)));
       return el("tr", {}, el("td", { class: "name" },
         el("button", { type: "button", class: "arrowed plain", "data-focus": "cause" + c.of + c.program, "aria-pressed": String(on),
-          title: "Mark its slowdowns in the charts, and open them below", onclick: () => pick(c.slowdowns) }, c.program + (c.of === "ram" ? ", by RAM" : "")),
+          title: "Mark its slowdowns in the charts, and open them below", onclick: () => pick(c.slowdowns) }, c.program + (c.of === "ram" ? ", by working sets" : "")),
         el("div", { class: "sub" }, c.owners.map((o) => (o.name || RAN_IN[o.kind]) + " (" + o.times + ")").join(", "))),
       cell(c.led ? many(c.led, "slowdown") : "–", true), cell(c.led ? span(c.ms) : "–", true),
       cell(c.led ? causeShare(c) : "–", true), cell(String(c.slowdowns.length), true));
@@ -7238,6 +7239,7 @@ function startSettings() {
 const OPENED = "File Explorer shows it. Its window can be behind this one.";
 const AGAIN_MS = 1000;  // the same thing does not open again within this time, so that a double click opens one window
 const HELD_MS = 300;    // and not while a key is held down, which clicks again and again
+const LATE_MS = 8000;   // a request that has no answer by then is given up, because a drive can take any time
 
 let opening = { name: "", until: 0 };  // what was opened last, and until when it does not open again
 let toldOf = null;                     // {id, spot, text, fresh}: why something in the details was not opened
@@ -7251,10 +7253,11 @@ async function openPlace(name, what) {
   }
   const mine = opening = { name, until: Infinity };
   try {
-    await api.open(what);
+    await api.open(what, AbortSignal.timeout(LATE_MS));
     return null;
   } catch (e) {
-    return e.closed ? "The monitor does not answer, so nothing was opened." : "Not opened. " + e.message;
+    return e.closed ? "The monitor does not answer, so nothing was opened."
+      : e.late ? "Windows has not answered yet. File Explorer may still open." : "Not opened. " + e.message;
   } finally {
     mine.until = performance.now() + AGAIN_MS;
   }
@@ -7267,7 +7270,7 @@ async function openFor(id, spot, what) {
   if (text === null) hint(OPENED);
   if (toldOf || text) {
     toldOf = text && { id, spot, text, fresh: true };
-    steady(() => drawList(true));
+    drawAgain();
   }
 }
 
@@ -7293,7 +7296,8 @@ function drawFolder(r) {
 
 let about = null;        // {id, page, programs} of the row in the details, or {id, page, error}
 let aboutAsked = "";     // the row and the page that were asked about last
-let aboutWaits = false;  // an answer came while a question was open
+let aboutUntil = null;   // ends the request that is under way
+let drawWaits = false;   // an answer came while a question was open
 
 // Ask about the row in the details, and only while a person looks at it. Each new reading asks again, because the
 // server knows a page only for a while. What it said before stays there until the answer.
@@ -7303,25 +7307,29 @@ async function askAbout() {
   const id = list.id(r), at = listed, mine = at + "|" + id;
   if (mine === aboutAsked) return;
   aboutAsked = mine;
+  if (aboutUntil) aboutUntil.abort();  // one at a time
+  const until = aboutUntil = new AbortController(), late = setTimeout(() => until.abort(), LATE_MS);
   let got;
   try {
-    got = { programs: (await api.describe(at, r)).programs };
+    got = { programs: (await api.describe(at, r, until.signal)).programs };
   } catch (e) {
     got = { error: e.closed ? "The monitor does not answer." : e.message };
+  } finally {
+    clearTimeout(late);
   }
   if (aboutAsked !== mine) return;  // another row, or a newer page
   const same = about && about.id === id && JSON.stringify([about.programs, about.error]) === JSON.stringify([got.programs, got.error]);
   if (same) about.page = at;  // the buttons that are drawn use it too
   else {
     about = { id, page: at, ...got };
-    showAbout();
+    drawAgain();
   }
 }
 
-// Never under an open question: closing it gives the focus back to the button that opened it.
-function showAbout() {
-  aboutWaits = asking !== null;
-  if (aboutWaits) return;
+// Show an answer in the details. Never under an open question: closing it gives the focus back to the button that opened it.
+function drawAgain() {
+  drawWaits = asking !== null;
+  if (drawWaits) return;
   try {
     steady(() => drawList(true));
   } catch (e) {
@@ -8173,14 +8181,15 @@ const TARGET = {
   "scripted-browser": ["this browser", "Stop browser", "The script that runs it may fail, or start it again."],
   "claude-desktop": ["the Claude app", "Stop the app", "You can start it again as usual."],
   program: ["this program", "Stop program", "You can start it again as usual, and some programs start again by themselves."],
-  process: ["this process", "Stop process", "Nothing else in its row is stopped with it. Whatever started it may fail, or start it again."],
+  process: ["this process", "Stop process", "The rest of its row is left alone. Whatever started it may fail, or start it again."],
 };
 const freeText = (t) => (t.free === undefined || t.free === null ? "Not known" : (t.free_estimated ? "~" : "") + gb(t.free));
+const BELOW_IT = "What it started in the same row is stopped with it. ";
 const GOES_ON = "What was started from it and has its own row is not stopped with it. It may close by itself, or be left running.";
 
 // What stays after a stop of this target, in one place for the question and for the result.
 function afterText(t) {
-  const stays = t.kind !== "session" ? TARGET[t.kind][2]
+  const stays = t.kind !== "session" ? (t.kind === "process" && t.tree.length > 1 ? BELOW_IT : "") + TARGET[t.kind][2]
     : t.started_by === "claude-desktop" ? "The conversation is kept. It stays in the list of the Claude app, and a new message there starts it again."
     : t.started_by ? "Claude Code normally keeps the conversation, but the Claude app did not start this session. Whatever started it may fail, or start it again."
     : "Nothing says what started this session, or whether its conversation can be continued.";
@@ -8188,17 +8197,19 @@ function afterText(t) {
 }
 
 // What came of a stop, as lines of text. A process that has not exited yet did not end, although it was told to.
+// Some can end by themselves right before the stop, and stop.py does not count them. So the text names those that the stop ended.
 const NOT_YET = " has not exited yet";  // as stop.py says it
 function resultText(t, r) {
   const lines = [];
   if (r.outcome === "stopped") {
-    lines.push(r.ended ? "Stopped. " + many(r.ended, "process", "processes") + " ended, which held " + gb(r.commit_mb) + " of committed memory."
+    lines.push(r.ended ? "Stopped. This ended " + many(r.ended, "process", "processes") + ", which held " + gb(r.commit_mb) + " of committed memory."
       : "It ended by itself just before it could be stopped.", afterText(t), ...r.problems);
   } else if (r.outcome === "partly stopped") {
     const waits = r.problems.filter((p) => p.endsWith(NOT_YET)).length, ended = (r.ended || 0) - waits;
-    lines.push(ended > 0 ? "Only part of it was stopped. " + many(ended, "process", "processes") + " ended."
-      : waits ? "It was told to end, and has not ended yet." : "It was not stopped.",
-      ...r.problems, "The list shows what is left of it.");
+    lines.push(ended > 0 ? "Only part of it was stopped. This ended " + many(ended, "process", "processes") + "."
+      : waits ? "It was told to end, and has not ended yet." : "This stop ended nothing.",
+      ...r.problems);
+    if (r.still_there !== null) lines.push("The next reading shows what is left of it.");
   } else {
     lines.push("Nothing was stopped.", ...r.problems);
   }
@@ -8307,7 +8318,7 @@ function closed_question() {
   if (was.answered || missed) {
     missed = false;
     load(false);
-  } else if (aboutWaits) showAbout();
+  } else if (drawWaits) drawAgain();
 }
 
 $("askGo").addEventListener("click", go);

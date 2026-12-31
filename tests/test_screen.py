@@ -611,7 +611,7 @@ class Opening(Case):
         self.assertEqual({k: (p["text"], p["usual"], p["why"], p["pids"]) for k, p in by.items()}, {
             ("claude.exe", None): (None, None, None, [301]), ("cmd.exe", None): (None, None, None, [302]), ("none.exe", None): (None, None, None, [705]),
             ("node.exe", other): (None, None, None, [702]), ("msmpeng.exe", None): (None, places.USUAL["msmpeng.exe"], None, [704]),
-            ("far.exe", "\\\\server\\share\\far.exe"): (None, None, places.WHY["network"], [703])})
+            ("far.exe", "\\\\server\\share\\far\ufffd.exe"): (None, None, places.WHY["network"], [703])})
 
     def test_only_a_row_of_a_drawn_page_is_described(self):
         page = self.draw()

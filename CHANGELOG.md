@@ -22,7 +22,7 @@ All notable changes to this project are documented in this file. The format foll
 - The message about a slowdown has a button that leads to the short recording.
 - **Details beside the list:** a click on a row shows its figures, folder, charts, tools and processes next to the list, and no longer inside it. The arrow keys, Enter and Escape work there too.
 - The list shows when each row was started and when it was last active, and sorts by both.
-- **Open folder** in the details of a session or a leftover shows its folder in File Explorer. A folder on the network is refused, and the page says why.
+- **Open folder** in the details of a session shows its folder in File Explorer. A folder on the network is refused, and the page says why.
 - **What its programs are:** the details show each program of a row once, with where its file is and what the file says about itself. **Show file** selects the file in File Explorer and starts nothing. For programs of Windows such as `msmpeng.exe`, the list and the details say what they usually are.
 - **Settings** shows where the folder, the database and the log of this tool are. A button copies each path, and one opens the folder.
 - After a stop, the result says what stays, and not only what ended.

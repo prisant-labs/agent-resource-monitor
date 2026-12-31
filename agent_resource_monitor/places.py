@@ -6,23 +6,27 @@ another computer. No refusal quotes a path, because an error text can end up in 
 """
 
 import collections
+import concurrent.futures
 import os
 import re
 import stat
 import threading
+import time
 import unicodedata
 
 from . import machine, store
 
-MAX_PATH = 259       # what File Explorer takes
+MAX_PATH = 259       # what File Explorer takes, in the units in which Windows counts
 MAX_JUNCTIONS = 8    # on one way, with those on the way of each junction
 MAX_TEXT = 120
+MAX_MARKS = 2        # accents on one letter. More of them would be drawn over the lines above and below
+ANSWER_S = 3         # how long a person waits for what the files of a row say
 KEPT = 500           # descriptions in memory
 # Every reason why something is not opened or read.
 WHY = {
-    "path": "Its path does not say where it is on this PC.",
+    "path": "Its path is not written as a place on a drive of this PC.",
     "network": "It is on another computer or on a network drive.",
-    "name": "File Explorer could take a part of its path for something else.",
+    "name": "File Explorer or Windows could take a part of its path for something else.",
     "long": "Its path is too long for File Explorer.",
     "drive": "It is not on a fixed drive of this PC.",
     "link": "A link on the way leads to a place that this tool does not open.",
@@ -63,7 +67,9 @@ _ON_A_DRIVE = re.compile(r"[A-Za-z]:\\")
 _SPECIAL = re.compile(r'[\x00-\x1f\x7f-\x9f"/:*?<>|]')
 # Windows leaves a dot or a space at the end of a name out. A class number at its end, as in "x.{20D04FE0-...}",
 # makes File Explorer show another place. For the file x.exe in such a folder it opened the documents.
-_MISREAD = re.compile(r"[. ]$|\.\{.*\}$")
+# Before Windows 11, a name such as LPT1 means a device in every folder.
+_MISREAD = re.compile(r"[. ]$|\.\{.*\}$|^(?:con|prn|aux|nul|(?:com|lpt)[0-9\u00b9\u00b2\u00b3]) *(?:\.|$)", re.I)
+_HIDDEN = {"Cc", "Cf", "Cs", "Co", "Cn", "Me", "Zl", "Zp"}  # control characters, what changes the direction of writing, frames around letters, and line ends
 
 
 def refused(why):
@@ -72,7 +78,7 @@ def refused(why):
 
 def full(path):
     """The path as Windows would read it, from its text alone. Raises Refused for anything but a place on a drive."""
-    if re.match(r"[\\/]{2}", path):
+    if re.match(r"[\\/]{2}(?![?.][\\/](?!unc[\\/]))", path, re.I):  # \\?\C:\x is on this PC, and refused as an odd path below
         raise refused("network")
     if not _ON_A_DRIVE.match(path):
         raise refused("path")
@@ -81,7 +87,7 @@ def full(path):
     path = os.path.normpath(path)
     if any(_MISREAD.search(part) for part in path[3:].split("\\")):
         raise refused("name")
-    if len(path) > MAX_PATH:
+    if len(path.encode("utf-16-le", "surrogatepass")) // 2 > MAX_PATH:
         raise refused("long")
     return path
 
@@ -129,10 +135,27 @@ def check(path, folder, drive_of, look, leads_to):
     return path, state
 
 
+def _odd(text):
+    """Each character, and whether it could change how the text around it looks."""
+    marks = 0
+    for c in text:
+        sort = unicodedata.category(c)
+        if sort == "Mn":
+            marks += 1
+        elif sort not in _HIDDEN:  # what is left out does not begin a new letter
+            marks = 0
+        yield c, sort in _HIDDEN or marks > MAX_MARKS
+
+
 def plain(text, most=None):
-    """A text of another program as one line, without control characters and what changes the direction of writing."""
-    text = "".join(c for c in " ".join(text.split()) if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn"))
+    """A text of another program as one line, without characters that change how the text around it looks."""
+    text = "".join(c for c, odd in _odd(" ".join(text.split())) if not odd)
     return text if most is None or len(text) <= most else text[:most - 1].rstrip() + "\u2026"
+
+
+def visible(path):
+    """A path as the page may show it. Such characters are marked and not left out, so that it is not taken for another path."""
+    return "".join("\ufffd" if odd else c for c, odd in _odd(path))
 
 
 class Files:
@@ -142,7 +165,8 @@ class Files:
         self.of_windows = drive_of or (lambda letter: machine.drive_sort(letter)), look, leads_to
         self.describe = describe or (lambda path: machine.file_description(path))
         self.start = start or (lambda path, select: machine.start_explorer(path, select))
-        self.known, self.lock = collections.OrderedDict(), threading.Lock()  # {(path, size, last change): description}
+        self.known, self.reading = collections.OrderedDict(), {}  # {(path, size, last change): description}, {path: what its thread will say}
+        self.lock = threading.Lock()
 
     def open(self, path, folder):
         """Open a folder in File Explorer, or select a program file in its folder. Raises Refused."""
@@ -152,8 +176,39 @@ class Files:
         except OSError:  # its text holds the path
             raise refused("explorer") from None
 
-    def about(self, path):
-        """(what a program file says about itself, or None; why it may not be shown, or None)."""
+    def about(self, paths):
+        """For each program file: (what it says about itself, or None; why it may not be shown, or None).
+
+        Each file has a thread of its own, because a drive can take any time to answer, and another program can
+        hold its file. What did not answer in time is not known for now. It is not read a second time meanwhile.
+        """
+        found, until = [self._begin(path) for path in paths], time.monotonic() + ANSWER_S
+        out = []
+        for one in found:
+            try:
+                out.append(one.result(max(0, until - time.monotonic())))
+            except concurrent.futures.TimeoutError:
+                out.append((None, None))
+        return out
+
+    def _begin(self, path):
+        with self.lock:
+            if path not in self.reading:
+                answer = concurrent.futures.Future()
+                threading.Thread(target=self._read, args=(path, answer), daemon=True).start()  # it ends no sooner than this lock does
+                self.reading[path] = answer
+            return self.reading[path]
+
+    def _read(self, path, answer):
+        try:
+            answer.set_result(self._about(path))
+        except BaseException as e:
+            answer.set_exception(e)
+        finally:
+            with self.lock:
+                del self.reading[path]
+
+    def _about(self, path):
         try:
             path, state = check(path, False, *self.of_windows)
         except store.Refused as e:
@@ -163,7 +218,10 @@ class Files:
             if key in self.known:
                 self.known.move_to_end(key)
                 return self.known[key], None
-        text = plain(self.describe(path) or "", MAX_TEXT) or None
+        try:
+            text = plain(self.describe(path) or "", MAX_TEXT) or None
+        except OSError:  # another program holds it, or its drive failed. The next reading asks again
+            return None, None
         with self.lock:
             self.known[key] = text
             while len(self.known) > KEPT:

@@ -511,14 +511,15 @@ const TARGET = {
   "scripted-browser": ["this browser", "Stop browser", "The script that runs it may fail, or start it again."],
   "claude-desktop": ["the Claude app", "Stop the app", "You can start it again as usual."],
   program: ["this program", "Stop program", "You can start it again as usual, and some programs start again by themselves."],
-  process: ["this process", "Stop process", "Nothing else in its row is stopped with it. Whatever started it may fail, or start it again."],
+  process: ["this process", "Stop process", "The rest of its row is left alone. Whatever started it may fail, or start it again."],
 };
 const freeText = (t) => (t.free === undefined || t.free === null ? "Not known" : (t.free_estimated ? "~" : "") + gb(t.free));
+const BELOW_IT = "What it started in the same row is stopped with it. ";
 const GOES_ON = "What was started from it and has its own row is not stopped with it. It may close by itself, or be left running.";
 
 // What stays after a stop of this target, in one place for the question and for the result.
 function afterText(t) {
-  const stays = t.kind !== "session" ? TARGET[t.kind][2]
+  const stays = t.kind !== "session" ? (t.kind === "process" && t.tree.length > 1 ? BELOW_IT : "") + TARGET[t.kind][2]
     : t.started_by === "claude-desktop" ? "The conversation is kept. It stays in the list of the Claude app, and a new message there starts it again."
     : t.started_by ? "Claude Code normally keeps the conversation, but the Claude app did not start this session. Whatever started it may fail, or start it again."
     : "Nothing says what started this session, or whether its conversation can be continued.";
@@ -526,17 +527,19 @@ function afterText(t) {
 }
 
 // What came of a stop, as lines of text. A process that has not exited yet did not end, although it was told to.
+// Some can end by themselves right before the stop, and stop.py does not count them. So the text names those that the stop ended.
 const NOT_YET = " has not exited yet";  // as stop.py says it
 function resultText(t, r) {
   const lines = [];
   if (r.outcome === "stopped") {
-    lines.push(r.ended ? "Stopped. " + many(r.ended, "process", "processes") + " ended, which held " + gb(r.commit_mb) + " of committed memory."
+    lines.push(r.ended ? "Stopped. This ended " + many(r.ended, "process", "processes") + ", which held " + gb(r.commit_mb) + " of committed memory."
       : "It ended by itself just before it could be stopped.", afterText(t), ...r.problems);
   } else if (r.outcome === "partly stopped") {
     const waits = r.problems.filter((p) => p.endsWith(NOT_YET)).length, ended = (r.ended || 0) - waits;
-    lines.push(ended > 0 ? "Only part of it was stopped. " + many(ended, "process", "processes") + " ended."
-      : waits ? "It was told to end, and has not ended yet." : "It was not stopped.",
-      ...r.problems, "The list shows what is left of it.");
+    lines.push(ended > 0 ? "Only part of it was stopped. This ended " + many(ended, "process", "processes") + "."
+      : waits ? "It was told to end, and has not ended yet." : "This stop ended nothing.",
+      ...r.problems);
+    if (r.still_there !== null) lines.push("The next reading shows what is left of it.");
   } else {
     lines.push("Nothing was stopped.", ...r.problems);
   }
@@ -645,7 +648,7 @@ function closed_question() {
   if (was.answered || missed) {
     missed = false;
     load(false);
-  } else if (aboutWaits) showAbout();
+  } else if (drawWaits) drawAgain();
 }
 
 $("askGo").addEventListener("click", go);

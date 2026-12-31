@@ -39,6 +39,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/warning.py` | When to warn about memory, and the text. Pure functions |
 | `agent_resource_monitor/slowdown.py` | When the PC counts as slow, from its totals alone. Pure functions |
 | `agent_resource_monitor/stop.py` | What may be stopped, the checks, and the stop itself |
+| `agent_resource_monitor/fileinfo.py` | What a program file says about itself, read from its bytes. Pure functions |
 | `agent_resource_monitor/places.py` | Which folders and program files the screen may show or read, the texts for a refusal, and what programs of Windows usually are. The only way to File Explorer |
 | `agent_resource_monitor/screen.py` | The screen's local web server. The page is in `web/` |
 | `agent_resource_monitor/web/list.js` | Search, filters, order and groups of the list. Pure functions, tested by `tests/list_test.js` |
@@ -93,6 +94,7 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - `capture.py` never takes `Monitor.lock` and never opens the database, so that neither a reading nor a stop waits for a recording.
 - A path never comes from the page. `Monitor.open` and `Monitor.describe` take it from `Monitor.shown`, which holds what a drawn page showed. Never add a request that holds a path.
 - Every path passes all checks of `places.check` before anything asks Windows about it. Even `os.path.exists` on a network path can sign in to another computer.
+- Do not use Windows' own functions for the description of a program. They also open a language file in a folder beside it, which no check has looked at. `fileinfo.py` reads the one file that was checked.
 - `places.py` turns each error into a fixed sentence, because the text of an `OSError` holds the path, and `Handler._answer` logs it.
 - The sentence about what stays after a stop is in `afterText` of `page.js` only. The question and the result show it, so it has to be true before the stop and after it.
 - The page's security policy forbids `eval`. In `demo/pictures.py`, a condition for `wait_for_function` therefore has to be a function, `() => ...`. A bare expression fails unless it is true at once.

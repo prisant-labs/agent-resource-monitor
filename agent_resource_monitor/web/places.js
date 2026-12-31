@@ -5,6 +5,7 @@
 const OPENED = "File Explorer shows it. Its window can be behind this one.";
 const AGAIN_MS = 1000;  // the same thing does not open again within this time, so that a double click opens one window
 const HELD_MS = 300;    // and not while a key is held down, which clicks again and again
+const LATE_MS = 8000;   // a request that has no answer by then is given up, because a drive can take any time
 
 let opening = { name: "", until: 0 };  // what was opened last, and until when it does not open again
 let toldOf = null;                     // {id, spot, text, fresh}: why something in the details was not opened
@@ -18,10 +19,11 @@ async function openPlace(name, what) {
   }
   const mine = opening = { name, until: Infinity };
   try {
-    await api.open(what);
+    await api.open(what, AbortSignal.timeout(LATE_MS));
     return null;
   } catch (e) {
-    return e.closed ? "The monitor does not answer, so nothing was opened." : "Not opened. " + e.message;
+    return e.closed ? "The monitor does not answer, so nothing was opened."
+      : e.late ? "Windows has not answered yet. File Explorer may still open." : "Not opened. " + e.message;
   } finally {
     mine.until = performance.now() + AGAIN_MS;
   }
@@ -34,7 +36,7 @@ async function openFor(id, spot, what) {
   if (text === null) hint(OPENED);
   if (toldOf || text) {
     toldOf = text && { id, spot, text, fresh: true };
-    steady(() => drawList(true));
+    drawAgain();
   }
 }
 
@@ -60,7 +62,8 @@ function drawFolder(r) {
 
 let about = null;        // {id, page, programs} of the row in the details, or {id, page, error}
 let aboutAsked = "";     // the row and the page that were asked about last
-let aboutWaits = false;  // an answer came while a question was open
+let aboutUntil = null;   // ends the request that is under way
+let drawWaits = false;   // an answer came while a question was open
 
 // Ask about the row in the details, and only while a person looks at it. Each new reading asks again, because the
 // server knows a page only for a while. What it said before stays there until the answer.
@@ -70,25 +73,29 @@ async function askAbout() {
   const id = list.id(r), at = listed, mine = at + "|" + id;
   if (mine === aboutAsked) return;
   aboutAsked = mine;
+  if (aboutUntil) aboutUntil.abort();  // one at a time
+  const until = aboutUntil = new AbortController(), late = setTimeout(() => until.abort(), LATE_MS);
   let got;
   try {
-    got = { programs: (await api.describe(at, r)).programs };
+    got = { programs: (await api.describe(at, r, until.signal)).programs };
   } catch (e) {
     got = { error: e.closed ? "The monitor does not answer." : e.message };
+  } finally {
+    clearTimeout(late);
   }
   if (aboutAsked !== mine) return;  // another row, or a newer page
   const same = about && about.id === id && JSON.stringify([about.programs, about.error]) === JSON.stringify([got.programs, got.error]);
   if (same) about.page = at;  // the buttons that are drawn use it too
   else {
     about = { id, page: at, ...got };
-    showAbout();
+    drawAgain();
   }
 }
 
-// Never under an open question: closing it gives the focus back to the button that opened it.
-function showAbout() {
-  aboutWaits = asking !== null;
-  if (aboutWaits) return;
+// Show an answer in the details. Never under an open question: closing it gives the focus back to the button that opened it.
+function drawAgain() {
+  drawWaits = asking !== null;
+  if (drawWaits) return;
   try {
     steady(() => drawList(true));
   } catch (e) {

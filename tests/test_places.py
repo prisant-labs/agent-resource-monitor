@@ -5,16 +5,20 @@ import builtins
 import collections
 import contextlib
 import ctypes
+import io
 import os
+import random
 import stat
+import struct
 import subprocess
 import tempfile
+import threading
 import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_resource_monitor import machine, paths, places, store
+from agent_resource_monitor import fileinfo, machine, paths, places, store
 
 
 def fail(*args, **kwargs):
@@ -72,24 +76,27 @@ class NothingTouchesTheNetwork(Case):
     def test_no_file_function_and_no_opener_is_called_for_a_refused_text(self):
         for path, why in (
                 ("\\\\server\\share\\x", "network"), ("//server/share/x", "network"), ("\\/server\\share", "network"), ("/\\server\\share", "network"),
-                ("\\\\?\\C:\\x", "network"), ("\\\\?\\UNC\\server\\share", "network"), ("\\\\.\\C:\\x", "network"), ("\\\\.\\pipe\\x", "network"), ("//?/C:/x", "network"),
+                ("\\\\?\\C:\\x", "path"), ("\\\\?\\UNC\\server\\share", "network"), ("//?/unc/server/share", "network"), ("\\\\.\\UNC\\server\\share", "network"),
+                ("\\\\.\\C:\\x", "path"), ("\\\\.\\pipe\\x", "path"), ("//?/C:/x", "path"), ("\\\\?\\GLOBALROOT\\Device\\Mup\\server\\share", "path"), ("\\\\?", "network"),
                 ("\\??\\UNC\\server\\share", "path"), ("x", "path"), ("x\\y", "path"), ("..\\x", "path"), ("\\x", "path"), ("/x", "path"), ("", "path"), (" C:\\x", "path"),
                 ("C:", "path"), ("C:x", "path"), ("C:x\\y", "path"), ("C:/x", "path"), ("CC:\\x", "path"), ("1:\\x", "path"), ("\u00c4:\\x", "path"),
                 ("shell:startup", "path"), ("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "path"), ("file:///C:/x", "path"), ("https://example.com", "path"),
                 ("C:\\x:y", "name"), ("C:\\x\\C:\\y", "name"), ("C:\\x\" /root,\\\\server\\share", "name"), ("C:\\x/y", "name"), ("C:\\x\\/select,y", "name"),
                 ("C:\\x\ny", "name"), ("C:\\x\0y", "name"), ("C:\\x\x7f", "name"), ("C:\\x\x85", "name"), ("C:\\x*", "name"), ("C:\\x?", "name"), ("C:\\x|y", "name"), ("C:\\x<y", "name"),
                 ("C:\\x.", "name"), ("C:\\x \\y", "name"), ("C:\\...\\y", "name"), ("C:\\x.{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "name"),
-                ("C:\\x.{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\y.exe", "name"), ("C:\\" + "x" * 257, "long")):
+                ("C:\\x.{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\y.exe", "name"),
+                ("C:\\x\\LPT1", "name"), ("C:\\x\\nul.txt\\y", "name"), ("C:\\Con .exe", "name"), ("C:\\com\u00b9", "name"),
+                ("C:\\" + "x" * 257, "long"), ("C:\\" + "\U0001f600" * 129, "long")):
             for folder in (True, False):
                 self.assertEqual(self.said(lambda: self.files().open(path, folder)), places.WHY[why], path)
-            self.assertEqual(self.said(lambda: self.files().about(path)), (None, places.WHY[why]), path)
+            self.assertEqual(self.said(lambda: self.files().about([path])), [(None, places.WHY[why])], path)
 
     def test_a_drive_of_another_computer_is_not_looked_at(self):
         for sort, why in (("network", "network"), ("other", "drive"), ("new word", "drive")):
             asked = []
             self.assertEqual(self.said(lambda: self.files(lambda letter: asked.append(letter) or sort).open("Z:\\x\\y", True)), places.WHY[why])
             self.assertEqual(asked, ["Z"])
-            self.assertEqual(self.said(lambda: self.files(lambda letter: sort).about("Z:\\x\\y.exe")), (None, places.WHY[why]))
+            self.assertEqual(self.said(lambda: self.files(lambda letter: sort).about(["Z:\\x\\y.exe"])), [(None, places.WHY[why])])
 
     def test_a_refusal_quotes_no_path(self):
         self.assertFalse([text for text in places.WHY.values() if "%" in text or "\\" in text])
@@ -105,7 +112,7 @@ class Checks(Case):
         self.assertEqual(pc.looked, ["C:\\", "C:\\a", "C:\\a\\x", "C:\\", "C:\\a", "C:\\a\\b.exe"], "from the drive downwards")
 
     def test_names_that_are_odd_and_harmless_arrive_unchanged(self):
-        for name in ("a,b", "a, b,c", "a b", "a & b", "100%", "%TEMP%", "^caret^", "caf\u00e9 \u00f1", "\u65e5\u672c", "a;b", "a=b", "it's (x) [y] {z} + ~ # @ !", "-root", ",root,x", ".git", "a.b.c",
+        for name in ("a,b", "a, b,c", "a b", "a & b", "100%", "%TEMP%", "^caret^", "caf\u00e9 \u00f1", "\u65e5\u672c", "a;b", "a=b", "it's (x) [y] {z} + ~ # @ !", "-root", ",root,x", ".git", "a.b.c", "console", "lpt", "x.con", "\U0001f600" * 127,
                      "x" * 255):
             pc = Asked()
             pc.files().open("E:\\" + name, True)
@@ -141,7 +148,7 @@ class Checks(Case):
 class Descriptions(Case):
 
     def about(self, said, **more):
-        return Asked({"C:\\a.exe": state(stat.S_IFREG)}).files(describe=lambda path: said, **more).about("C:\\a.exe")
+        return Asked({"C:\\a.exe": state(stat.S_IFREG)}).files(describe=lambda path: said, **more).about(["C:\\a.exe"])[0]
 
     def test_a_text_of_another_program_becomes_one_short_plain_line(self):
         for said, shown in (("Node.js JavaScript Runtime", "Node.js JavaScript Runtime"), ("  a \t b\r\nc\u2028d\u00a0e ", "a b c d e"), ("<img src=x onerror=alert(1)>", "<img src=x onerror=alert(1)>"),
@@ -153,22 +160,61 @@ class Descriptions(Case):
         self.assertEqual(self.about("x" * 120)[0], "x" * 120)
         self.assertEqual(self.about("x" * 10_000)[0], "x" * 119 + "\u2026")
 
+    def test_accents_do_not_cover_the_lines_above_and_below(self):
+        for said, shown in (("a" + "\u0301" * 50 + "b\u0302", "a\u0301\u0301b\u0302"), ("a" + "\u0301\u200d" * 50, "a\u0301\u0301"), ("\u0301" * 9, "\u0301\u0301"), ("a\u20dd\u20deb", "ab"),
+                            ("Vie\u0323\u0302t \u0e01\u0e34\u0e48", "Vie\u0323\u0302t \u0e01\u0e34\u0e48")):
+            self.assertEqual(self.about(said)[0], shown, ascii(said))
+
+    def test_a_path_is_shown_as_it_is_and_what_would_mislead_is_marked(self):
+        for path, shown in (("C:\\My  Tools\\caf\u00e9 x.exe", "C:\\My  Tools\\caf\u00e9 x.exe"), ("C:\\x\u202egnp.exe", "C:\\x\ufffdgnp.exe"), ("C:\\a\u200db", "C:\\a\ufffdb"),
+                            ("C:\\a\u0301\u0301\u0301", "C:\\a\u0301\u0301\ufffd"), ("C:\\a\u2028b", "C:\\a\ufffdb")):
+            self.assertEqual(places.visible(path), shown)
+
     def test_a_file_is_read_once_until_it_changes(self):
         pc, read = Asked({"C:\\a.exe": state(stat.S_IFREG)}), []
         files = pc.files(describe=lambda path: read.append(path) or "text %d" % len(read))
-        self.assertEqual([files.about(p)[0] for p in ("C:\\a.exe", "C:\\a.exe")], ["text 1"] * 2)
+        self.assertEqual([files.about([p]) for p in ("C:\\a.exe", "C:\\a.exe")], [[("text 1", None)]] * 2)
         for change in ({"size": 2}, {"size": 2, "changed": 2}):
             pc.there["C:\\a.exe"] = state(stat.S_IFREG, **change)
-            files.about("C:\\a.exe")
+            files.about(["C:\\a.exe"])
         self.assertEqual(len(read), 3)
         pc.there["C:\\a.exe"] = state(stat.S_IFREG, places.stat.IO_REPARSE_TAG_SYMLINK)
-        self.assertEqual(files.about("C:\\a.exe"), (None, places.WHY["link"]), "what is remembered does not replace the checks")
+        self.assertEqual(files.about(["C:\\a.exe"]), [(None, places.WHY["link"])], "what is remembered does not replace the checks")
+
+    def test_a_file_that_could_not_be_read_is_read_again(self):
+        said = [PermissionError(13, "no", "C:\\a.exe"), "A tool"]
+
+        def describe(path):
+            one = said.pop(0)
+            if isinstance(one, Exception):
+                raise one
+            return one
+        files = Asked({"C:\\a.exe": state(stat.S_IFREG)}).files(describe=describe)
+        self.assertEqual([files.about(["C:\\a.exe"]) for _ in range(3)], [[(None, None)], [("A tool", None)], [("A tool", None)]])
+
+    def test_a_file_that_never_answers_holds_up_nothing_else(self):
+        """Another program can hold its own file for ever, and a drive can hang."""
+        go, read = threading.Event(), []
+
+        def describe(path):
+            read.append(path)
+            if "held" in path:
+                go.wait(20)
+            return "It is " + path[3:]
+        files = Asked({"C:\\%s.exe" % n: state(stat.S_IFREG) for n in ("a", "held", "b")}).files(describe=describe)
+        with mock.patch.object(places, "ANSWER_S", 0.2):
+            for _ in range(3):
+                self.assertEqual(files.about(["C:\\a.exe", "C:\\held.exe", "C:\\b.exe"]), [("It is a.exe", None), (None, None), ("It is b.exe", None)])
+            self.assertEqual(read.count("C:\\held.exe"), 1, "no second thread for a file that is being read")
+            go.set()
+        self.assertEqual(files.about(["C:\\held.exe"]), [("It is held.exe", None)])
+        self.assertEqual(files.reading, {})
 
     def test_only_so_many_are_remembered(self):
         files = places.Files(drive_of=lambda letter: "fixed", look=lambda at: state(stat.S_IFREG), describe=lambda path: path)
         with mock.patch.object(places, "KEPT", 3):
             for name in "abcad":
-                files.about("C:\\%s.exe" % name)
+                files.about(["C:\\%s.exe" % name])
         self.assertEqual([path for path, _, _ in files.known], ["c:\\c.exe", "c:\\a.exe", "c:\\d.exe"], "the one that was used longest ago goes first")
 
     def test_the_built_in_list(self):
@@ -194,7 +240,8 @@ class Links(Case):
         self.assertEqual(pc.opened, [])
 
     def test_every_other_redirection_is_refused(self):
-        for tag in (0x8000001B, 0xA000001D, 0x9000001A, 0x8000000A, 1):  # an app's alias, a link of Linux, a cloud file, another server, not known
+        # An app's alias, a link of Linux, a cloud file, another server, not known. Windows hides a cloud folder such as OneDrive's from this tool, which then takes it for an ordinary one.
+        for tag in (0x8000001B, 0xA000001D, 0x9000001A, 0x8000000A, 1):
             self.refused("link", Asked({"C:\\x": state(tag=tag)}).files(leads_to=fail), "C:\\x")
 
     def test_a_junction_counts_as_the_place_that_it_leads_to(self):
@@ -271,6 +318,89 @@ class Kernel:
         return len(out.value) + 2
 
 
+def block(name, value=b"", inside=(), units=None):
+    """One block of version information, as a compiler writes it."""
+    out = name.encode("utf-16-le") + b"\0\0"
+    out = b"\0" * 6 + out + b"\0" * (-(6 + len(out)) % 4) + value
+    for one in inside:
+        out += b"\0" * (-len(out) % 4) + one
+    return struct.pack("<3H", len(out), len(value) if units is None else units, 1) + out[6:]
+
+
+def text(name, said):
+    return block(name, said.encode("utf-16-le") + b"\0\0", units=len(said) + 1)
+
+
+def version(**tables):
+    """{language and code page: {name: text}}"""
+    return block("VS_VERSION_INFO", b"\xbd\x04\xef\xfe" + b"\0" * 48, [
+        block("VarFileInfo", inside=[block("Translation", b"\x07\x04\xb0\x04")]),
+        block("StringFileInfo", inside=[block(name[1:], inside=[text(k, v) for k, v in of.items()]) for name, of in tables.items()])])
+
+
+def program(*versions, bits=64, sort=16):
+    """The smallest program that holds this version information. versions: (language, its bytes)"""
+    at, more = 0x1000, 240 if bits == 64 else 224
+    tree = struct.pack("<12x2H2I", 0, 1, sort, 0x80000018) + struct.pack("<12x2H2I", 0, 1, 1, 0x80000030) + struct.pack("<12x2H", 0, len(versions))
+    first = 0x30 + 16 + 8 * len(versions)
+    places_, data, held = b"", b"", first + 16 * len(versions)
+    for i, (language, of) in enumerate(versions):
+        tree += struct.pack("<2I", language, first + 16 * i)
+        places_ += struct.pack("<4I", at + held + len(data), len(of), 0, 0)
+        data += of + b"\0" * (-len(of) % 4)
+    whole = tree + places_ + data
+    head = b"MZ" + b"\0" * 58 + struct.pack("<I", 64) + struct.pack("<4s2H12x2H", b"PE\0\0", 0x8664, 1, more, 0)
+    options = bytearray(more)
+    struct.pack_into("<H", options, 0, 0x20B if bits == 64 else 0x10B)
+    struct.pack_into("<2I", options, (112 if bits == 64 else 96) + 16, at, len(whole))
+    start = len(head) + more + 40
+    return head + bytes(options) + struct.pack("<8s4I16x", b".rsrc", len(whole), at, len(whole), start) + whole
+
+
+class WhatAFileSays(unittest.TestCase):
+
+    @staticmethod
+    def said(data):
+        return fileinfo.description(io.BytesIO(data))
+
+    def test_what_stands_in_a_program(self):
+        good = version(_040904B0={"CompanyName": "Somebody", "FileDescription": "A small tool", "FileVersion": "1"})
+        for bits in (32, 64):
+            self.assertEqual(self.said(program((0x409, good), bits=bits)), "A small tool")
+        self.assertEqual(self.said(program((0x407, version(_040704B0={"FileDescription": "Ein Werkzeug"})))), "Ein Werkzeug")
+        self.assertEqual(self.said(program((0x407, version(_040704B0={"FileDescription": "Ein Werkzeug"})), (0x409, good))), "A small tool", "English first, like the page")
+        self.assertEqual(self.said(program((0, version(_040704B0={"FileDescription": "Ein Werkzeug"}, _040904E4={"FileDescription": "A tool"})))), "A tool")
+        self.assertEqual(self.said(program((0x409, version(_040904B0={"FileDescription": "  "})), (0x407, version(_040704B0={"FileDescription": "Etwas"})))), "Etwas", "not an empty one")
+        self.assertEqual(self.said(program((0x409, version(_040904B0={"FileDescription": "Caf\u00e9 \u65e5\u672c \U0001f600"})))), "Caf\u00e9 \u65e5\u672c \U0001f600")
+
+    def test_a_file_that_says_nothing(self):
+        silent = version(_040904B0={"CompanyName": "Somebody"})
+        for data in (b"", b"MZ", b"MZ" + b"x" * 5000, b"\0" * 5000, b"\xff" * 5000, program(), program((0x409, silent)), program((0x409, b"")), program((0x409, b"\xff" * 900)),
+                     program((0x409, version()), sort=3)):
+            self.assertIsNone(self.said(data))
+
+    def test_a_file_that_is_cut_off_or_changed_ends_nothing(self):
+        """Whatever stands in a file, it says something or nothing, soon, and never an error. The random numbers are fixed."""
+        good = program((0x409, version(_040904B0={"FileDescription": "A small tool", "FileVersion": "1"})))
+        for end in range(len(good)):
+            self.assertIn(self.said(good[:end]), (None, "A small tool", *("A small tool"[:n] for n in range(12))))
+        chance = random.Random(5)
+        for _ in range(3000):
+            data = bytearray(good)
+            for _ in range(chance.randint(1, 4)):
+                at = chance.randrange(len(data) - 4)
+                data[at:at + 4] = chance.choice((b"\0\0\0\0", b"\xff\xff\xff\xff", b"\xff\xff\xff\x7f", b"\1\0\0\x80", chance.randbytes(4)))
+            said = self.said(bytes(data))
+            self.assertTrue(said is None or isinstance(said, str))
+
+    def test_a_drive_that_fails_is_not_a_file_that_says_nothing(self):
+        class Broken(io.BytesIO):
+            def read(self, size=-1):
+                raise OSError(121, "no")
+        with self.assertRaises(OSError):
+            fileinfo.description(Broken())
+
+
 class OfWindows(unittest.TestCase):
 
     def test_the_own_files_are_full_paths(self):
@@ -296,33 +426,21 @@ class OfWindows(unittest.TestCase):
         return out.value
 
     def test_the_description_of_a_real_program(self):
-        """On a PC in another language the words can be others. Windows itself says which ones."""
         path = self.windows() + "\\explorer.exe"
         text = machine.file_description(path)
         self.assertTrue(text and "xplorer" in text, text)
-        self.assertEqual(places.Files(start=fail).about(path), (text, None), "through all checks, with the real functions")
+        self.assertEqual(places.Files(start=fail).about([path]), [(text, None)], "through all checks, with the real functions")
         self.assertTrue(machine.file_description(self.windows() + "\\System32\\cmd.exe"))
 
-    def test_a_file_that_says_nothing(self):
-        with tempfile.TemporaryDirectory() as d:
-            for name, held in (("empty.exe", b""), ("text.exe", b"MZ" + b"x" * 5000)):
-                Path(d, name).write_bytes(held)
-                self.assertIsNone(machine.file_description(str(Path(d, name))))
-            self.assertIsNone(machine.file_description(d))
-            self.assertIsNone(machine.file_description(str(Path(d, "none.exe"))))
-
-    def test_a_file_that_names_a_language_that_it_does_not_have(self):
-        def info(path, what):
-            if what.endswith("Translation"):
-                return [(0x407, 1200)]
-            if "040904E4" in what:
-                return "In another one"
-            raise OSError
-        import win32api
-        with mock.patch.object(win32api, "GetFileVersionInfo", info):
-            self.assertEqual(machine.file_description("C:\\x"), "In another one")
-        with mock.patch.object(win32api, "GetFileVersionInfo", lambda path, what: None):
-            self.assertIsNone(machine.file_description("C:\\x"))
+    def test_no_other_file_is_opened_for_it(self):
+        """Windows' own function also opens a language file in a folder beside the program. A link there could lead to another computer."""
+        path, opened = self.windows() + "\\System32\\cmd.exe", []
+        real = open
+        with mock.patch.object(builtins, "open", lambda *args, **more: opened.append(args) or real(*args, **more)):
+            self.assertTrue(machine.file_description(path))
+        self.assertEqual(opened, [(path, "rb")])
+        code = Path(machine.__file__).read_text(encoding="utf-8")
+        self.assertNotRegex(code, "GetFileVersionInfo|LoadLibrary", "both can open a language file")
 
     def started(self, path, select):
         run = collections.namedtuple("Run", "wait")(lambda: 1)

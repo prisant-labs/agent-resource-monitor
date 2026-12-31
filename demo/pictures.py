@@ -446,6 +446,37 @@ def check_opening(p):
          (told.count(), told.get_attribute("role"), p.evaluate("document.activeElement.dataset.focus.startsWith('folder')")), (1, None, True))
     pick(p, "Write the release notes")
     need("The reason belongs to its row", told.count(), 0)
+
+    # An answer that comes while a question is open waits, because closing gives the focus back to the button that opened it.
+    p.evaluate("() => { sent.length = 0; api.open = (what) => new Promise((_, no) => { window.refuse = () => no(new Error('It is not there any more.')); }); }")
+    folder.click()
+    p.locator("#details [data-stop]").first.focus()
+    at = p.evaluate("document.activeElement.dataset.focus")
+    p.keyboard.press("Enter")
+    p.wait_for_selector("#ask[open]")
+    p.evaluate("() => refuse()")
+    p.wait_for_timeout(100)
+    need("The details hold still under a question", told.count(), 0)
+    p.keyboard.press("Escape")
+    told.wait_for()
+    need("The reason follows, and the focus is back", (told.text_content(), p.evaluate("document.activeElement.dataset.focus")), ("Not opened. It is not there any more.", at))
+
+    # When a newer page cannot be drawn, the button names the page that the list shows.
+    p.wait_for_timeout(1100)
+    was = p.evaluate("""async () => {
+      const real = { page: api.page, drawRow }, was = page.id;
+      api.open = async (what) => { sent.push(what); return {}; };
+      api.page = async (fresh) => ({ ...await real.page(fresh), id: "newer" });
+      drawRow = () => { throw new TypeError("a row that cannot be drawn"); };
+      await load(true);
+      const said = [was, page.id];
+      document.querySelector("#details [data-focus^=folder]").click();
+      drawRow = real.drawRow; api.page = real.page;
+      return [...said, sent[0].page];
+    }""")
+    need("The page that the button names", was, ["demo", "newer", "demo"])
+    p.evaluate("() => load(true)")
+    p.wait_for_timeout(1100)
     p.evaluate("() => { api.open = window.realOpen; }")
     folder.click()
     told.wait_for()
@@ -503,6 +534,41 @@ def check_programs(p):
     p.wait_for_timeout(100)
     need("Show file names the process and the page, and no path", p.evaluate("sent"),
          p.evaluate("[{ what: 'program', page: page.id, pid: page.rows.find((r) => r.label === 'slack.exe').tree[0].pid }]"))
+
+    # The same answer for a newer page: the buttons that are drawn already name that one, because the server forgets old pages.
+    p.evaluate("""async () => {
+      const real = api.page;
+      sent.length = 0;
+      api.page = async (fresh) => ({ ...await real(fresh), id: "newer" });
+      window.before = document.querySelector("#details .programs button");
+      await load(true);
+      api.page = real;
+    }""")
+    p.wait_for_timeout(1100)
+    items.first.locator("button").click()
+    p.wait_for_timeout(100)
+    need("Show file after a new reading", p.evaluate("[sent.map((what) => what.page), page.id]"), [["newer"], "newer"])
+    p.evaluate("() => load(true)")
+
+    # Only one request at a time, and none for ever. An answer that comes late is for a row that is not open any more.
+    p.evaluate("""() => {
+      window.asked = [];
+      const name = (r) => ({ programs: [{ name: r.label + " itself", path: null, text: null, usual: null, why: null, pids: [1] }] });
+      api.describe = (at, r, until) => new Promise((done, no) => asked.push({ until, answer: () => done(name(r)) }) && until.addEventListener("abort", () => window.strict && no(new Error("It took too long."))));
+    }""")
+    pick(p, "obsidian.exe")
+    pick(p, "spotify.exe")
+    need("The request before is ended", p.evaluate("asked.map((one) => one.until.aborted)"), [True, False])
+    p.evaluate("() => { asked[1].answer(); }")
+    items.filter(has_text="spotify.exe itself").wait_for()
+    p.evaluate("() => { asked[0].answer(); }")
+    p.wait_for_timeout(100)
+    need("A late answer for another row", items.all_text_contents()[0].startswith("spotify.exe itself"), True)
+    p.evaluate("() => { window.strict = true; window.realTimer = window.setTimeout; window.setTimeout = (work, ms) => realTimer(work, ms === LATE_MS ? 60 : ms); }")
+    pick(p, "obsidian.exe")
+    p.evaluate("() => { window.setTimeout = window.realTimer; }")
+    p.locator("#details", has_text="This could not be read. It took too long.").wait_for()
+    need("A request without an answer is given up", p.evaluate("asked[2].until.aborted"), True)
     p.evaluate("() => { api.describe = async () => { throw new Error('The reading is too old.'); }; }")
     pick(p, "spotify.exe")
     p.locator("#details", has_text="This could not be read. The reading is too old.").wait_for()
@@ -580,7 +646,7 @@ STAYS = {
     ("scripted-browser", None): "The script that runs it may fail, or start it again.",
     ("claude-desktop", None): "You can start it again as usual.",
     ("program", None): "You can start it again as usual, and some programs start again by themselves.",
-    ("process", None): "Nothing else in its row is stopped with it. Whatever started it may fail, or start it again.",
+    ("process", None): "What it started in the same row is stopped with it. The rest of its row is left alone. Whatever started it may fail, or start it again.",
 }
 GOES_ON = " What was started from it and has its own row is not stopped with it. It may close by itself, or be left running."
 
@@ -592,7 +658,7 @@ def check_words(p):
       window.realStop = api.stop;
       // Asks about a target of this kind, answers in place of the server, and gives what stood in the question and in the result.
       window.tried = async (kind, started_by, others, answer) => {
-        const row = page.rows.find((r) => r.kind === kind) || page.rows.find((r) => r.kind === "session");
+        const row = page.rows.find((r) => r.kind === kind) || page.rows.find((r) => r.kind === "session" && r.tree.length > 1);
         ask({ ...row, kind, started_by, others, problems: [], risks: [], cautions: [] }, page.id);
         const at = (id) => document.getElementById(id), question = at("askAfter").textContent;
         api.stop = async () => answer;
@@ -612,23 +678,25 @@ def check_words(p):
 
     def tried(kind, started=None, others=(), **answer):
         return p.evaluate("([kind, started, others, answer]) => tried(kind, started, others, answer)", [kind, started, list(others), {"problems": [], "still_there": 0, **answer}])
-    left = "The list shows what is left of it."
+    left = "The next reading shows what is left of it."
     late, unread = "node.exe has not exited yet", "This PC could not be read afterwards, so anything it started at the last moment was not checked."
     need("The page has the same kinds", p.evaluate("Object.keys(TARGET).sort()"), sorted({kind for kind, _ in STAYS}))
     for (kind, started), stays in STAYS.items():
         whole = tried(kind, started, outcome="stopped", ended=8, commit_mb=2048)
         first = "" if kind == "session" else "This cannot be undone. "
-        need("Stopped: %s %s" % (kind, started), whole, [first + stays, ["Stopped. 8 processes ended, which held 2.0 GB of committed memory.", stays], "good", True])
+        need("Stopped: %s %s" % (kind, started), whole, [first + stays, ["Stopped. This ended 8 processes, which held 2.0 GB of committed memory.", stays], "good", True])
         need("With something that goes on: " + kind, tried(kind, started, ["Codex"], outcome="stopped", ended=1, commit_mb=2048),
-             [first + stays + GOES_ON, ["Stopped. 1 process ended, which held 2.0 GB of committed memory.", stays + GOES_ON], "good", True])
+             [first + stays + GOES_ON, ["Stopped. This ended 1 process, which held 2.0 GB of committed memory.", stays + GOES_ON], "good", True])
         need("It ended before: " + kind, tried(kind, started, outcome="stopped", ended=0, commit_mb=0)[1:3], [["It ended by itself just before it could be stopped.", stays], "good"])
         need("Refused: " + kind, tried(kind, started, outcome="refused", problems=["Its status changed just now."])[1:3], [["Nothing was stopped.", "Its status changed just now."], "bad"])
         need("Partly stopped: " + kind, tried(kind, started, outcome="partly stopped", ended=3, commit_mb=2048, problems=[late])[1:3],
-             [["Only part of it was stopped. 2 processes ended.", late, left], "bad"])
+             [["Only part of it was stopped. This ended 2 processes.", late, left], "bad"])
         need("Told to end, and still there: " + kind, tried(kind, started, outcome="partly stopped", ended=1, commit_mb=2048, problems=[late])[1:3],
              [["It was told to end, and has not ended yet.", late, left], "bad"])
         need("Windows refused it: " + kind, tried(kind, started, outcome="partly stopped", ended=0, commit_mb=0, problems=["node.exe: Access is denied."])[1:3],
-             [["It was not stopped.", "node.exe: Access is denied.", left], "bad"])
+             [["This stop ended nothing.", "node.exe: Access is denied.", left], "bad"])
+    need("Nobody promises a list that could not be read", tried("program", still_there=None, outcome="partly stopped", ended=0, problems=[late])[1], ["It was told to end, and has not ended yet.", late, unread])
+    need("A process with nothing below it", p.evaluate("afterText({ kind: 'process', tree: [{}], others: [] })"), "The rest of its row is left alone. Whatever started it may fail, or start it again.")
     need("What may still run", [tried("program", still_there=n, outcome="stopped", ended=1, commit_mb=2048)[1][2:] for n in (0, 2, None)],
          [[], ["2 processes started at the last moment and may still be running."], [unread]])
     p.evaluate("() => { api.stop = window.realStop; return load(true); }")

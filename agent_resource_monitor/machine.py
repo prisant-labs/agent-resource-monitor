@@ -19,6 +19,7 @@ import winreg
 from dataclasses import dataclass, field
 from xml.sax.saxutils import escape
 
+from . import fileinfo
 from .owners import SAME_START, adopt
 
 MB = 1024 * 1024
@@ -580,20 +581,12 @@ def drive_sort(letter):
 
 
 def file_description(path):
-    """The FileDescription of a program file, as it stands there, or None. places.py has to check the path first."""
-    try:
-        import win32api
-        languages = list(win32api.GetFileVersionInfo(path, r"\VarFileInfo\Translation") or ())
-    except Exception:  # pywintypes.error: it has no version information. Or no pywin32
-        return None
-    for language, codes in dict.fromkeys([*languages, (0x409, 1200), (0x409, 1252), (0, 1200)]):  # some files name a language that they do not have
-        try:
-            text = win32api.GetFileVersionInfo(path, r"\StringFileInfo\%04X%04X\FileDescription" % (language, codes))
-        except Exception:
-            continue
-        if text:
-            return text
-    return None
+    """The FileDescription of a program file, as it stands there, or None. places.py has to check the path first.
+
+    It opens this file and no other. Windows' own function also opens a language file, which nobody checked.
+    """
+    with open(path, "rb") as f:
+        return fileinfo.description(f)
 
 
 def start_explorer(path, select=False):
