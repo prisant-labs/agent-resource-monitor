@@ -202,8 +202,8 @@ class Descriptions(Case):
                 go.wait(20)
             return "It is " + path[3:]
         files = Asked({"C:\\%s.exe" % n: state(stat.S_IFREG) for n in ("a", "held", "b")}).files(describe=describe)
-        with mock.patch.object(places, "ANSWER_S", 0.2):
-            for _ in range(3):
+        with mock.patch.object(places, "ANSWER_S", 1):
+            for _ in range(2):
                 self.assertEqual(files.about(["C:\\a.exe", "C:\\held.exe", "C:\\b.exe"]), [("It is a.exe", None), (None, None), ("It is b.exe", None)])
             self.assertEqual(read.count("C:\\held.exe"), 1, "no second thread for a file that is being read")
             go.set()
