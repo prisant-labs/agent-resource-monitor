@@ -2,7 +2,7 @@
 
 This page says what the tool may read, store and do. A change that breaks a rule here needs a change to this page first.
 
-**The recorder only records and warns.** Only the screen can stop something, and only what a person chose and confirmed there. The screen can also change settings, including the never-stop list.
+**The recorder only records and warns.** Only the screen can stop something, and only what a person chose and confirmed there. The screen can also change settings, including the never-stop list, and open File Explorer when a person clicks a button for it.
 
 ## What it reads
 
@@ -12,6 +12,7 @@ This page says what the tool may read, store and do. A change that breaks a rule
 - `~/.claude/sessions/*.json`, the small files Claude Code writes for each running session. It never opens the `.key` files beside them.
 - The private memory of the processes in sessions, leftovers and Codex, and of a process that a person asks to stop, to show what stopping them would free.
 - Command lines, in memory only, to tell what kind of program a process is.
+- What a program file says about itself, only for the programs of the row whose details are open. **Folders and program files** below says how.
 - Git Bash's own list of the programs that it runs for you, as described below. It holds process numbers and the paths of programs, and no arguments.
 - By the tray program only: the list of installed browsers in the Windows registry, the state of the recorder's scheduled task, and whether Windows starts the tray program at sign-in.
 
@@ -60,7 +61,7 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **Events:** what the collector noticed, such as new field names in the session files, and each memory warning.
 - **Treat the file as private.** It holds session titles, folder names and the short labels described below.
 - **The activity log:** each stop, refusal and cancellation, with the session's ID or the program's name, the process numbers and the accepted risks. It never holds a title, so `forget-titles` also takes the name out of what the screen shows for old stops.
-- **It never holds** a command line, a program's path or the content of a session.
+- **It never holds** a command line, a program's path or description, or the content of a session. It does not hold either which folder or file a person opened.
 - **Short labels** such as `@playwright/mcp` are derived from command lines. Option values, assignments, web addresses and anything shaped like a key are left out before a label is chosen.
 - **Nothing leaves the PC.** The tool makes no network calls.
 
@@ -107,6 +108,33 @@ A parent from Git Bash's list counts only where Windows names no parent that is 
 - **When a row was last active** comes from the status in the session files and from the stored samples. Nothing more is read or stored for it. Which row is open in the details is not stored either.
 - **It cannot delete history.** A lower `retention_days`, or any `title_days` but 0, deletes something for good, so the page shows these two and leaves changing them to the command line. It has no button to reset them either, nor the never-stop list.
 - **It shows every process** with its name, its number and the package it runs, such as `@playwright/mcp`. Command lines never reach the page.
+- **The path of a program** reaches the page only for the row whose details are open, and not with each reading.
+- **The Settings page shows where this tool keeps its files:** the folder, the database and the log. A button copies a path to the clipboard, which Windows may keep in its own history.
+
+### Folders and program files
+
+The details of a row can open its folder, show the file of one of its programs, and say what a program is. The Settings page can open the folder of this tool.
+
+- **It starts one program for this,** `explorer.exe`, by its full path in the Windows folder and without a shell. Windows itself names that folder, and no environment variable does. A folder is opened. A program file is only selected in its folder, and never started.
+- **A request never holds a path.** It names a row or a process of a page that the server drew, and the server takes the folder or file from that page. A row or process that this page did not show is refused, and so is a request with any other field in it. A new folder of a session therefore counts only from the next page on.
+- **It is for reading only.** Nothing here can stop anything, and a stop never waits for it.
+- **What a program is** comes from the description in its file. The tool reads it when a person opens the details, after the same checks as before opening. Windows may take the text from the language file of the program, in a folder beside it.
+- **A description proves nothing,** because any program can call itself anything. The page therefore shows it as plain text beside the real name of the program. Control characters and characters that change the direction of writing are removed, and it is cut at 120 characters.
+- **For some programs of Windows** the tool gets no path, such as `msmpeng.exe`. A short list in the tool describes them by their name. The page says "Usually" there, because a name alone proves nothing either.
+- **Nothing of this is stored or logged.** Up to 500 descriptions stay in memory until the screen closes.
+
+These checks come before File Explorer starts and before a program file is read. The first one that fails ends it, and the page says why.
+
+1. **The text of the path, before anything is asked about it.** It has to start with a drive letter, a colon and a backslash. Any `..` in it is resolved first, as Windows does. Even the question whether a network path exists can make Windows sign in to another computer. Refused are therefore network paths and the special forms that start with `\\?\` or `\\.\`. Also refused is what File Explorer or Windows could read in another way: a second colon, a quotation mark, a slash, a control character, a part that ends in a dot or a space, a part that ends in a class number such as `.{20D04FE0-...}`, and a path of more than 259 characters.
+2. **The drive.** Only a fixed drive of this PC is accepted. Windows says what a letter stands for without asking the drive. A letter that stands for a network place or for another folder is refused.
+3. **The links on the way.** Each part is looked at from the drive downwards, before anything looks behind it. A symbolic link is refused, because it can lead to another computer. A junction can only lead to a drive of this PC, but there can be a symbolic link on that way. So the place that a junction leads to has to pass all of these checks too, through at most 8 junctions. Every other redirection is refused, and so is a drive that is mounted in a folder.
+4. **What is there.** It has to be a real folder, or an ordinary file for a program.
+
+What remains:
+
+- **Something can change between the checks and File Explorer.** The tool cannot prevent this.
+- **File Explorer reads the settings of a folder,** such as `desktop.ini`, as it does whenever a person opens it. They can name a picture on another computer.
+- **A cloud drive can look like a fixed drive of this PC,** and Windows then says that it is one.
 
 ### ChatGPT and Codex together
 
@@ -188,6 +216,7 @@ An idle session can still have background work under it. The question names what
 - Samples that are missing although the PC was awake are noted as an event.
 - A command that was started right before a stop can keep running, and the result does not count it. Git Bash's list no longer names a parent that has ended.
 - Without Git Bash's list, or once the shell that started a command has ended, the command appears apart from its session, as a leftover, a browser run by a script or a plain program.
+- A description that cannot be read is said to be not known. When File Explorer cannot be started, the page says so.
 - Missing GPU counters leave the GPU figures empty. An empty figure means "not known" and is never shown as zero.
 - If the direct reading of the process table fails, takes longer than 20 seconds, or gives a result that looks wrong, PowerShell reads the table instead. That takes seconds and not a fraction of one. The recorder notes the kind of error as an event, at most once a day. PowerShell also reads it when the tool runs as administrator, because there the two ways may see different things. This is not noted.
 - If the process table cannot be read completely, or the reading takes too long, no sample is stored. The PC's totals from just before are kept instead, and the page says so. An error goes to `collector.log` beside the database.
