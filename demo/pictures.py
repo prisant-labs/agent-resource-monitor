@@ -563,7 +563,7 @@ def check_programs(p):
     items.filter(has_text="spotify.exe itself").wait_for()
     p.evaluate("() => { asked[0].answer(); }")
     p.wait_for_timeout(100)
-    need("A late answer for another row", items.all_text_contents()[0].startswith("spotify.exe itself"), True)
+    need("A late answer for another row", p.locator("#details .programs .title").all_text_contents(), ["spotify.exe itself"])
     p.evaluate("() => { window.strict = true; window.realTimer = window.setTimeout; window.setTimeout = (work, ms) => realTimer(work, ms === LATE_MS ? 60 : ms); }")
     pick(p, "obsidian.exe")
     p.evaluate("() => { window.setTimeout = window.realTimer; }")
