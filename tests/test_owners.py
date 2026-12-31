@@ -2,7 +2,9 @@ import ctypes
 import random
 import unittest
 from ctypes import wintypes
+from unittest import mock
 
+from agent_resource_monitor import origins, stop
 from agent_resource_monitor import owners as O
 
 from .helpers import HEADLESS, HOUR, MCP, NOW, SECOND, SESSION_CMD, proc, session, table
@@ -407,6 +409,32 @@ class WhoRunsABrowser(unittest.TestCase):
         found = self.rows(SCRIPTED["Gemini CLI"], proc(201, 200, "chrome.exe", 2, "chrome.exe --type=renderer"), proc(210, 200, "chrome.exe", 1, "chrome.exe --single-argument D:\\a.html"),
                           proc(211, 210, "chrome.exe", 1, "chrome.exe --type=renderer"))
         self.assertEqual([found[p] for p in (200, 201, 210, 211)], ["scripted-browser", "scripted-browser", "browser", "browser"])
+
+    def test_the_work_grows_in_step_with_the_number_of_browsers(self):
+        """Counted by the command lines that are split, because time depends on how busy the PC is."""
+        root, shell = proc(301, 100, "claude.exe", 9, cmd=SESSION_CMD), proc(302, 301, "bash.exe", 8)
+        places = {"in a row of their own": (100, {}), "left behind": (9999, {}), "in a session": (302, {}), "in a session through Git Bash": (9999, {"bash": 302}), "in Codex": (303, {})}
+
+        def splits(count, options, place):
+            above, bash = places[place]
+            rows = [root, shell, proc(303, 100, "codex.exe", 8), browser(), proc(201, 200, "chrome.exe", 5, "x --type=renderer")]
+            for pid in range(1000, 1000 + 10 * count, 10):
+                rows += [proc(pid, above, "chrome.exe", 5, browser(*options)["cmd"], **bash)] + [proc(pid + i, pid, "chrome.exe", 4, "x --type=renderer") for i in range(1, 9)]
+            procs = table(*rows)
+            with mock.patch.object(O, "arguments", side_effect=O.arguments) as split:
+                owned = O.assign(procs, [session(root)], NOW)[0]
+                assigned, now = split.call_count, stop.Now(procs, owned)
+                for row in owned:  # what the page asks for each row
+                    stop.identity(row, now)
+                origins.find(procs, owned)
+            return assigned, split.call_count - assigned
+        for place in places:
+            for options in (("--headless=new",), (DRIVEN, GEMINI)):
+                with self.subTest(place + ": " + options[0]):
+                    few, many = splits(10, options, place), splits(40, options, place)
+                    self.assertGreater(sum(few), 10, "nothing was counted")
+                    self.assertLessEqual(many[0], 4 * few[0], "the rows")
+                    self.assertLessEqual(many[1], 4 * few[1], "the questions, and the part about Codex")
 
     def test_arguments_are_split_as_windows_does_it(self):
         split, free = ctypes.windll.shell32.CommandLineToArgvW, ctypes.windll.kernel32.LocalFree

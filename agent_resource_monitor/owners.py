@@ -575,12 +575,14 @@ def assign(procs, session_files, now, monitor_pid=None):
     # Browsers that a script runs, apart from the browser of a person. Only parts of the browser itself
     # go with it, because the row gathers processes of one name. A file that was opened out of one can start
     # the browser of a person below it, and the question about this row would not name that.
-    for pid, row in procs.items():
-        if pid not in claimed and is_scripted(row):
-            name = row["name"]
-            own = {p for p, r in procs.items() if r["name"] == name and is_own_app(r)}
+    scripted = [pid for pid, row in procs.items() if pid not in claimed and is_scripted(row)]
+    # Worked out once for each name: there can be many of them, and each has to read its command line.
+    own = {name: {p for p, r in procs.items() if r["name"] == name and is_own_app(r)} for name in {procs[p]["name"] for p in scripted}}
+    for pid in scripted:
+        if pid not in claimed:  # one that another one started went with that
+            name = procs[pid]["name"]
             claim("scripted-browser", name, BROWSERS.get(name, name) + ", run by a script",
-                  [p for p in subtree(kids, pid, stop=claimed | own) if procs[p]["name"] == name])
+                  [p for p in subtree(kids, pid, stop=claimed | own[name]) if procs[p]["name"] == name])
 
     for pid, row in procs.items():
         if pid not in claimed:
