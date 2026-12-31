@@ -613,6 +613,10 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
       <button class="btn small" type="submit">Add</button>
     </form>
     <p class="note" id="wordsNow"></p>
+    <h3>Files of this tool</h3>
+    <p class="note">The history, these settings and the log are in one folder. The database holds session titles and folder names, so treat the folder as private. The log says why something failed.</p>
+    <ul class="words" id="files"></ul>
+    <button class="btn small" type="button" id="openData">Open folder in File Explorer</button>
   </section>
 
   <section class="page" id="about" role="tabpanel" aria-labelledby="tab-about" hidden>
@@ -1088,7 +1092,10 @@ const api = sample({"version":"0.7.0.dev0",
 {"key":"idle_hours","name":"A session is idle for long after","unit":"hours","text":"Marks sessions on this page. Nothing is stopped by itself.","value":12,"default":24,"low":1,"high":8760,"command_only":false},
 {"key":"codex_jobs","name":"Read the jobs of the Codex plugin","unit":"0 for no, 1 for yes","text":"Shows which Claude sessions gave jobs to the Codex plugin since its server started. The file that says so also holds a piece of each task, which is not kept.","value":0,"default":0,"low":0,"high":1,"command_only":false}],
 "never_stop":["payroll"],
-"never_stop_text":"Nothing with one of these words in its title, folder or program names can be stopped. Whatever it was started from is protected too."},
+"never_stop_text":"Nothing with one of these words in its title, folder or program names can be stopped. Whatever it was started from is protected too.",
+"files":{"folder":"C:\\Users\\demo\\.agent-resource-monitor",
+"database":"C:\\Users\\demo\\.agent-resource-monitor\\monitor.db",
+"log":"C:\\Users\\demo\\.agent-resource-monitor\\collector.log"}},
 "ask":{"3164":{"kind":"process",
 "key":"3164-134418948200000000",
 "label":"pythonw.exe",
@@ -7139,10 +7146,30 @@ function numberRow(s) {
   } }, el("div", {}, el("div", { class: "title" }, name), about, eager), el("div", { class: "entry" }, input, el("span", { class: "sub" }, s.unit), save, reset));
 }
 
+// Where the tool keeps its files. Each path can be copied.
+function drawFiles(files) {
+  $("files").replaceChildren(...["folder", "database", "log"].map((name) => {
+    const path = el("div", { class: "path" }, files[name]);
+    return el("li", {}, el("div", {}, el("div", { class: "sub" }, name[0].toUpperCase() + name.slice(1)), path),
+      el("button", { class: "btn small", type: "button", "aria-label": "Copy the path of the " + name, onclick: () => copyPath(name, path) }, "Copy path"));
+  }));
+}
+
+async function copyPath(name, path) {
+  try {
+    await navigator.clipboard.writeText(path.textContent);
+    settingsSay("The path of the " + name + " is copied.", false);
+  } catch {  // a browser may not let a page copy
+    getSelection().selectAllChildren(path);
+    settingsSay("The browser did not let this page copy. The path of the " + name + " is selected now. Press Ctrl+C to copy it.", true);
+  }
+}
+
 function drawSettings(now) {
   $("numbers").replaceChildren(...now.numbers.map(numberRow));
   drawWords(now);
   drawProtected();
+  drawFiles(now.files);
 }
 
 function drawWords(now) {
@@ -7191,6 +7218,10 @@ async function openSettings() {
 }
 
 function startSettings() {
+  $("openData").addEventListener("click", async () => {
+    const text = await openPlace("data", { what: "data" });
+    if (text !== undefined) settingsSay(text || OPENED, text !== null);
+  });
   $("addWord").addEventListener("submit", async (e) => {
     e.preventDefault();
     const word = $("word").value;

@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_resource_monitor import machine, places, store
+from agent_resource_monitor import machine, paths, places, store
 
 
 def fail(*args, **kwargs):
@@ -267,6 +267,11 @@ class Kernel:
 
 
 class OfWindows(unittest.TestCase):
+
+    def test_the_own_files_are_full_paths(self):
+        with mock.patch.dict(os.environ, {paths.ENV_HOME: "some\\..\\folder"}):
+            folder = os.path.join(os.getcwd(), "folder")
+            self.assertEqual(paths.own_files(), {"folder": folder, "database": folder + "\\monitor.db", "log": folder + "\\collector.log"})
 
     def test_what_a_drive_letter_stands_for(self):
         kernel = Kernel(C=("\\Device\\HarddiskVolume3", 3), G=("\\Device\\Volume{0a}", 3), U=("\\Device\\HarddiskVolume9", 2), D=("\\Device\\CdRom0", 5), N=("\\Device\\Odd", 4),

@@ -357,7 +357,7 @@ class Monitor:
         return out
 
     def settings(self):
-        """Every setting with what a person needs to know about it."""
+        """Every setting with what a person needs to know about it, and where the tool keeps its files."""
         with contextlib.closing(self.connect()) as con:
             now = store.settings(con)
         rows = []
@@ -365,7 +365,8 @@ class Monitor:
             name, unit, text = store.SETTING_TEXT[key]
             rows.append({"key": key, "name": name, "unit": unit, "text": text, "value": now[key], "default": default,
                          "low": low, "high": high, "command_only": key in store.COMMAND_ONLY})
-        return {"numbers": rows, "never_stop": now["never_stop"], "never_stop_text": store.SETTING_TEXT["never_stop"][2]}
+        return {"numbers": rows, "never_stop": now["never_stop"], "never_stop_text": store.SETTING_TEXT["never_stop"][2],
+                "files": self.own_files()}
 
     def change_setting(self, key, value):
         if key not in store.NUMBER_SETTINGS or key in store.COMMAND_ONLY:

@@ -197,6 +197,7 @@ class Complete(unittest.TestCase):
         self.assertEqual([s["key"] for s in data["settings"]["numbers"]], list(store.NUMBER_SETTINGS))
         self.assertTrue(data["settings"]["never_stop"], "The sample needs a word on the never-stop list")
         self.assertTrue(any(s["value"] != s["default"] for s in data["settings"]["numbers"]), "The sample needs a changed setting")
+        self.assertEqual(data["settings"]["files"], build.sample.OWN_FILES)
 
     def test_slowdowns_of_each_sort(self):
         past = store.slowdowns(con, 0, pc.at_ms)

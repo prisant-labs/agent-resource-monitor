@@ -477,7 +477,7 @@ def check_programs(p):
     need("Name, what the file says, where it is, and how many", (node["says"], node["path"], "%d processes" % of.count("node.exe") in node["text"], node["button"]),
          ("Node.js JavaScript Runtime", "C:\\Program Files\\nodejs\\node.exe", True, "Show file of node.exe in File Explorer"))
     pick(p, "everything.exe")
-    p.wait_for_function("document.querySelector('#details .programs')?.textContent.includes('everything.exe')")
+    items.filter(has_text="everything.exe").first.wait_for()
     far = p.evaluate(lines)[0]
     need("A file on a network drive is neither read nor opened, and the page says why", (far["says"][:27], "It is on another computer or on a network drive." in far["text"], far["button"]),
          ("What it is, is not known. I", True, None))
@@ -490,7 +490,7 @@ def check_programs(p):
       api.describe = async (at, r) => ({ programs: [{ name: "odd.exe", path: "C:\\\\Odd <i>folder</i>\\\\" + "long".repeat(50) + "\\\\odd.exe", text: odd, usual: null, why: null, pids: [r.tree[0].pid] }] });
     }""", odd)
     pick(p, "slack.exe")
-    p.wait_for_function("document.querySelector('#details .programs')?.textContent.includes('odd.exe')")
+    items.filter(has_text="odd.exe").first.wait_for()
     shown = p.evaluate(lines)[0]
     need("What a file says is text and nothing else, beside its real name", (shown["name"], shown["says"], p.locator("#details .programs :is(img, b, i)").count(), p.evaluate("window.ran === undefined")),
          ("odd.exe", odd, 0, True))
@@ -505,7 +505,7 @@ def check_programs(p):
          p.evaluate("[{ what: 'program', page: page.id, pid: page.rows.find((r) => r.label === 'slack.exe').tree[0].pid }]"))
     p.evaluate("() => { api.describe = async () => { throw new Error('The reading is too old.'); }; }")
     pick(p, "spotify.exe")
-    p.wait_for_function("document.querySelector('#details').textContent.includes('This could not be read. The reading is too old.')")
+    p.locator("#details", has_text="This could not be read. The reading is too old.").wait_for()
 
     # An answer that comes while a question is open waits, because closing gives the focus back to the button that opened it.
     p.evaluate("""() => { api.describe = async (at, r) => { await new Promise((done) => { window.answer = done; }); return window.realDescribe(at, r); }; }""")
@@ -524,6 +524,49 @@ def check_programs(p):
     p.click("#details .close")
     p.mouse.move(0, 0)
     p.set_viewport_size(size)
+
+
+def check_files(p):
+    """The files of the tool on the Settings page: their paths, copying them, and the button that opens their folder."""
+    said, rows = p.locator("#settingsSaid"), p.locator("#files li")
+
+    def says(text):
+        said.filter(has_text=text).wait_for()
+
+    p.click("#tab-settings")
+    rows.first.wait_for()
+    paths = p.locator("#files .path").all_text_contents()
+    need("The folder, the database and the log", (rows.locator(".sub").all_text_contents(), [Path(path).name for path in paths], all(path.startswith(paths[0]) for path in paths)),
+         (["Folder", "Database", "Log"], [".agent-resource-monitor", "monitor.db", "collector.log"], True))
+    copy = rows.nth(1).locator("button")
+    need("The button says what it copies", copy.get_attribute("aria-label"), "Copy the path of the database")
+    p.evaluate("""() => { window.kept = []; window.may = true;
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { if (!window.may) throw new Error("not allowed"); kept.push(text); } } }); }""")
+    copy.focus()
+    p.keyboard.press("Enter")
+    says("The path of the database is copied.")
+    need("What was copied, and how it looks", (p.evaluate("kept"), said.get_attribute("class")), ([paths[1]], "good"))
+    p.evaluate("() => { window.may = false; }")
+    p.keyboard.press("Enter")
+    says("did not let this page copy")
+    need("If copying is not possible, the page says so and selects the path", (p.evaluate("getSelection().toString()"), said.get_attribute("class")), (paths[1], "bad"))
+    p.evaluate("() => { delete navigator.clipboard; getSelection().removeAllRanges(); document.addEventListener('copy', () => { window.byKey = getSelection().toString(); }, { once: true }); }")
+    p.evaluate("""() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined })""")
+    rows.nth(2).locator("button").click()
+    says("The path of the log is selected now")
+    p.keyboard.press("Control+c")
+    need("The same in a browser that has nothing for it, and then Ctrl+C copies it", p.evaluate("window.byKey"), paths[2])
+    p.evaluate("""() => { delete navigator.clipboard; getSelection().removeAllRanges();
+      window.realOpen = api.open; window.sent = []; api.open = async (what) => { sent.push(what); await new Promise((done) => setTimeout(done, 60)); return {}; }; }""")
+    p.locator("#openData").dblclick()
+    says("File Explorer shows it")
+    p.wait_for_timeout(100)
+    need("A double click opens the folder once, and names no path", p.evaluate("sent"), [{"what": "data"}])
+    p.evaluate("() => { api.open = window.realOpen; }")
+    p.wait_for_timeout(1100)
+    p.click("#openData")
+    says("nothing opens here")
+    need("A refusal is not green", said.get_attribute("class"), "bad")
 
 
 def check_lanes(p):
@@ -970,6 +1013,8 @@ def check_demo(browser, address):
     check_details(p)
     check_opening(p)
     check_programs(p)
+    check_files(p)
+    p.click("#tab-processes")
     check_slips(p)
     check_pointer(p)
     check_listed(p)

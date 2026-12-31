@@ -396,6 +396,10 @@ class Settings(Case):
         self.assertTrue(all(r["name"] and r["unit"] and r["text"] and r["low"] <= r["value"] <= r["high"] for r in got["numbers"]))
         self.assertEqual({r["key"] for r in got["numbers"] if r["command_only"]}, {"retention_days", "title_days"})
 
+    def test_the_files_of_the_tool_are_named(self):
+        folder = str(self.path.parent)
+        self.assertEqual(self.ask("GET", "/api/settings")[1]["files"], {"folder": folder, "database": folder + "\\monitor.db", "log": folder + "\\collector.log"})
+
     def test_a_number_is_changed_at_once_and_logged_once(self):
         page = self.ask("GET", "/api/page")[1]
         self.assertEqual(page["idle_hours"], 24)
