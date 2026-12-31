@@ -1,6 +1,6 @@
 # The sample PC and the demo
 
-`index.html` is the tool's own page in one file, on a PC that is invented. Open it in a browser and try anything, also **Stop**. It loads nothing from the network, and a reload starts it again.
+`index.html` is the tool's own page in one file, on a PC that is invented. Open it in a browser and try anything, also **Stop**. It loads nothing from the network, and a reload starts it again. The buttons for File Explorer open nothing there, and say so.
 
 | File | What it is |
 |---|---|
@@ -22,7 +22,7 @@ python demo/pictures.py --check     # click through the demo and the website in 
 
 The last two need `python -m pip install playwright` and `python -m playwright install --only-shell chromium`.
 
-`--serve` is the way to work on the page: it shows the page without your own session titles, and it does not touch your history.
+`--serve` is the way to work on the page: it shows the page without your own session titles, and it does not touch your history. File Explorer does not open there either, because the folders do not exist.
 
 ## When you change the tool
 

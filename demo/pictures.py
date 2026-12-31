@@ -21,6 +21,7 @@ import urllib.parse
 from pathlib import Path
 
 import build
+from agent_resource_monitor import places
 
 IMAGES = build.ROOT / "docs" / "images"
 NOTE = IMAGES / "made-from.json"
@@ -404,6 +405,333 @@ def check_details(p):
     need("Details of a row that has ended", ("not running any more" in p.text_content("#details"), p.locator("#details [data-stop]").count()), (True, 0))
     p.click("#details .close")
     p.evaluate("() => load(true)")
+
+
+def check_opening(p):
+    """The button that opens a folder: where it is, what it sends, one window for a double click, and why nothing opened."""
+    size = p.viewport_size
+    p.set_viewport_size({"width": 1500, "height": 900})
+    p.evaluate("""() => {
+      window.realOpen = api.open;
+      window.sent = [];
+      api.open = async (what) => { sent.push({ ...what, newest: what.page === page.id }); await new Promise((done) => setTimeout(done, 60)); if (window.refusing) throw new Error(window.refusing); return {}; };
+    }""")
+    folder, told = p.locator("#details [data-focus^=folder]"), p.locator("#details .told")
+    pick(p, "slack.exe")
+    need("A row without a folder has no button for it", folder.count(), 0)
+    pick(p, "Fix the checkout flow")
+    need("The button and its name", (folder.count(), folder.get_attribute("aria-label")), (1, "Open folder of Fix the checkout flow in File Explorer"))
+
+    def sent():
+        p.wait_for_timeout(200)
+        return p.evaluate("sent.splice(0)")
+    wanted = p.evaluate("() => { const r = page.rows.find((r) => r.label === 'Fix the checkout flow'); return { what: 'folder', page: page.id, kind: r.kind, key: r.key, newest: true }; }")
+    folder.dblclick()
+    need("A double click opens one window, and names no path", sent(), [wanted])
+    need("The page says where to look", "File Explorer shows it" in p.text_content("#hint"), True)
+    p.wait_for_timeout(1100)
+    folder.focus()
+    for _ in range(12):  # a key that is held down
+        p.keyboard.down("Enter")
+        p.wait_for_timeout(110)
+    p.keyboard.up("Enter")
+    need("With the keyboard, and once for a key held down", (len(sent()), p.evaluate("document.activeElement.dataset.focus.startsWith('folder')")), (1, True))
+    p.wait_for_timeout(1100)
+    p.evaluate("() => { window.refusing = 'It is on another computer or on a network drive.'; }")
+    p.keyboard.press("Enter")
+    told.wait_for()
+    need("Why nothing opened", (told.text_content(), len(sent()), told.get_attribute("role")), ("Not opened. It is on another computer or on a network drive.", 1, "alert"))
+    p.evaluate("() => load(true)")
+    need("The reason stays after a refresh, is not read out again, and the focus stays",
+         (told.count(), told.get_attribute("role"), p.evaluate("document.activeElement.dataset.focus.startsWith('folder')")), (1, None, True))
+    pick(p, "Write the release notes")
+    need("The reason belongs to its row", told.count(), 0)
+
+    # An answer that comes while a question is open waits, because closing gives the focus back to the button that opened it.
+    p.evaluate("() => { sent.length = 0; api.open = (what) => new Promise((_, no) => { window.refuse = () => no(new Error('It is not there any more.')); }); }")
+    folder.click()
+    p.locator("#details [data-stop]").first.focus()
+    at = p.evaluate("document.activeElement.dataset.focus")
+    p.keyboard.press("Enter")
+    p.wait_for_selector("#ask[open]")
+    p.evaluate("() => refuse()")
+    p.wait_for_timeout(100)
+    need("The details hold still under a question", told.count(), 0)
+    p.keyboard.press("Escape")
+    told.wait_for()
+    need("The reason follows, and the focus is back", (told.text_content(), p.evaluate("document.activeElement.dataset.focus")), ("Not opened. It is not there any more.", at))
+
+    # The folder comes from a file that another program wrote. It must not look like another one than the button opens.
+    odd = "C:\\work\\two  spaces\\\u202egnp.a\u0301\u0301\u0301"
+    got = p.evaluate("""([label, folder]) => {
+      const row = page.rows.find((r) => r.label === label), was = row.folder, box = document.createElement("div");
+      row.folder = folder;
+      box.append(drawFolder(row));
+      document.getElementById("details").append(box);
+      const got = [box.querySelector(".where").innerText, where(row), row.folder === folder];
+      box.remove();
+      row.folder = was;
+      return got;
+    }""", ["Write the release notes", odd])
+    need("A folder with characters that mislead", got, [*2 * ["C:\\work\\two  spaces\\\ufffdgnp.a\u0301\u0301\ufffd"], True])
+
+    # When a newer page cannot be drawn, the button names the page that the list shows.
+    p.wait_for_timeout(1100)
+    was = p.evaluate("""async () => {
+      const real = { page: api.page, drawRow }, was = page.id;
+      api.open = async (what) => { sent.push(what); return {}; };
+      api.page = async (fresh) => ({ ...await real.page(fresh), id: "newer" });
+      drawRow = () => { throw new TypeError("a row that cannot be drawn"); };
+      await load(true);
+      const said = [was, page.id];
+      document.querySelector("#details [data-focus^=folder]").click();
+      drawRow = real.drawRow; api.page = real.page;
+      return [...said, sent[0].page];
+    }""")
+    need("The page that the button names", was, ["demo", "newer", "demo"])
+    p.evaluate("() => load(true)")
+    p.wait_for_timeout(1100)
+    p.evaluate("() => { api.open = window.realOpen; }")
+    folder.click()
+    told.wait_for()
+    need("The demo opens nothing and says so", "nothing opens here" in told.text_content(), True)
+    p.click("#details .close")
+    p.mouse.move(0, 0)
+    p.set_viewport_size(size)
+
+
+def check_programs(p):
+    """What the programs of a row are: each once, with its name, where its file is, and what the file says, shown as plain text."""
+    size = p.viewport_size
+    p.set_viewport_size({"width": 1500, "height": 900})
+    items = p.locator("#details .programs li")
+    lines = """() => [...document.querySelectorAll("#details .programs li")].map((li) => ({ name: li.querySelector(".title").firstChild.textContent,
+      says: li.querySelector(".says").textContent, path: li.querySelector(".path").textContent, button: li.querySelector("button")?.getAttribute("aria-label") || null, text: li.textContent }))"""
+    usual = "Usually Windows Defender, the virus protection of Windows"
+    p.click("#tab-processes")
+    need("What a program of Windows usually is, in the list", p.evaluate("""() => [...document.querySelectorAll("#list .owners tr")].find((r) => r.textContent.includes("msmpeng.exe")).textContent""").count(usual), 1)
+    pick(p, "msmpeng.exe")
+    items.first.wait_for()
+    need("The same in the details, for a file that cannot be read", [(o["name"], o["says"], o["path"][:32], o["button"]) for o in p.evaluate(lines)],
+         [("msmpeng.exe", usual + ".", "Where its file is, is not known.", None)])
+    pick(p, "Fix the checkout flow")
+    items.nth(1).wait_for()
+    got, of = p.evaluate(lines), p.evaluate("() => page.rows.find((r) => r.label === 'Fix the checkout flow').tree.map((t) => t.name)")
+    need("Each program of a row once", sorted(o["name"] for o in got), sorted(set(of)))
+    node = next(o for o in got if o["name"] == "node.exe")
+    need("Name, what the file says, where it is, and how many", (node["says"], node["path"], "%d processes" % of.count("node.exe") in node["text"], node["button"]),
+         ("Node.js JavaScript Runtime", "C:\\Program Files\\nodejs\\node.exe", True, "Show file of node.exe in File Explorer"))
+    pick(p, "everything.exe")
+    items.filter(has_text="everything.exe").first.wait_for()
+    far = p.evaluate(lines)[0]
+    need("A file on a network drive is neither read nor opened, and the page says why", (far["says"][:27], "It is on another computer or on a network drive." in far["text"], far["button"]),
+         ("What it is, is not known. I", True, None))
+
+    # Any program can say anything about itself.
+    odd = places.plain('<img src=x onerror="window.ran = 1"><b>Windows Update</b>\r\nIt is safe \u202eexe.txt ' + "very " * 60, places.MAX_TEXT)
+    p.evaluate("""(odd) => {
+      window.realDescribe = api.describe; window.realOpen = api.open; window.sent = [];
+      api.open = async (what) => { sent.push(what); return {}; };
+      api.describe = async (at, r) => ({ programs: [{ name: "odd.exe", path: "C:\\\\Odd <i>folder</i>\\\\" + "long".repeat(50) + "\\\\odd.exe", text: odd, usual: null, why: null, pids: [r.tree[0].pid] }] });
+    }""", odd)
+    pick(p, "slack.exe")
+    items.filter(has_text="odd.exe").first.wait_for()
+    shown = p.evaluate(lines)[0]
+    need("What a file says is text and nothing else, beside its real name", (shown["name"], shown["says"], p.locator("#details .programs :is(img, b, i)").count(), p.evaluate("window.ran === undefined")),
+         ("odd.exe", odd, 0, True))
+    need("It is short, on one line, and nothing turns its direction", (len(odd) <= 120, "\n" in odd, "\u202e" in odd), (True, False, False))
+    need("The page says who says it", "This is what each file says about itself. Any program can say anything." in p.text_content("#details"), True)
+    need("A long path does not make the details wider", p.evaluate("(() => { const d = document.querySelector('#details'); return d.scrollWidth <= d.clientWidth; })()"), True)
+    button = items.first.locator("button")
+    button.focus()
+    p.keyboard.press("Enter")
+    p.wait_for_timeout(100)
+    need("Show file names the process and the page, and no path", p.evaluate("sent"),
+         p.evaluate("[{ what: 'program', page: page.id, pid: page.rows.find((r) => r.label === 'slack.exe').tree[0].pid }]"))
+
+    # The same answer for a newer page: the buttons that are drawn already name that one, because the server forgets old pages.
+    p.evaluate("""async () => {
+      const real = api.page;
+      sent.length = 0;
+      api.page = async (fresh) => ({ ...await real(fresh), id: "newer" });
+      window.before = document.querySelector("#details .programs button");
+      await load(true);
+      api.page = real;
+    }""")
+    p.wait_for_timeout(1100)
+    items.first.locator("button").click()
+    p.wait_for_timeout(100)
+    need("Show file after a new reading", p.evaluate("[sent.map((what) => what.page), page.id]"), [["newer"], "newer"])
+    p.evaluate("() => load(true)")
+
+    # Only one request at a time, and none for ever. An answer that comes late is for a row that is not open any more.
+    p.evaluate("""() => {
+      window.asked = [];
+      const name = (r) => ({ programs: [{ name: r.label + " itself", path: null, text: null, usual: null, why: null, pids: [1] }] });
+      api.describe = (at, r, until) => new Promise((done, no) => asked.push({ until, answer: () => done(name(r)) }) && until.addEventListener("abort", () => window.strict && no(new Error("It took too long."))));
+    }""")
+    pick(p, "obsidian.exe")
+    pick(p, "spotify.exe")
+    need("The request before is ended", p.evaluate("asked.map((one) => one.until.aborted)"), [True, False])
+    p.evaluate("() => { asked[1].answer(); }")
+    items.filter(has_text="spotify.exe itself").wait_for()
+    p.evaluate("() => { asked[0].answer(); }")
+    p.wait_for_timeout(100)
+    need("A late answer for another row", p.locator("#details .programs .title").all_text_contents(), ["spotify.exe itself"])
+    p.evaluate("() => { window.strict = true; window.realTimer = window.setTimeout; window.setTimeout = (work, ms) => realTimer(work, ms === LATE_MS ? 60 : ms); }")
+    pick(p, "obsidian.exe")
+    p.evaluate("() => { window.setTimeout = window.realTimer; }")
+    p.locator("#details", has_text="This could not be read. It took too long.").wait_for()
+    need("A request without an answer is given up", p.evaluate("asked[2].until.aborted"), True)
+    p.evaluate("() => { api.describe = async () => { throw new Error('The reading is too old.'); }; }")
+    pick(p, "spotify.exe")
+    p.locator("#details", has_text="This could not be read. The reading is too old.").wait_for()
+
+    # An answer that comes while a question is open waits, because closing gives the focus back to the button that opened it.
+    p.evaluate("""() => { api.describe = async (at, r) => { await new Promise((done) => { window.answer = done; }); return window.realDescribe(at, r); }; }""")
+    pick(p, "slack.exe")
+    p.locator("#details [data-stop]").first.focus()
+    at = p.evaluate("document.activeElement.dataset.focus")
+    p.keyboard.press("Enter")
+    p.wait_for_selector("#ask[open]")
+    p.evaluate("() => { window.answer(); }")
+    p.wait_for_timeout(100)
+    need("The details hold still under a question", items.count(), 0)
+    p.keyboard.press("Escape")
+    items.first.wait_for()
+    need("They follow when it closes, and the focus is back", p.evaluate("document.activeElement.dataset.focus"), at)
+    p.evaluate("() => { api.describe = window.realDescribe; api.open = window.realOpen; }")
+    p.click("#details .close")
+    p.mouse.move(0, 0)
+    p.set_viewport_size(size)
+
+
+def check_files(p):
+    """The files of the tool on the Settings page: their paths, copying them, and the button that opens their folder."""
+    said, rows = p.locator("#settingsSaid"), p.locator("#files li")
+
+    def says(text):
+        said.filter(has_text=text).wait_for()
+
+    p.click("#tab-settings")
+    rows.first.wait_for()
+    paths = p.locator("#files .path").all_text_contents()
+    need("The folder, the database and the log", (rows.locator(".sub").all_text_contents(), [Path(path).name for path in paths], all(path.startswith(paths[0]) for path in paths)),
+         (["Folder", "Database", "Log"], [".agent-resource-monitor", "monitor.db", "collector.log"], True))
+    copy = rows.nth(1).locator("button")
+    need("The button says what it copies", copy.get_attribute("aria-label"), "Copy the path of the database")
+    p.evaluate("""() => { window.kept = []; window.may = true;
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { if (!window.may) throw new Error("not allowed"); kept.push(text); } } }); }""")
+    copy.focus()
+    p.keyboard.press("Enter")
+    says("The path of the database is copied.")
+    need("What was copied, and how it looks", (p.evaluate("kept"), said.get_attribute("class")), ([paths[1]], "good"))
+    p.evaluate("() => { window.may = false; }")
+    p.keyboard.press("Enter")
+    says("did not let this page copy")
+    need("If copying is not possible, the page says so and selects the path", (p.evaluate("getSelection().toString()"), said.get_attribute("class")), (paths[1], "bad"))
+    p.evaluate("() => { delete navigator.clipboard; getSelection().removeAllRanges(); document.addEventListener('copy', () => { window.byKey = getSelection().toString(); }, { once: true }); }")
+    p.evaluate("""() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined })""")
+    rows.nth(2).locator("button").click()
+    says("The path of the log is selected now")
+    p.keyboard.press("Control+c")
+    need("The same in a browser that has nothing for it, and then Ctrl+C copies it", p.evaluate("window.byKey"), paths[2])
+    p.evaluate("""() => { delete navigator.clipboard; getSelection().removeAllRanges();
+      window.realOpen = api.open; window.sent = []; api.open = async (what) => { sent.push(what); await new Promise((done) => setTimeout(done, 60)); return {}; }; }""")
+    p.locator("#openData").dblclick()
+    says("File Explorer shows it")
+    p.wait_for_timeout(100)
+    need("A double click opens the folder once, and names no path", p.evaluate("sent"), [{"what": "data"}])
+    p.evaluate("() => { api.open = window.realOpen; }")
+    p.wait_for_timeout(1100)
+    p.click("#openData")
+    says("nothing opens here")
+    need("A refusal is not green", said.get_attribute("class"), "bad")
+
+
+# What stays after a stop, for each kind of target. A session has three sentences, by what started it.
+STAYS = {
+    ("session", "claude-desktop"): "The conversation is kept. It stays in the list of the Claude app, and a new message there starts it again.",
+    ("session", "cli"): "Claude Code normally keeps the conversation, but the Claude app did not start this session. Whatever started it may fail, or start it again.",
+    ("session", None): "Nothing says what started this session, or whether its conversation can be continued.",
+    ("leftover", None): "The program that started it has exited. If another one still needs it, that one may fail, or start it again.",
+    ("codex", None): "Whatever still needs Codex may fail, or start it again.",
+    ("browser", None): "You can start it again as usual.",
+    ("scripted-browser", None): "The script that runs it may fail, or start it again.",
+    ("claude-desktop", None): "You can start it again as usual.",
+    ("program", None): "You can start it again as usual, and some programs start again by themselves.",
+    ("process", None): "What it started in the same row is stopped with it. The rest of its row is left alone. Whatever started it may fail, or start it again.",
+}
+GOES_ON = " What was started from it and has its own row is not stopped with it. It may close by itself, or be left running."
+
+
+def check_words(p):
+    """What the question and the result say for each kind of target and each outcome, and one word for each figure of memory."""
+    p.click("#tab-processes")
+    p.evaluate("""() => {
+      window.realStop = api.stop;
+      // Asks about a target of this kind, answers in place of the server, and gives what stood in the question and in the result.
+      window.tried = async (kind, started_by, others, answer) => {
+        const row = page.rows.find((r) => r.kind === kind) || page.rows.find((r) => r.kind === "session" && r.tree.length > 1);
+        ask({ ...row, kind, started_by, others, problems: [], risks: [], cautions: [] }, page.id);
+        const at = (id) => document.getElementById(id), question = at("askAfter").textContent;
+        api.stop = async () => answer;
+        asking.at = -1e6;  // not the second half of a double click
+        at("askGo").click();
+        for (let i = 0; at("askCancel").textContent !== "Close"; i++) {
+          if (i > 1000) throw new Error("no result");
+          await new Promise((done) => setTimeout(done, 5));
+        }
+        const lines = [...document.querySelectorAll("#askResult p")], got = [question, lines.map((l) => l.textContent), lines[0].className, at("askAfter").hidden];
+        const closed = new Promise((done) => at("ask").addEventListener("close", done, { once: true }));
+        at("ask").close();
+        await closed;
+        return got;
+      };
+    }""")
+
+    def tried(kind, started=None, others=(), **answer):
+        return p.evaluate("([kind, started, others, answer]) => tried(kind, started, others, answer)", [kind, started, list(others), {"problems": [], "still_there": 0, **answer}])
+    left = "The next reading shows what is left of it."
+    late, unread = "node.exe has not exited yet", "This PC could not be read afterwards, so anything it started at the last moment was not checked."
+    need("The page has the same kinds", p.evaluate("Object.keys(TARGET).sort()"), sorted({kind for kind, _ in STAYS}))
+    for (kind, started), stays in STAYS.items():
+        whole = tried(kind, started, outcome="stopped", ended=8, commit_mb=2048)
+        first = "" if kind == "session" else "This cannot be undone. "
+        need("Stopped: %s %s" % (kind, started), whole, [first + stays, ["Stopped. This ended 8 processes, which held 2.0 GB of committed memory.", stays], "good", True])
+        need("With something that goes on: " + kind, tried(kind, started, ["Codex"], outcome="stopped", ended=1, commit_mb=2048),
+             [first + stays + GOES_ON, ["Stopped. This ended 1 process, which held 2.0 GB of committed memory.", stays + GOES_ON], "good", True])
+        need("It ended before: " + kind, tried(kind, started, outcome="stopped", ended=0, commit_mb=0)[1:3], [["It ended by itself just before it could be stopped.", stays], "good"])
+        need("Refused: " + kind, tried(kind, started, outcome="refused", problems=["Its status changed just now."])[1:3], [["Nothing was stopped.", "Its status changed just now."], "bad"])
+        need("Partly stopped: " + kind, tried(kind, started, outcome="partly stopped", ended=3, commit_mb=2048, problems=[late])[1:3],
+             [["Only part of it was stopped. This ended 2 processes.", late, left], "bad"])
+        need("Told to end, and still there: " + kind, tried(kind, started, outcome="partly stopped", ended=1, commit_mb=2048, problems=[late])[1:3],
+             [["It was told to end, and has not ended yet.", late, left], "bad"])
+        need("Windows refused it: " + kind, tried(kind, started, outcome="partly stopped", ended=0, commit_mb=0, problems=["node.exe: Access is denied."])[1:3],
+             [["This stop ended nothing.", "node.exe: Access is denied.", left], "bad"])
+    need("Nobody promises a list that could not be read", tried("program", still_there=None, outcome="partly stopped", ended=0, problems=[late])[1], ["It was told to end, and has not ended yet.", late, unread])
+    need("A process with nothing below it", p.evaluate("afterText({ kind: 'process', tree: [{}], others: [] })"), "The rest of its row is left alone. Whatever started it may fail, or start it again.")
+    need("What may still run", [tried("program", still_there=n, outcome="stopped", ended=1, commit_mb=2048)[1][2:] for n in (0, 2, None)],
+         [[], ["2 processes started at the last moment and may still be running."], [unread]])
+    p.evaluate("() => { api.stop = window.realStop; return load(true); }")
+
+    # One word for each figure, wherever it stands.
+    pick(p, "Fix the checkout flow")
+    facts = "(id) => Object.fromEntries([...document.querySelectorAll(id + ' dt')].map((dt) => [dt.textContent, dt.nextElementSibling.textContent]))"
+    details = p.evaluate(facts, "#details .facts")
+    p.locator("#details .main").click()
+    p.wait_for_selector("#ask[open]")
+    asked = p.evaluate(facts, "#askFacts")
+    p.click("#askCancel")
+    row = p.locator(".owners .pick").filter(has_text="Fix the checkout flow").locator("xpath=ancestor::tr")
+    heads = [text.strip(" ↓↑") for text in p.locator(".owners > thead th").all_text_contents()]
+    need("The words of the list, the details and the question", ({"Committed", "Would free"} <= set(heads), {"Committed", "Would free", "Working sets"} <= set(details), {"Committed", "Would free"} <= set(asked)), (True, True, True))
+    cells = row.locator("td, th").all_text_contents()
+    need("The same figures under the same words", [(asked[word], cells[heads.index(word)]) for word in ("Committed", "Would free")], [(details[word], details[word]) for word in ("Committed", "Would free")])
+    need("No figure is called RAM", [text for text in [*heads, *details, *details.values(), *asked, *asked.values()] if "RAM" in text], [])
+    need("What each word means", [word in p.text_content("#details") for word in ("Committed is the memory that was promised", "Would free is about how much RAM a stop gives back", "Working sets count shared pages")], [True] * 3)
+    p.click("#details .close")
+    p.mouse.move(0, 0)
 
 
 def check_lanes(p):
@@ -848,6 +1176,11 @@ def check_demo(browser, address):
     check_aim(p)
     check_combined(p)
     check_details(p)
+    check_opening(p)
+    check_programs(p)
+    check_files(p)
+    check_words(p)
+    p.click("#tab-processes")
     check_slips(p)
     check_pointer(p)
     check_listed(p)

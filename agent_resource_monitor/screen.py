@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from importlib import resources
 
-from . import REPOSITORY, __version__, capture, codex_jobs, collector, history, machine, origins, owners, sessions, stop, store, usage
+from . import REPOSITORY, __version__, capture, codex_jobs, collector, history, machine, origins, owners, paths, places, sessions, stop, store, usage
 
 FRESH_S = 3               # two requests within this time share one reading
 QUIET_MIN = 10            # close after this long without a request, not counting sleep
@@ -30,7 +30,10 @@ RECENT = 12
 JOBS_SHOWN = 8            # of each server of the Codex plugin
 FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
          **{"/" + name: (name, "text/javascript") for name in (
-             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "record.js", "settings.js", "details.js", "overview.js", "page.js")}}
+             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "record.js", "settings.js", "places.js", "details.js", "overview.js", "page.js")}}
+# What a request to open something holds, by what it wants. Anything else in it, such as a path, makes it a bad request.
+OPENS = {"folder": {"what": str, "page": str, "kind": str, "key": str}, "program": {"what": str, "page": str, "pid": int}, "data": {"what": str}}
+DESCRIBE = {"page": str, "kind": str, "key": str}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -43,7 +46,8 @@ class Monitor:
     """What the page can ask for. Knows nothing about HTTP."""
 
     def __init__(self, connect=store.connect, read=machine.read, read_sessions=sessions.read, me=None, only=None,
-                 log=lambda text: None, uss_of=None, new_id=lambda: secrets.token_hex(8), read_jobs=codex_jobs.read):
+                 log=lambda text: None, uss_of=None, new_id=lambda: secrets.token_hex(8), read_jobs=codex_jobs.read,
+                 files=None, own_files=paths.own_files):
         self.connect, self.read, self.read_sessions = connect, read, read_sessions
         self.me = os.getpid() if me is None else me
         self.log, self.new_id, self.read_jobs = log, new_id, read_jobs
@@ -55,6 +59,8 @@ class Monitor:
         self.asked = collections.OrderedDict()  # {question id: {(kind, key): identity}}
         self.dropped = collections.OrderedDict()  # {id of a page or question that is gone: {(kind, key): name}}
         self.starts = {}  # {page id: {pid: start}}, for questions about one process
+        self.shown = {}  # {page id: ({(kind, key): (folder, [pid])}, {pid: (name, path)})}, for File Explorer and descriptions
+        self.files, self.own_files = files or places.Files(), own_files
         self.latest = None  # (stop.Now, usage, time) of the newest page
         self.changes = 0  # how often a setting was changed here
         self.past = history.History()
@@ -98,7 +104,9 @@ class Monitor:
         page_id, there = self.new_id(), stop.Now(procs, rows)
         self.drawn[page_id] = {stop.ident(r): stop.identity(r, there) for r in rows if r["kind"] != "monitor"}
         while len(self.drawn) > KEPT:
-            self.starts.pop(self._drop(self.drawn))
+            old = self._drop(self.drawn)
+            self.starts.pop(old)
+            self.shown.pop(old, None)
         self.starts[page_id] = {p: r["start"] for p, r in procs.items()}
         self.latest = there, use, now
 
@@ -112,6 +120,8 @@ class Monitor:
             if r["kind"] in collector.USS_KINDS and (helpers := collector.helper_rows(procs, r, use, uss, found)):
                 row["helpers"] = helpers
             listed.append(row)
+        self.shown[page_id] = ({stop.ident(row): (row.get("folder"), [p["pid"] for p in row["tree"]]) for row in listed},
+                               {p["pid"]: (p["name"], procs[p["pid"]]["exe"]) for row in listed for p in row["tree"]})
         last = store.last_sample(con)
         page = {
             "id": page_id, "at_ms": now, "memory": m, "groups": groups,
@@ -183,6 +193,8 @@ class Monitor:
         out = {"problems": stop.problems(r, there, never_stop, self.me)}
         if not out["problems"]:
             out |= {"risks": self._risks(r, there), "cautions": stop.cautions(r, there, r["cpu"]), "others": stop.left_out(r, there)}
+        if r["kind"] == "program" and r["key"] in places.USUAL:
+            out["usual"] = places.USUAL[r["key"]]
         if r["uss"] is not None:
             out |= {"free": r["uss"], "free_estimated": bool(r["uss_estimated"])}
         if r["kind"] in ("session", "leftover"):
@@ -282,6 +294,43 @@ class Monitor:
                 stop.log(con, (kind, key), "cancelled", name=name)
         return {}
 
+    # These two take no lock. They wait for no reading, and no stop waits for them or for the drive that they ask.
+
+    def _on_page(self, page_id):
+        shown = self.shown.get(page_id)
+        if shown is None:
+            raise store.Refused("This page is too old. Refresh it and try again.")
+        return shown
+
+    def open(self, what, page=None, kind=None, key=None, pid=None):
+        """Show a folder or a program file in File Explorer. A request names what a drawn page showed, and never a path."""
+        if what == "data":
+            path = self.own_files()["folder"]
+        else:
+            rows, programs = self._on_page(page)
+            path = rows.get((kind, key), (None,))[0] if what == "folder" else programs.get(pid, (None, None))[1]
+            if not path:
+                raise store.Refused("This page showed no %s for it." % ("folder" if what == "folder" else "file"))
+        self.files.open(path, folder=what != "program")
+        return {}
+
+    def describe(self, page, kind, key):
+        """The programs of one row of a drawn page, each once: its name, where its file is, what it says it is, and its processes."""
+        rows, programs = self._on_page(page)
+        if (kind, key) not in rows:
+            raise store.Refused("This page did not show it.")
+        found = {}
+        for pid in rows[kind, key][1]:
+            name, path = programs[pid]
+            path = os.path.normpath(path) if path else ""  # Windows gives some of them with a .. inside
+            found.setdefault((name, path.lower()), (name, path, []))[2].append(pid)
+        said = iter(self.files.about([path for _, path, _ in found.values() if path]))
+        out = []
+        for name, path, pids in found.values():
+            text, why = next(said) if path else (None, None)
+            out.append({"name": name, "path": places.visible(path) or None, "text": text, "usual": None if text else places.USUAL.get(name), "why": why, "pids": pids})
+        return {"programs": out}
+
     def keep_view(self, choices):
         """Remember how the person arranged the page."""
         with contextlib.closing(self.connect()) as con:
@@ -309,7 +358,7 @@ class Monitor:
         return out
 
     def settings(self):
-        """Every setting with what a person needs to know about it."""
+        """Every setting with what a person needs to know about it, and where the tool keeps its files."""
         with contextlib.closing(self.connect()) as con:
             now = store.settings(con)
         rows = []
@@ -317,7 +366,8 @@ class Monitor:
             name, unit, text = store.SETTING_TEXT[key]
             rows.append({"key": key, "name": name, "unit": unit, "text": text, "value": now[key], "default": default,
                          "low": low, "high": high, "command_only": key in store.COMMAND_ONLY})
-        return {"numbers": rows, "never_stop": now["never_stop"], "never_stop_text": store.SETTING_TEXT["never_stop"][2]}
+        return {"numbers": rows, "never_stop": now["never_stop"], "never_stop_text": store.SETTING_TEXT["never_stop"][2],
+                "files": self.own_files()}
 
     def change_setting(self, key, value):
         if key not in store.NUMBER_SETTINGS or key in store.COMMAND_ONLY:
@@ -395,6 +445,11 @@ class Server(http.server.ThreadingHTTPServer):
         return done
 
 
+def _fits(data, shape):
+    """Whether a request holds exactly these fields, each of the right type."""
+    return shape is not None and set(data) == set(shape) and all(type(data[k]) is t for k, t in shape.items())
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version, sys_version = "agent-resource-monitor", ""
     timeout = 30
@@ -466,7 +521,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         monitor = self.server.monitor
         work = {"/api/stop": monitor.stop, "/api/ask": monitor.ask, "/api/cancel": monitor.cancel, "/api/view": monitor.keep_view,
                 "/api/setting": monitor.change_setting, "/api/never-stop": monitor.change_never_stop,
-                "/api/record": monitor.record}.get(self.path)
+                "/api/record": monitor.record,
+                "/api/open": lambda data: monitor.open(**data), "/api/describe": lambda data: monitor.describe(**data)}.get(self.path)
         if work is None:
             return self._json(404, {"error": "not found"})
         try:
@@ -476,6 +532,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.path == "/api/view":
                 args = [data]
                 if not store.valid_view(data):
+                    raise ValueError
+            elif self.path == "/api/open":
+                args = [data]
+                if not _fits(data, OPENS.get(data["what"])):
+                    raise ValueError
+            elif self.path == "/api/describe":
+                args = [data]
+                if not _fits(data, DESCRIBE):
                     raise ValueError
             elif self.path == "/api/setting":
                 args = [data["key"], data["value"]]

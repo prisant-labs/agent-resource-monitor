@@ -48,7 +48,7 @@ const list = (() => {
   // ---------- search ----------
 
   const terms = (text) => text.toLowerCase().split(/\s+/).filter(Boolean);
-  const about = (r) => [r.label, r.folder, APP[r.app], KIND[r.detail], r.kind === "session" ? "session" : "",
+  const about = (r) => [r.label, r.folder, APP[r.app], KIND[r.detail], r.usual, r.kind === "session" ? "session" : "",
     UNNAMED.includes(r.label) ? r.key.slice(0, 8) : ""]
     .filter(Boolean).join("\n").toLowerCase();
 

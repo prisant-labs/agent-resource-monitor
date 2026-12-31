@@ -84,7 +84,7 @@ function sortHead(text, by, down = true, more) {
 }
 
 // Two sessions can share a title, so the folder goes with it, and the ID where there is no title.
-const where = (t) => [t.folder, t.label === "Untitled session" ? "session " + t.key.slice(0, 8) : ""].filter(Boolean).join(" · ");
+const where = (t) => [t.folder && visible(t.folder), t.label === "Untitled session" ? "session " + t.key.slice(0, 8) : ""].filter(Boolean).join(" · ");
 
 const STATUS = { idle: "Idle", busy: "Working", waiting: "Waiting for you" };
 
@@ -128,6 +128,7 @@ function flip(set, key) {
 function subText(r) {
   if (r.kind === "session") return list.folderName(r.folder) || where(r);
   if (r.kind === "leftover") return "Leftover: " + (list.KIND[r.detail] || r.detail) + ", running for " + span(r.age_ms);
+  if (r.usual) return "Usually " + r.usual;  // a name alone proves nothing
   return r.kind === "codex" && r.detail ? "Started by " + r.detail : "";
 }
 
@@ -167,7 +168,7 @@ function drawRow({ row: r, hits }) {
   cell(started(r), true, "less"),
   cell(lastActive(r), true, list.state(r, page.idle_hours) === "long" ? "long later" : "later"),
   cell(plain(r.tree.length), true, "less"), cell(gb(r.commit), true), cell(pct(r.cpu), true),
-  cell(r.free === undefined || r.free === null ? "" : (r.free_estimated ? "~" : "") + gb(r.free), true, "less"), stopCell(r));
+  cell(r.free === undefined || r.free === null ? "" : freeText(r), true, "less"), stopCell(r));
 }
 
 const groupId = (g) => view.group + "|" + g.key;
@@ -221,6 +222,7 @@ function drawList(hold) {
   listed = page.id;  // only now, so that a Stop button never sends a newer number than its row shows
   // When its row is gone, the focus must not land on another row's button.
   if (!again(focused) && inside) $(inside === "details" && !panel ? "list" : inside).focus({ preventScroll: true });
+  askAbout();
 }
 
 // Give the keyboard focus back to the button that was drawn again.
@@ -255,6 +257,7 @@ function choose(change) {
     scrollTo(0, 0);
     if (view.tab === "history" && past) drawPast();
     if (view.tab === "settings") openSettings();
+    if (page && listed) askAbout();
     refreshIfDue();
     pastIfDue();
   }
@@ -300,7 +303,7 @@ function clock(ms, day) {
 }
 
 const causeName = (c) => c.program + (c.script ? " running " + c.script : "");
-const causeShare = (c) => whole(c.share) + (c.of === "ram" ? " of RAM" : " of the processor");
+const causeShare = (c) => whole(c.share) + (c.of === "ram" ? " of RAM in working sets" : " of the processor");
 
 function peakText(s) {
   const parts = [];
@@ -498,17 +501,52 @@ function fact(name, value) {
   return [el("dt", {}, name), el("dd", { class: "num" }, value)];
 }
 
-// What the question calls a target, and what it says about afterwards.
+// What the question calls a target, and what stays after a stop. The last text stands in the question and in the
+// result, so it has to be true before the stop and after it.
 const TARGET = {
-  session: ["this session", "Stop session"],
-  leftover: ["this leftover", "Stop leftover", "This cannot be undone. The program that started it has exited, but another one may still be using it."],
-  codex: ["Codex", "Stop Codex", "This cannot be undone. Whatever still needs Codex may start it again."],
-  browser: ["this browser", "Stop browser", "This cannot be undone. You can start it again as usual."],
-  "scripted-browser": ["this browser", "Stop browser", "This cannot be undone. The script that runs it may fail, or start it again."],
-  "claude-desktop": ["the Claude app", "Stop the app", "This cannot be undone. You can start it again as usual."],
-  program: ["this program", "Stop program", "This cannot be undone. You can start it again as usual, and some programs start again by themselves."],
-  process: ["this process", "Stop process", "This cannot be undone. Whatever started it may fail, or start it again."],
+  session: ["this session", "Stop session"],  // see `afterText`
+  leftover: ["this leftover", "Stop leftover", "The program that started it has exited. If another one still needs it, that one may fail, or start it again."],
+  codex: ["Codex", "Stop Codex", "Whatever still needs Codex may fail, or start it again."],
+  browser: ["this browser", "Stop browser", "You can start it again as usual."],
+  "scripted-browser": ["this browser", "Stop browser", "The script that runs it may fail, or start it again."],
+  "claude-desktop": ["the Claude app", "Stop the app", "You can start it again as usual."],
+  program: ["this program", "Stop program", "You can start it again as usual, and some programs start again by themselves."],
+  process: ["this process", "Stop process", "The rest of its row is left alone. Whatever started it may fail, or start it again."],
 };
+const freeText = (t) => (t.free === undefined || t.free === null ? "Not known" : (t.free_estimated ? "~" : "") + gb(t.free));
+const BELOW_IT = "What it started in the same row is stopped with it. ";
+const GOES_ON = "What was started from it and has its own row is not stopped with it. It may close by itself, or be left running.";
+
+// What stays after a stop of this target, in one place for the question and for the result.
+function afterText(t) {
+  const stays = t.kind !== "session" ? (t.kind === "process" && t.tree.length > 1 ? BELOW_IT : "") + TARGET[t.kind][2]
+    : t.started_by === "claude-desktop" ? "The conversation is kept. It stays in the list of the Claude app, and a new message there starts it again."
+    : t.started_by ? "Claude Code normally keeps the conversation, but the Claude app did not start this session. Whatever started it may fail, or start it again."
+    : "Nothing says what started this session, or whether its conversation can be continued.";
+  return t.others && t.others.length ? stays + " " + GOES_ON : stays;
+}
+
+// What came of a stop, as lines of text. A process that has not exited yet did not end, although it was told to.
+// Some can end by themselves right before the stop, and stop.py does not count them. So the text names those that the stop ended.
+const NOT_YET = " has not exited yet";  // as stop.py says it
+function resultText(t, r) {
+  const lines = [];
+  if (r.outcome === "stopped") {
+    lines.push(r.ended ? "Stopped. This ended " + many(r.ended, "process", "processes") + ", which held " + gb(r.commit_mb) + " of committed memory."
+      : "It ended by itself just before it could be stopped.", afterText(t), ...r.problems);
+  } else if (r.outcome === "partly stopped") {
+    const waits = r.problems.filter((p) => p.endsWith(NOT_YET)).length, ended = (r.ended || 0) - waits;
+    lines.push(ended > 0 ? "Only part of it was stopped. This ended " + many(ended, "process", "processes") + "."
+      : waits ? "It was told to end, and has not ended yet." : "This stop ended nothing.",
+      ...r.problems);
+    if (r.still_there !== null) lines.push("The next reading shows what is left of it.");
+  } else {
+    lines.push("Nothing was stopped.", ...r.problems);
+  }
+  if (r.still_there) lines.push(many(r.still_there, "process", "processes") + " started at the last moment and may still be running.");
+  if (r.still_there === null) lines.push("This PC could not be read afterwards, so anything it started at the last moment was not checked.");
+  return lines;
+}
 let wanted = 0;  // the newest question about one process, because its answer takes a moment
 
 async function askPart(pid) {
@@ -530,11 +568,11 @@ function ask(t, drawn) {
   const session = t.kind === "session", never = t.problems.length > 0;
   $("askTitle").textContent = never ? "This cannot be stopped" : "Stop " + TARGET[t.kind][0] + "?";
   $("askWhat").textContent = t.label + (t.pid ? ", number " + t.pid : "");
-  $("askWhere").textContent = t.part_of ? "Part of " + [t.part_of, t.folder].filter(Boolean).join(", ") : where(t);
+  $("askWhere").textContent = t.part_of ? "Part of " + [t.part_of, t.folder && visible(t.folder)].filter(Boolean).join(", ") : where(t);
   $("askWhere").hidden = !$("askWhere").textContent;
   $("askFacts").hidden = !t.tree.length;
   $("askFacts").replaceChildren(
-    ...(typeof t.free === "number" ? fact("Would free", (t.free_estimated ? "about " : "") + gb(t.free) + " of RAM") : []),
+    ...(typeof t.free === "number" ? fact("Would free", freeText(t)) : []),
     ...fact("Committed", gb(t.commit)),
     ...fact("Processes", String(t.tree.length)),
     ...(session && t.idle_ms !== null ? fact("Idle for", span(t.idle_ms)) : fact("Running for", span(t.age_ms))));
@@ -547,9 +585,7 @@ function ask(t, drawn) {
   $("askSure").checked = false;
   $("askSure").disabled = false;
   $("askAfter").hidden = never;
-  $("askAfter").textContent = !session ? TARGET[t.kind][2] : t.started_by === "claude-desktop" ? "The conversation is kept. It stays in the Claude app, and a new message starts it again."
-      : !t.started_by ? "Nothing says what started this session, or whether its conversation can be continued."
-      : "The conversation is kept, but this session was not started by the Claude app. Whatever started it will see it end.";
+  $("askAfter").textContent = never ? "" : (session ? "" : "This cannot be undone. ") + afterText(t);
   const [summary, tree] = $("askTree").children;
   summary.textContent = "Show the " + many(t.tree.length, "process", "processes") + " that will end" +
     (risky && t.risks.some((r) => r.code !== "below") ? ", with whatever they start " +
@@ -565,7 +601,7 @@ function ask(t, drawn) {
   $("askOthers").firstElementChild.textContent = "Show what goes on (" + plain(others.length) + ")";
   $("askOthers").lastElementChild.replaceChildren(...others.map((name) => el("div", {}, name)));
   $("askOthers").open = false;
-  $("askOthers").hidden = $("askGoesOn").hidden = !others.length;
+  $("askOthers").hidden = !others.length;
   $("askResult").replaceChildren();
   $("askGo").textContent = TARGET[t.kind][1];
   $("askGo").hidden = never;
@@ -586,16 +622,8 @@ async function go() {
   let lines, bad = true;
   try {
     const r = await api.stop(id, target, target.risks.map((r) => r.code));
-    if (r.outcome === "stopped") {
-      bad = false;
-      lines = ["Stopped. " + many(r.ended, "process", "processes") + " ended, which held " + gb(r.commit_mb) + " of committed memory.", ...r.problems];
-    } else if (r.outcome === "partly stopped") {
-      lines = ["Only part of it was stopped.", ...r.problems];
-    } else {
-      lines = ["Nothing was stopped.", ...r.problems];
-    }
-    if (r.still_there) lines.push(many(r.still_there, "process", "processes") + " started at the last moment and may still be running.");
-    if (r.still_there === null) lines.push("This PC could not be read afterwards, so anything it started at the last moment was not checked.");
+    bad = r.outcome !== "stopped";
+    lines = resultText(target, r);
   } catch (e) {
     lines = [e.closed ? "The monitor closed before it answered. Open the screen again to see what happened." : e.message];
   }
@@ -606,7 +634,7 @@ async function go() {
   }
   $("askResult").replaceChildren(...lines.map((text, i) => el("p", { class: (bad ? "bad" : "good") + (i ? " more" : "") }, text)));
   $("askGo").hidden = true;
-  $("askTree").hidden = $("askOthers").hidden = $("askGoesOn").hidden = $("askRisks").hidden = true;
+  $("askTree").hidden = $("askOthers").hidden = $("askRisks").hidden = $("askAfter").hidden = true;  // the result says what stays
   $("askCancel").textContent = "Close";
   $("askCancel").disabled = false;
   $("askCancel").focus();
@@ -620,7 +648,7 @@ function closed_question() {
   if (was.answered || missed) {
     missed = false;
     load(false);
-  }
+  } else if (drawWaits) drawAgain();
 }
 
 $("askGo").addEventListener("click", go);

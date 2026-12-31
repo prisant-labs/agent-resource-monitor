@@ -83,15 +83,15 @@ function drawDetails(hits) {
   if (!r) return [top(""), el("p", {}, "This is not running any more.")];
   const status = r.kind === "session" ? "Claude session, " + (STATUS[r.status] || "status not known").toLowerCase() + (r.idle_ms ? " for " + span(r.idle_ms) : "") : subText(r);
   const facts = [["Committed", gb(r.commit)], ["Processor", pct(r.cpu)], ["Working sets", gb(r.ram)],
-    ["Would free", r.free === undefined || r.free === null ? "Not known" : (r.free_estimated ? "~" : "") + gb(r.free) + " of RAM"],
+    ["Would free", freeText(r)],
     ["Started", started(r)], ["Last active", lastActive(r)]];
   return [top(status),
     r.problems.length ? el("ul", { class: "cautions" }, ...r.problems.map((p) => el("li", {}, p))) : stopButton(r, "part"),
     el("dl", { class: "facts" }, ...facts.map(([name, value]) => el("div", { title: name === "Last active" ? ACTIVE_NOTE : null }, el("dt", {}, name), el("dd", { class: "num" }, value)))),
-    where(r) ? el("p", { class: "where" }, where(r)) : null,
+    drawFolder(r),
     r.kind === "leftover" ? el("p", { class: "note" }, LEFTOVER) : null,
-    el("p", { class: "note" }, "Working sets count shared pages in each process."),
-    rowCharts(r, list.id(r)), ...(r.helpers ? drawHelpers(r.helpers) : []), ...drawProcesses(r, hits)];
+    el("p", { class: "note" }, "Committed is the memory that was promised to these processes. Would free is about how much RAM a stop gives back. Working sets count shared pages in each process."),
+    rowCharts(r, list.id(r)), ...(r.helpers ? drawHelpers(r.helpers) : []), ...drawPrograms(r), ...drawProcesses(r, hits)];
 }
 
 // ---------- choosing a row ----------
@@ -99,6 +99,7 @@ function drawDetails(hits) {
 function select(r) {
   chosen = asChosen(r);
   allOf = "";
+  toldOf = null;
   steady(() => drawList(true));
   $("details").scrollTop = 0;
 }
@@ -181,8 +182,8 @@ document.documentElement.addEventListener("pointerleave", (e) => {
   aimed = "";
 });
 // It lies over the page, so that it moves nothing.
-function hint() {
-  $("hint").textContent = "Nothing was asked. Move the mouse onto the button first.";
+function hint(text) {
+  $("hint").textContent = text;
   clearTimeout(hinting);
   hinting = setTimeout(() => { $("hint").textContent = ""; }, 4000);
 }
@@ -194,6 +195,6 @@ for (const type of ["mousedown", "click"]) {
     if (!name || !e.detail || (e.detail === 1 && name === aimed)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (type === "click" && e.detail === 1) hint();
+    if (type === "click" && e.detail === 1) hint("Nothing was asked. Move the mouse onto the button first.");
   }, true);
 }

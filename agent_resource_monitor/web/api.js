@@ -12,20 +12,23 @@ const api = (() => {
   }
   const token = given || sessionStorage.getItem("token") || "";
 
-  async function ask(path, body) {
-    const options = { headers: { "X-Monitor-Token": token } };
+  // `until` ends a request that takes too long. A browser has few connections to one server, and a stop needs one.
+  async function ask(path, body, until) {
+    const options = { headers: { "X-Monitor-Token": token }, signal: until };
     if (body) {
       options.method = "POST";
       options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(body);
     }
-    let answer;
+    let answer, data;
     try {
       answer = await fetch(path, options);
-    } catch {
+      data = await answer.json();
+    } catch (e) {
+      if (until && until.aborted) throw Object.assign(new Error("It took too long."), { late: true });
+      if (answer) throw e;
       throw Object.assign(new Error("closed"), { closed: true });
     }
-    const data = await answer.json();
     if (answer.status === 403) throw new Error("This page has no access. Open the screen again from the command line.");
     if (!answer.ok) throw new Error(data.error || "The request failed.");
     return data;
@@ -42,6 +45,8 @@ const api = (() => {
     lines: () => ask("/api/lines"),
     recording: () => ask("/api/record"),
     record: (what, id) => ask("/api/record", { do: what, id }),
+    open: (what, until) => ask("/api/open", what, until),
+    describe: (page, target, until) => ask("/api/describe", { page, kind: target.kind, key: target.key }, until),
     settings: () => ask("/api/settings"),
     setting: (key, value) => ask("/api/setting", { key, value }),
     neverStop: (add, word, confirm) => ask("/api/never-stop", { add, word, confirm }),

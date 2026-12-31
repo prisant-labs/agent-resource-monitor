@@ -19,6 +19,8 @@ const gb = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb > 0 && mb <
 const pct = (v) => (v === null ? "–" : v.toFixed(1) + "%");
 const plain = (n) => n.toLocaleString("en-US");
 const many = (n, one, more) => n + " " + (n === 1 ? one : more || one + "s");
+// A folder as a person may read it: characters that change how the text around them looks are marked, as places.visible does it.
+const visible = (path) => path.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Me}\p{Zl}\p{Zp}]|(?<=\p{Mn}{2})\p{Mn}/gu, "\ufffd");
 
 function span(ms) {
   if (ms === null || ms === undefined) return "–";

@@ -281,7 +281,17 @@ tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .lane
 .details .facts { grid-template-columns: 1fr 1fr; margin: 16px 0; }
 .details .facts dd { font-size: 15px; }
 .details .cautions { list-style: none; padding: 10px 14px; }
-.details .where { margin-bottom: 8px; }
+.place { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 4px 12px; margin-bottom: 10px; }
+.place .where { flex: 1 1 180px; margin: 3px 0 0; }
+.programs { list-style: none; margin: 0 0 8px; padding: 0; border: 1px solid var(--line-soft); border-radius: 6px; font-size: 13.5px; }
+.programs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 7px 10px; overflow-wrap: anywhere; }
+.programs li + li { border-top: 1px solid var(--line-soft); }
+.programs li > * { grid-column: 1; }
+.path, .where { white-space: pre-wrap; }  /* two spaces in a path are not one */
+.programs li > .btn { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+.programs li > .told { grid-column: 1 / -1; }
+.programs .title .sub { font-weight: 400; }
+.told { flex-basis: 100%; margin: 0; color: var(--critical-ink); font-size: 13.5px; }
 .details .duo { margin-top: 14px; }
 .details .procs { border: 0; }
 .details .procs th, .details .procs td { padding: 4px 8px; }
@@ -604,6 +614,10 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
       <button class="btn small" type="submit">Add</button>
     </form>
     <p class="note" id="wordsNow"></p>
+    <h3>Files of this tool</h3>
+    <p class="note">The history, these settings and the log are in one folder. The database holds session titles and folder names, so treat the folder as private. The log says why something failed.</p>
+    <ul class="words" id="files"></ul>
+    <button class="btn small" type="button" id="openData">Open folder in File Explorer</button>
   </section>
 
   <section class="page" id="about" role="tabpanel" aria-labelledby="tab-about" hidden>
@@ -638,7 +652,6 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
     <ul class="cautions" id="askCautions"></ul>
     <p id="askAfter"></p>
     <details id="askTree"><summary></summary><div class="tree"></div></details>
-    <p id="askGoesOn">What was started from it and has its own row is not ended here. It may close by itself, or be left running.</p>
     <details id="askOthers"><summary></summary><div class="tree"></div></details>
     <div id="askResult" role="status"></div>
   </div>
@@ -861,6 +874,13 @@ const sample = (data, clock) => {
     return { ...out, at_ms, recorder: { ...out.recorder, last_ms: at_ms - (data.page.at_ms - data.page.recorder.last_ms) } };
   }
 
+  // What the programs of a row are, each once, from what is running now.
+  function described(row) {
+    const found = new Map();
+    for (const { pid } of row.tree) found.set(data.program_of[pid], [...(found.get(data.program_of[pid]) || []), pid]);
+    return { programs: [...found].map(([i, pids]) => ({ ...data.programs[i], pids })) };
+  }
+
   // The recording is always the same one. Its seconds appear one after the other.
   const took = { id: 0, state: "none", begun: 0 };
   function recorded() {
@@ -898,6 +918,8 @@ const sample = (data, clock) => {
       if (what === "cancel" && recorded().state === "running") took.state = "cancelled";
       return recorded();
     },
+    open: async () => refuse(data.opens_nothing),
+    describe: async (_, target) => copy(described(rows.find((r) => id(r) === id(target)) || refuse("This page did not show it."))),
     settings: async () => copy(settings),
     setting: async (key, value) => {
       const s = settings.numbers.find((n) => n.key === key);
@@ -981,22 +1003,22 @@ const api = sample({"version":"0.7.0.dev0",
 {"kind":"codex","key":"7408-134418977000000000","label":"Codex","detail":"powershell.exe","app":"codex","commit":298,"ram":184.8,"cpu":0.2144,"age_ms":7920000,"tree":[{"pid":7408,"name":"codex.exe","what":"","commit":240,"cpu":0.2144,"depth":0},{"pid":7424,"name":"uvx.exe","what":"mcp-server-git","commit":6,"cpu":0.0,"depth":1},{"pid":7440,"name":"python.exe","what":"","commit":52,"cpu":0.0,"depth":2}],"problems":[],"risks":[{"code":"codex","text":"This tool cannot see whether Codex is working. Any task that is running ends."}],"cautions":[],"free":133,"free_estimated":true,"helpers":[{"name":"Codex itself","copies":1,"procs":1,"ram":148.8,"commit":240,"uss":107.1,"uss_estimated":0,"cpu":0.2144,"oldest":1797424100000,"newest":1797424100000,"package":false,"launchers":0,"browsers":0,"launcher_commit":0,"browser_commit":0,"active":1,"quiet":0,"unknown":0},{"name":"mcp-server-git","copies":1,"procs":2,"ram":36,"commit":58,"uss":25.9,"uss_estimated":1,"cpu":0.0,"oldest":1797424460000,"newest":1797424460000,"package":true,"launchers":1,"browsers":0,"launcher_commit":6,"browser_commit":0,"active":0,"quiet":1,"unknown":0}]},
 {"kind":"claude-desktop","key":"","label":"Claude desktop app","detail":null,"app":"claude","commit":1398,"ram":866.8,"cpu":1.1298,"age_ms":266400000,"tree":[{"pid":3176,"name":"claude.exe","what":"","commit":330,"cpu":0.4631,"depth":0},{"pid":3260,"name":"claude.exe","what":"","commit":170,"cpu":0.1872,"depth":1},{"pid":3248,"name":"claude.exe","what":"","commit":640,"cpu":0.1842,"depth":1},{"pid":3216,"name":"claude.exe","what":"","commit":48,"cpu":0.1436,"depth":1},{"pid":3188,"name":"claude.exe","what":"","commit":210,"cpu":0.1516,"depth":1}],"problems":[],"risks":[{"code":"unsaved","text":"It ends at once, without being asked to close. Unsaved work is lost, and this tool cannot see whether there is any."},{"code":"below"}],"cautions":[]},
 {"kind":"scripted-browser","key":"chrome.exe","label":"Google Chrome, run by a script","detail":null,"app":"browsers","commit":397,"ram":246.1,"cpu":1.435,"age_ms":864000,"tree":[{"pid":7092,"name":"chrome.exe","what":"","commit":205,"cpu":0.4722,"depth":0},{"pid":7060,"name":"chrome.exe","what":"","commit":118,"cpu":0.3466,"depth":0},{"pid":7072,"name":"chrome.exe","what":"","commit":74,"cpu":0.6162,"depth":0}],"problems":[],"risks":[{"code":"unsaved","text":"It ends at once, without being asked to close. Unsaved work is lost, and this tool cannot see whether there is any."}],"cautions":["A running script or session may still be using it."]},
-{"kind":"program","key":"system","label":"system","detail":null,"app":"other","commit":0.2,"ram":0.18,"cpu":0.3302,"age_ms":784800000,"tree":[{"pid":4,"name":"system","what":"","commit":0.2,"cpu":0.3302,"depth":0}],"problems":["Windows protects it, or it is not yours."]},
+{"kind":"program","key":"system","label":"system","detail":null,"app":"other","commit":0.2,"ram":0.18,"cpu":0.3302,"age_ms":784800000,"tree":[{"pid":4,"name":"system","what":"","commit":0.2,"cpu":0.3302,"depth":0}],"problems":["Windows protects it, or it is not yours."],"usual":"the core of Windows, with its drivers"},
 {"kind":"program","key":"explorer.exe","label":"explorer.exe","detail":null,"app":"other","commit":212,"ram":131.4,"cpu":0.1962,"age_ms":781200000,"tree":[{"pid":1008,"name":"explorer.exe","what":"","commit":212,"cpu":0.1962,"depth":0}],"problems":["This monitor runs inside it.","It is part of Windows."]},
-{"kind":"program","key":"services.exe","label":"services.exe","detail":null,"app":"other","commit":12,"ram":7.44,"cpu":0.0,"age_ms":781200000,"tree":[{"pid":1040,"name":"services.exe","what":"","commit":12,"cpu":0.0,"depth":0}],"problems":["Windows protects it, or it is not yours."]},
-{"kind":"program","key":"svchost.exe","label":"svchost.exe","detail":null,"app":"other","commit":930.2,"ram":576.7,"cpu":0.8886,"age_ms":781200000,"tree":[{"pid":1908,"name":"svchost.exe","what":"","commit":37.5,"cpu":0.0236,"depth":0},{"pid":1412,"name":"svchost.exe","what":"","commit":36.8,"cpu":0.017,"depth":0},{"pid":1504,"name":"svchost.exe","what":"","commit":36.6,"cpu":0.0159,"depth":0},{"pid":1928,"name":"svchost.exe","what":"","commit":36.3,"cpu":0.0187,"depth":0},{"pid":1740,"name":"svchost.exe","what":"","commit":35.4,"cpu":0.0153,"depth":0},{"pid":1872,"name":"svchost.exe","what":"","commit":33.9,"cpu":0.0209,"depth":0},{"pid":1120,"name":"svchost.exe","what":"","commit":32.8,"cpu":0.0231,"depth":0},{"pid":1264,"name":"svchost.exe","what":"","commit":32.1,"cpu":0.0152,"depth":0},{"pid":1820,"name":"svchost.exe","what":"","commit":30.6,"cpu":0.0174,"depth":0},{"pid":1176,"name":"svchost.exe","what":"","commit":30.2,"cpu":0.0226,"depth":0},{"pid":1432,"name":"svchost.exe","what":"","commit":29.7,"cpu":0.0141,"depth":0},{"pid":1748,"name":"svchost.exe","what":"","commit":28.8,"cpu":0.0142,"depth":0},{"pid":1200,"name":"svchost.exe","what":"","commit":28.4,"cpu":0.0179,"depth":0},{"pid":1648,"name":"svchost.exe","what":"","commit":27.6,"cpu":0.0205,"depth":0},{"pid":1360,"name":"svchost.exe","what":"","commit":27.3,"cpu":0.0221,"depth":0},{"pid":1124,"name":"svchost.exe","what":"","commit":24.6,"cpu":0.0153,"depth":0},{"pid":1128,"name":"svchost.exe","what":"","commit":24.2,"cpu":0.0169,"depth":0},{"pid":1736,"name":"svchost.exe","what":"","commit":23.5,"cpu":0.0154,"depth":0},{"pid":1240,"name":"svchost.exe","what":"","commit":23.2,"cpu":0.0246,"depth":0},{"pid":1948,"name":"svchost.exe","what":"","commit":23,"cpu":0.0152,"depth":0},{"pid":1616,"name":"svchost.exe","what":"","commit":23,"cpu":0.0195,"depth":0},{"pid":1108,"name":"svchost.exe","what":"","commit":21.5,"cpu":0.0205,"depth":0},{"pid":1904,"name":"svchost.exe","what":"","commit":20.3,"cpu":0.0195,"depth":0},{"pid":1332,"name":"svchost.exe","what":"","commit":20,"cpu":0.0157,"depth":0},{"pid":1384,"name":"svchost.exe","what":"","commit":19.3,"cpu":0.017,"depth":0},{"pid":1148,"name":"svchost.exe","what":"","commit":19.2,"cpu":0.0141,"depth":0},{"pid":1572,"name":"svchost.exe","what":"","commit":18.6,"cpu":0.0184,"depth":0},{"pid":1672,"name":"svchost.exe","what":"","commit":18.6,"cpu":0.0168,"depth":0},{"pid":1628,"name":"svchost.exe","what":"","commit":16.8,"cpu":0.0247,"depth":0},{"pid":1472,"name":"svchost.exe","what":"","commit":15.3,"cpu":0.0178,"depth":0},{"pid":1456,"name":"svchost.exe","what":"","commit":13.3,"cpu":0.0223,"depth":0},{"pid":1836,"name":"svchost.exe","what":"","commit":11.9,"cpu":0.0239,"depth":0},{"pid":1916,"name":"svchost.exe","what":"","commit":10.9,"cpu":0.0181,"depth":0},{"pid":1812,"name":"svchost.exe","what":"","commit":10.8,"cpu":0.0247,"depth":0},{"pid":1608,"name":"svchost.exe","what":"","commit":10.6,"cpu":0.0229,"depth":0},{"pid":1076,"name":"svchost.exe","what":"","commit":10.2,"cpu":0.0165,"depth":0},{"pid":1708,"name":"svchost.exe","what":"","commit":10,"cpu":0.0159,"depth":0},{"pid":1760,"name":"svchost.exe","what":"","commit":9.37,"cpu":0.0232,"depth":0},{"pid":1536,"name":"svchost.exe","what":"","commit":9.19,"cpu":0.0259,"depth":0},{"pid":1460,"name":"svchost.exe","what":"","commit":7.86,"cpu":0.0159,"depth":0},{"pid":1296,"name":"svchost.exe","what":"","commit":7.61,"cpu":0.0182,"depth":0},{"pid":1416,"name":"svchost.exe","what":"","commit":6.55,"cpu":0.0226,"depth":0},{"pid":1368,"name":"svchost.exe","what":"","commit":4.88,"cpu":0.026,"depth":0},{"pid":1420,"name":"svchost.exe","what":"","commit":4.57,"cpu":0.0217,"depth":0},{"pid":1228,"name":"svchost.exe","what":"","commit":4.14,"cpu":0.0222,"depth":0},{"pid":1780,"name":"svchost.exe","what":"","commit":3.25,"cpu":0.0187,"depth":0}],"problems":["It is part of Windows."]},
-{"kind":"program","key":"csrss.exe","label":"csrss.exe","detail":null,"app":"other","commit":4,"ram":2.48,"cpu":0.0,"age_ms":781200000,"tree":[{"pid":1960,"name":"csrss.exe","what":"","commit":4,"cpu":0.0,"depth":0}],"problems":["Windows protects it, or it is not yours."]},
-{"kind":"program","key":"dwm.exe","label":"dwm.exe","detail":null,"app":"other","commit":190,"ram":117.8,"cpu":0.7498,"age_ms":781200000,"tree":[{"pid":1992,"name":"dwm.exe","what":"","commit":190,"cpu":0.7498,"depth":0}],"problems":["It is part of Windows."]},
-{"kind":"program","key":"msmpeng.exe","label":"msmpeng.exe","detail":null,"app":"other","commit":402,"ram":249.2,"cpu":0.7875,"age_ms":781200000,"tree":[{"pid":2008,"name":"msmpeng.exe","what":"","commit":402,"cpu":0.7875,"depth":0}],"problems":["Windows protects it, or it is not yours."]},
-{"kind":"program","key":"searchindexer.exe","label":"searchindexer.exe","detail":null,"app":"other","commit":96,"ram":59.5,"cpu":0.0801,"age_ms":781200000,"tree":[{"pid":2036,"name":"searchindexer.exe","what":"","commit":96,"cpu":0.0801,"depth":0}],"problems":["It is part of Windows."]},
-{"kind":"program","key":"vmmem","label":"vmmem","detail":null,"app":"other","commit":2240,"ram":1389,"cpu":0.882,"age_ms":187200000,"tree":[{"pid":2064,"name":"vmmem","what":"","commit":2240,"cpu":0.882,"depth":0}],"problems":["Windows protects it, or it is not yours."]},
+{"kind":"program","key":"services.exe","label":"services.exe","detail":null,"app":"other","commit":12,"ram":7.44,"cpu":0.0,"age_ms":781200000,"tree":[{"pid":1040,"name":"services.exe","what":"","commit":12,"cpu":0.0,"depth":0}],"problems":["Windows protects it, or it is not yours."],"usual":"the part of Windows that starts and stops services"},
+{"kind":"program","key":"svchost.exe","label":"svchost.exe","detail":null,"app":"other","commit":930.2,"ram":576.7,"cpu":0.8886,"age_ms":781200000,"tree":[{"pid":1908,"name":"svchost.exe","what":"","commit":37.5,"cpu":0.0236,"depth":0},{"pid":1412,"name":"svchost.exe","what":"","commit":36.8,"cpu":0.017,"depth":0},{"pid":1504,"name":"svchost.exe","what":"","commit":36.6,"cpu":0.0159,"depth":0},{"pid":1928,"name":"svchost.exe","what":"","commit":36.3,"cpu":0.0187,"depth":0},{"pid":1740,"name":"svchost.exe","what":"","commit":35.4,"cpu":0.0153,"depth":0},{"pid":1872,"name":"svchost.exe","what":"","commit":33.9,"cpu":0.0209,"depth":0},{"pid":1120,"name":"svchost.exe","what":"","commit":32.8,"cpu":0.0231,"depth":0},{"pid":1264,"name":"svchost.exe","what":"","commit":32.1,"cpu":0.0152,"depth":0},{"pid":1820,"name":"svchost.exe","what":"","commit":30.6,"cpu":0.0174,"depth":0},{"pid":1176,"name":"svchost.exe","what":"","commit":30.2,"cpu":0.0226,"depth":0},{"pid":1432,"name":"svchost.exe","what":"","commit":29.7,"cpu":0.0141,"depth":0},{"pid":1748,"name":"svchost.exe","what":"","commit":28.8,"cpu":0.0142,"depth":0},{"pid":1200,"name":"svchost.exe","what":"","commit":28.4,"cpu":0.0179,"depth":0},{"pid":1648,"name":"svchost.exe","what":"","commit":27.6,"cpu":0.0205,"depth":0},{"pid":1360,"name":"svchost.exe","what":"","commit":27.3,"cpu":0.0221,"depth":0},{"pid":1124,"name":"svchost.exe","what":"","commit":24.6,"cpu":0.0153,"depth":0},{"pid":1128,"name":"svchost.exe","what":"","commit":24.2,"cpu":0.0169,"depth":0},{"pid":1736,"name":"svchost.exe","what":"","commit":23.5,"cpu":0.0154,"depth":0},{"pid":1240,"name":"svchost.exe","what":"","commit":23.2,"cpu":0.0246,"depth":0},{"pid":1948,"name":"svchost.exe","what":"","commit":23,"cpu":0.0152,"depth":0},{"pid":1616,"name":"svchost.exe","what":"","commit":23,"cpu":0.0195,"depth":0},{"pid":1108,"name":"svchost.exe","what":"","commit":21.5,"cpu":0.0205,"depth":0},{"pid":1904,"name":"svchost.exe","what":"","commit":20.3,"cpu":0.0195,"depth":0},{"pid":1332,"name":"svchost.exe","what":"","commit":20,"cpu":0.0157,"depth":0},{"pid":1384,"name":"svchost.exe","what":"","commit":19.3,"cpu":0.017,"depth":0},{"pid":1148,"name":"svchost.exe","what":"","commit":19.2,"cpu":0.0141,"depth":0},{"pid":1572,"name":"svchost.exe","what":"","commit":18.6,"cpu":0.0184,"depth":0},{"pid":1672,"name":"svchost.exe","what":"","commit":18.6,"cpu":0.0168,"depth":0},{"pid":1628,"name":"svchost.exe","what":"","commit":16.8,"cpu":0.0247,"depth":0},{"pid":1472,"name":"svchost.exe","what":"","commit":15.3,"cpu":0.0178,"depth":0},{"pid":1456,"name":"svchost.exe","what":"","commit":13.3,"cpu":0.0223,"depth":0},{"pid":1836,"name":"svchost.exe","what":"","commit":11.9,"cpu":0.0239,"depth":0},{"pid":1916,"name":"svchost.exe","what":"","commit":10.9,"cpu":0.0181,"depth":0},{"pid":1812,"name":"svchost.exe","what":"","commit":10.8,"cpu":0.0247,"depth":0},{"pid":1608,"name":"svchost.exe","what":"","commit":10.6,"cpu":0.0229,"depth":0},{"pid":1076,"name":"svchost.exe","what":"","commit":10.2,"cpu":0.0165,"depth":0},{"pid":1708,"name":"svchost.exe","what":"","commit":10,"cpu":0.0159,"depth":0},{"pid":1760,"name":"svchost.exe","what":"","commit":9.37,"cpu":0.0232,"depth":0},{"pid":1536,"name":"svchost.exe","what":"","commit":9.19,"cpu":0.0259,"depth":0},{"pid":1460,"name":"svchost.exe","what":"","commit":7.86,"cpu":0.0159,"depth":0},{"pid":1296,"name":"svchost.exe","what":"","commit":7.61,"cpu":0.0182,"depth":0},{"pid":1416,"name":"svchost.exe","what":"","commit":6.55,"cpu":0.0226,"depth":0},{"pid":1368,"name":"svchost.exe","what":"","commit":4.88,"cpu":0.026,"depth":0},{"pid":1420,"name":"svchost.exe","what":"","commit":4.57,"cpu":0.0217,"depth":0},{"pid":1228,"name":"svchost.exe","what":"","commit":4.14,"cpu":0.0222,"depth":0},{"pid":1780,"name":"svchost.exe","what":"","commit":3.25,"cpu":0.0187,"depth":0}],"problems":["It is part of Windows."],"usual":"a service of Windows. Many of them run under this name"},
+{"kind":"program","key":"csrss.exe","label":"csrss.exe","detail":null,"app":"other","commit":4,"ram":2.48,"cpu":0.0,"age_ms":781200000,"tree":[{"pid":1960,"name":"csrss.exe","what":"","commit":4,"cpu":0.0,"depth":0}],"problems":["Windows protects it, or it is not yours."],"usual":"a core part of Windows that every session needs"},
+{"kind":"program","key":"dwm.exe","label":"dwm.exe","detail":null,"app":"other","commit":190,"ram":117.8,"cpu":0.7498,"age_ms":781200000,"tree":[{"pid":1992,"name":"dwm.exe","what":"","commit":190,"cpu":0.7498,"depth":0}],"problems":["It is part of Windows."],"usual":"the part of Windows that draws all windows on the screen"},
+{"kind":"program","key":"msmpeng.exe","label":"msmpeng.exe","detail":null,"app":"other","commit":402,"ram":249.2,"cpu":0.7875,"age_ms":781200000,"tree":[{"pid":2008,"name":"msmpeng.exe","what":"","commit":402,"cpu":0.7875,"depth":0}],"problems":["Windows protects it, or it is not yours."],"usual":"Windows Defender, the virus protection of Windows"},
+{"kind":"program","key":"searchindexer.exe","label":"searchindexer.exe","detail":null,"app":"other","commit":96,"ram":59.5,"cpu":0.0801,"age_ms":781200000,"tree":[{"pid":2036,"name":"searchindexer.exe","what":"","commit":96,"cpu":0.0801,"depth":0}],"problems":["It is part of Windows."],"usual":"the search index of Windows"},
+{"kind":"program","key":"vmmem","label":"vmmem","detail":null,"app":"other","commit":2240,"ram":1389,"cpu":0.882,"age_ms":187200000,"tree":[{"pid":2064,"name":"vmmem","what":"","commit":2240,"cpu":0.882,"depth":0}],"problems":["Windows protects it, or it is not yours."],"usual":"the memory of a virtual machine, such as Linux in Windows or Docker"},
 {"kind":"program","key":"runtimebroker.exe","label":"runtimebroker.exe","detail":null,"app":"other","commit":14,"ram":8.68,"cpu":0.0,"age_ms":781200000,"tree":[{"pid":2072,"name":"runtimebroker.exe","what":"","commit":14,"cpu":0.0,"depth":0}],"problems":["It is part of Windows."]},
 {"kind":"program","key":"taskhostw.exe","label":"taskhostw.exe","detail":null,"app":"other","commit":16,"ram":9.92,"cpu":0.0,"age_ms":781200000,"tree":[{"pid":2080,"name":"taskhostw.exe","what":"","commit":16,"cpu":0.0,"depth":0}],"problems":["It is part of Windows."]},
 {"kind":"program","key":"sihost.exe","label":"sihost.exe","detail":null,"app":"other","commit":13,"ram":8.06,"cpu":0.0,"age_ms":781200000,"tree":[{"pid":2108,"name":"sihost.exe","what":"","commit":13,"cpu":0.0,"depth":0}],"problems":["It is part of Windows."]},
 {"kind":"program","key":"ctfmon.exe","label":"ctfmon.exe","detail":null,"app":"other","commit":18,"ram":11.2,"cpu":0.0,"age_ms":781200000,"tree":[{"pid":2124,"name":"ctfmon.exe","what":"","commit":18,"cpu":0.0,"depth":0}],"problems":["It is part of Windows."]},
 {"kind":"program","key":"spoolsv.exe","label":"spoolsv.exe","detail":null,"app":"other","commit":11,"ram":6.82,"cpu":0.0,"age_ms":781200000,"tree":[{"pid":2136,"name":"spoolsv.exe","what":"","commit":11,"cpu":0.0,"depth":0}],"problems":["It is part of Windows."]},
-{"kind":"program","key":"audiodg.exe","label":"audiodg.exe","detail":null,"app":"other","commit":21,"ram":13,"cpu":0.242,"age_ms":781200000,"tree":[{"pid":2172,"name":"audiodg.exe","what":"","commit":21,"cpu":0.242,"depth":0}],"problems":["It is part of Windows."]},
-{"kind":"program","key":"fontdrvhost.exe","label":"fontdrvhost.exe","detail":null,"app":"other","commit":7,"ram":4.34,"cpu":0.0,"age_ms":781200000,"tree":[{"pid":2204,"name":"fontdrvhost.exe","what":"","commit":7,"cpu":0.0,"depth":0}],"problems":["It is part of Windows."]},
+{"kind":"program","key":"audiodg.exe","label":"audiodg.exe","detail":null,"app":"other","commit":21,"ram":13,"cpu":0.242,"age_ms":781200000,"tree":[{"pid":2172,"name":"audiodg.exe","what":"","commit":21,"cpu":0.242,"depth":0}],"problems":["It is part of Windows."],"usual":"the sound of Windows"},
+{"kind":"program","key":"fontdrvhost.exe","label":"fontdrvhost.exe","detail":null,"app":"other","commit":7,"ram":4.34,"cpu":0.0,"age_ms":781200000,"tree":[{"pid":2204,"name":"fontdrvhost.exe","what":"","commit":7,"cpu":0.0,"depth":0}],"problems":["It is part of Windows."],"usual":"the part of Windows that reads fonts"},
 {"kind":"program","key":"code.exe","label":"code.exe","detail":null,"app":"other","commit":2465,"ram":1528,"cpu":2.2728,"age_ms":107632342,"tree":[{"pid":2288,"name":"code.exe","what":"","commit":880,"cpu":0.3643,"depth":0},{"pid":2252,"name":"code.exe","what":"","commit":540,"cpu":0.3531,"depth":0},{"pid":2312,"name":"code.exe","what":"","commit":420,"cpu":0.2954,"depth":0},{"pid":2236,"name":"code.exe","what":"","commit":310,"cpu":0.3107,"depth":0},{"pid":2324,"name":"code.exe","what":"","commit":160,"cpu":0.3516,"depth":0},{"pid":2332,"name":"code.exe","what":"","commit":95,"cpu":0.2941,"depth":0},{"pid":2352,"name":"code.exe","what":"","commit":60,"cpu":0.3036,"depth":0}],"problems":[],"risks":[{"code":"unsaved","text":"It ends at once, without being asked to close. Unsaved work is lost, and this tool cannot see whether there is any."}],"cautions":[]},
 {"kind":"program","key":"slack.exe","label":"slack.exe","detail":null,"app":"other","commit":700,"ram":434,"cpu":0.4697,"age_ms":183984436,"tree":[{"pid":2376,"name":"slack.exe","what":"","commit":410,"cpu":0.1142,"depth":0},{"pid":2364,"name":"slack.exe","what":"","commit":140,"cpu":0.105,"depth":0},{"pid":2408,"name":"slack.exe","what":"","commit":90,"cpu":0.1213,"depth":0},{"pid":2420,"name":"slack.exe","what":"","commit":60,"cpu":0.1292,"depth":0}],"problems":[],"risks":[{"code":"unsaved","text":"It ends at once, without being asked to close. Unsaved work is lost, and this tool cannot see whether there is any."}],"cautions":[]},
 {"kind":"program","key":"ms-teams.exe","label":"ms-teams.exe","detail":null,"app":"other","commit":590,"ram":365.8,"cpu":0.3327,"age_ms":110356059,"tree":[{"pid":2480,"name":"ms-teams.exe","what":"","commit":330,"cpu":0.1462,"depth":0},{"pid":2452,"name":"ms-teams.exe","what":"","commit":260,"cpu":0.1866,"depth":0}],"problems":[],"risks":[{"code":"unsaved","text":"It ends at once, without being asked to close. Unsaved work is lost, and this tool cannot see whether there is any."}],"cautions":[]},
@@ -1070,7 +1092,10 @@ const api = sample({"version":"0.7.0.dev0",
 {"key":"idle_hours","name":"A session is idle for long after","unit":"hours","text":"Marks sessions on this page. Nothing is stopped by itself.","value":12,"default":24,"low":1,"high":8760,"command_only":false},
 {"key":"codex_jobs","name":"Read the jobs of the Codex plugin","unit":"0 for no, 1 for yes","text":"Shows which Claude sessions gave jobs to the Codex plugin since its server started. The file that says so also holds a piece of each task, which is not kept.","value":0,"default":0,"low":0,"high":1,"command_only":false}],
 "never_stop":["payroll"],
-"never_stop_text":"Nothing with one of these words in its title, folder or program names can be stopped. Whatever it was started from is protected too."},
+"never_stop_text":"Nothing with one of these words in its title, folder or program names can be stopped. Whatever it was started from is protected too.",
+"files":{"folder":"C:\\Users\\demo\\.agent-resource-monitor",
+"database":"C:\\Users\\demo\\.agent-resource-monitor\\monitor.db",
+"log":"C:\\Users\\demo\\.agent-resource-monitor\\collector.log"}},
 "ask":{"3164":{"kind":"process",
 "key":"3164-134418948200000000",
 "label":"pythonw.exe",
@@ -5572,6 +5597,395 @@ const api = sample({"version":"0.7.0.dev0",
 "rows":[{"kind":"session","key":"d3a8c989-0cdd-4982-a135-7fb1df166329","cpu":44.2553,"reads":5065754267,"writes":468713165},{"kind":"browser","key":"chrome.exe","cpu":1.9357,"reads":61026809,"writes":30513149},{"kind":"program","key":"code.exe","cpu":0.8221,"reads":26424083,"writes":13211940},{"kind":"leftover","key":"6768-134417004200000000","cpu":0.6063,"reads":18874346,"writes":9437129},{"kind":"session","key":"48e449d5-4df2-4c13-a575-d55e7d82e9d1","cpu":0.5926,"reads":18874349,"writes":9437159},{"kind":"scripted-browser","key":"chrome.exe","cpu":0.5723,"reads":17616058,"writes":8807999},{"kind":"leftover","key":"7228-134418822200000000","cpu":0.28,"reads":31541156,"writes":3145709},{"kind":"codex","key":"5168-134417292200000000","cpu":0.5156,"reads":16357770,"writes":8178870},{"kind":"claude-desktop","key":"","cpu":0.5129,"reads":16357765,"writes":8178866},{"kind":"browser","key":"msedge.exe","cpu":0.4757,"reads":15099473,"writes":7549649}],
 "tools":[{"name":"@modelcontextprotocol/server-memory","changed":0,"same":6,"unknown":0},{"name":"@playwright/mcp","changed":1,"same":9,"unknown":0},{"name":"@upstash/context7-mcp","changed":0,"same":9,"unknown":0},{"name":"mcp-server-git","changed":0,"same":1,"unknown":1},{"name":"notes_mcp","changed":0,"same":2,"unknown":0}],
 "disks":[{"name":"0 C:","read":49466113,"write":1699476,"known_s":30},{"name":"1 E:","read":0,"write":0,"known_s":30}]}},
+"programs":[{"name":"pythonw.exe","path":"C:\\Python312\\pythonw.exe","text":"Python (no console)","usual":null,"why":null},
+{"name":"claude.exe","path":"C:\\Users\\demo\\AppData\\Roaming\\Claude\\claude-code\\2.1.0\\claude.exe","text":"Claude","usual":null,"why":null},
+{"name":"codex.exe","path":"C:\\Users\\demo\\AppData\\Local\\Programs\\codex\\codex.exe","text":null,"usual":null,"why":null},
+{"name":"uvx.exe","path":"C:\\Users\\demo\\tools\\uvx.exe","text":null,"usual":null,"why":null},
+{"name":"python.exe","path":"C:\\Users\\demo\\tools\\python.exe","text":"Python","usual":null,"why":null},
+{"name":"bunx.exe","path":"C:\\Users\\demo\\tools\\bunx.exe","text":null,"usual":null,"why":null},
+{"name":"bun.exe","path":"C:\\Users\\demo\\tools\\bun.exe","text":"Bun JavaScript runtime","usual":null,"why":null},
+{"name":"cmd.exe","path":"C:\\Windows\\System32\\cmd.exe","text":"Windows Command Processor","usual":null,"why":null},
+{"name":"node.exe","path":"C:\\Program Files\\nodejs\\node.exe","text":"Node.js JavaScript Runtime","usual":null,"why":null},
+{"name":"chrome-headless-shell.exe","path":"C:\\Users\\demo\\AppData\\Local\\ms-playwright\\chromium_headless_shell-1200\\chrome-headless-shell.exe","text":"Google Chrome for Testing","usual":null,"why":null},
+{"name":"chrome.exe","path":"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe","text":"Google Chrome","usual":null,"why":null},
+{"name":"esbuild.exe","path":"C:\\work\\storefront\\web\\node_modules\\@esbuild\\win32-x64\\esbuild.exe","text":null,"usual":null,"why":null},
+{"name":"bash.exe","path":"C:\\Program Files\\Git\\bin\\bash.exe","text":"GNU Bourne-Again SHell","usual":null,"why":null},
+{"name":"bash.exe","path":"C:\\Program Files\\Git\\usr\\bin\\bash.exe","text":"GNU Bourne-Again SHell","usual":null,"why":null},
+{"name":"timeout.exe","path":"C:\\Program Files\\Git\\usr\\bin\\timeout.exe","text":"timeout (Git for Windows)","usual":null,"why":null},
+{"name":"python.exe","path":"C:\\Python312\\python.exe","text":"Python","usual":null,"why":null},
+{"name":"conhost.exe","path":"C:\\Windows\\System32\\conhost.exe","text":"Console Window Host","usual":null,"why":null},
+{"name":"claude.exe","path":"C:\\Users\\demo\\AppData\\Local\\AnthropicClaude\\app-1.0\\claude.exe","text":"Claude","usual":null,"why":null},
+{"name":"system","path":null,"text":null,"usual":"the core of Windows, with its drivers","why":null},
+{"name":"explorer.exe","path":"C:\\Windows\\explorer.exe","text":"Windows Explorer","usual":null,"why":null},
+{"name":"services.exe","path":null,"text":null,"usual":"the part of Windows that starts and stops services","why":null},
+{"name":"svchost.exe","path":"C:\\Windows\\System32\\svchost.exe","text":"Host Process for Windows Services","usual":null,"why":null},
+{"name":"csrss.exe","path":null,"text":null,"usual":"a core part of Windows that every session needs","why":null},
+{"name":"dwm.exe","path":"C:\\Windows\\System32\\dwm.exe","text":"Desktop Window Manager","usual":null,"why":null},
+{"name":"msmpeng.exe","path":null,"text":null,"usual":"Windows Defender, the virus protection of Windows","why":null},
+{"name":"searchindexer.exe","path":"C:\\Windows\\System32\\searchindexer.exe","text":"Microsoft Windows Search Indexer","usual":null,"why":null},
+{"name":"vmmem","path":null,"text":null,"usual":"the memory of a virtual machine, such as Linux in Windows or Docker","why":null},
+{"name":"runtimebroker.exe","path":"C:\\Windows\\System32\\runtimebroker.exe","text":"Runtime Broker","usual":null,"why":null},
+{"name":"taskhostw.exe","path":"C:\\Windows\\System32\\taskhostw.exe","text":"Host Process for Windows Tasks","usual":null,"why":null},
+{"name":"sihost.exe","path":"C:\\Windows\\System32\\sihost.exe","text":"Shell Infrastructure Host","usual":null,"why":null},
+{"name":"ctfmon.exe","path":"C:\\Windows\\System32\\ctfmon.exe","text":"CTF Loader","usual":null,"why":null},
+{"name":"spoolsv.exe","path":"C:\\Windows\\System32\\spoolsv.exe","text":"Spooler SubSystem App","usual":null,"why":null},
+{"name":"audiodg.exe","path":"C:\\Windows\\System32\\audiodg.exe","text":null,"usual":"the sound of Windows","why":null},
+{"name":"fontdrvhost.exe","path":"C:\\Windows\\System32\\fontdrvhost.exe","text":null,"usual":"the part of Windows that reads fonts","why":null},
+{"name":"code.exe","path":"C:\\Program Files\\code\\code.exe","text":"Visual Studio Code","usual":null,"why":null},
+{"name":"slack.exe","path":"C:\\Program Files\\slack\\slack.exe","text":"Slack","usual":null,"why":null},
+{"name":"ms-teams.exe","path":"C:\\Program Files\\ms-teams\\ms-teams.exe","text":"Microsoft Teams","usual":null,"why":null},
+{"name":"msedgewebview2.exe","path":"C:\\Program Files\\msedgewebview2\\msedgewebview2.exe","text":"Microsoft Edge WebView2","usual":null,"why":null},
+{"name":"outlook.exe","path":"C:\\Program Files\\outlook\\outlook.exe","text":"Microsoft Outlook","usual":null,"why":null},
+{"name":"excel.exe","path":"C:\\Program Files\\excel\\excel.exe","text":"Microsoft Excel","usual":null,"why":null},
+{"name":"onedrive.exe","path":"C:\\Program Files\\onedrive\\onedrive.exe","text":"Microsoft OneDrive","usual":null,"why":null},
+{"name":"spotify.exe","path":"C:\\Program Files\\spotify\\spotify.exe","text":"Spotify","usual":null,"why":null},
+{"name":"obsidian.exe","path":"C:\\Program Files\\obsidian\\obsidian.exe","text":"Obsidian","usual":null,"why":null},
+{"name":"docker desktop.exe","path":"C:\\Program Files\\docker desktop\\docker desktop.exe","text":"Docker Desktop","usual":null,"why":null},
+{"name":"com.docker.backend.exe","path":"C:\\Program Files\\com.docker.backend\\com.docker.backend.exe","text":"Docker Desktop Backend","usual":null,"why":null},
+{"name":"postgres.exe","path":"C:\\Program Files\\postgres\\postgres.exe","text":"PostgreSQL Server","usual":null,"why":null},
+{"name":"everything.exe","path":"Z:\\Tools\\everything.exe","text":null,"usual":null,"why":"It is on another computer or on a network drive."},
+{"name":"snippingtool.exe","path":"C:\\Program Files\\snippingtool\\snippingtool.exe","text":"Snipping Tool","usual":null,"why":null},
+{"name":"notepad.exe","path":"C:\\Program Files\\notepad\\notepad.exe","text":"Notepad","usual":null,"why":null},
+{"name":"notepad.exe","path":"C:\\Windows\\System32\\notepad.exe","text":"Notepad","usual":null,"why":null},
+{"name":"chatgpt.exe","path":"C:\\Program Files\\chatgpt\\chatgpt.exe","text":"ChatGPT","usual":null,"why":null},
+{"name":"agentresourcemonitor.exe","path":"C:\\Users\\demo\\tools\\AgentResourceMonitor.exe","text":null,"usual":null,"why":null},
+{"name":"windowsterminal.exe","path":"C:\\Program Files\\windowsterminal\\windowsterminal.exe","text":"Windows Terminal Host","usual":null,"why":null},
+{"name":"powershell.exe","path":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","text":"Windows PowerShell","usual":null,"why":null},
+{"name":"codex-app.exe","path":"C:\\Users\\demo\\AppData\\Local\\Programs\\codex\\codex-app.exe","text":"Codex","usual":null,"why":null},
+{"name":"msedge.exe","path":"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe","text":"Microsoft Edge","usual":null,"why":null},
+{"name":"firefox.exe","path":"C:\\Program Files\\Mozilla Firefox\\firefox.exe","text":"Firefox","usual":null,"why":null}],
+"program_of":{"3164":0,
+"4996":1,
+"6064":1,
+"6068":2,
+"7372":3,
+"7376":4,
+"7364":5,
+"7368":6,
+"3748":1,
+"3800":1,
+"3760":7,
+"3776":8,
+"3824":1,
+"3876":7,
+"3852":7,
+"3880":8,
+"3856":8,
+"4700":1,
+"4724":7,
+"4740":8,
+"3284":1,
+"3368":8,
+"3352":8,
+"3292":8,
+"3700":9,
+"3736":9,
+"3732":9,
+"3652":9,
+"3692":9,
+"3684":9,
+"3592":9,
+"3632":9,
+"3624":9,
+"3516":9,
+"3564":9,
+"3544":9,
+"3448":9,
+"3488":9,
+"3484":9,
+"3376":9,
+"3420":9,
+"3396":9,
+"3316":7,
+"3288":7,
+"4596":1,
+"4616":1,
+"4640":7,
+"4668":8,
+"4440":1,
+"4500":10,
+"4520":10,
+"4460":7,
+"4496":8,
+"4792":1,
+"4764":1,
+"4388":1,
+"4424":7,
+"4428":8,
+"4744":1,
+"4260":1,
+"4344":8,
+"4328":8,
+"4292":8,
+"4368":11,
+"4312":7,
+"4280":7,
+"3900":1,
+"3908":7,
+"3928":8,
+"4556":1,
+"4568":7,
+"4592":8,
+"4908":1,
+"4972":12,
+"4940":7,
+"4944":8,
+"4244":1,
+"4248":7,
+"4252":8,
+"4148":1,
+"7112":13,
+"7140":14,
+"7172":15,
+"4196":7,
+"4156":7,
+"4220":8,
+"4164":8,
+"3932":1,
+"4044":7,
+"3988":7,
+"3964":7,
+"4080":8,
+"4024":8,
+"3980":8,
+"4084":1,
+"4124":7,
+"4104":7,
+"4140":8,
+"4120":8,
+"5068":7,
+"5092":8,
+"5124":7,
+"5140":8,
+"6676":8,
+"6704":8,
+"6732":8,
+"6768":10,
+"6816":10,
+"6800":10,
+"6784":10,
+"6840":8,
+"6860":2,
+"6880":15,
+"6912":8,
+"6916":12,
+"6952":15,
+"6980":10,
+"6988":10,
+"7024":16,
+"7228":8,
+"7232":7,
+"7256":2,
+"7316":5,
+"7284":5,
+"7324":6,
+"7296":6,
+"7328":9,
+"5168":2,
+"6060":15,
+"6004":7,
+"5960":7,
+"5940":7,
+"5892":7,
+"5868":7,
+"5860":7,
+"5816":7,
+"5800":7,
+"5756":7,
+"5700":7,
+"5680":7,
+"5636":7,
+"5600":7,
+"5548":7,
+"5512":7,
+"5464":7,
+"5416":7,
+"5384":7,
+"5360":7,
+"5328":7,
+"5272":7,
+"5220":7,
+"6028":8,
+"5988":8,
+"5952":8,
+"5912":8,
+"5888":8,
+"5864":8,
+"5844":8,
+"5804":8,
+"5792":8,
+"5736":8,
+"5684":8,
+"5644":8,
+"5620":8,
+"5576":8,
+"5540":8,
+"5480":8,
+"5436":8,
+"5412":8,
+"5372":8,
+"5340":8,
+"5304":8,
+"5248":8,
+"5188":16,
+"7408":2,
+"7424":3,
+"7440":4,
+"3176":17,
+"3260":17,
+"3248":17,
+"3216":17,
+"3188":17,
+"7092":10,
+"7060":10,
+"7072":10,
+"4":18,
+"1008":19,
+"1040":20,
+"1908":21,
+"1412":21,
+"1504":21,
+"1928":21,
+"1740":21,
+"1872":21,
+"1120":21,
+"1264":21,
+"1820":21,
+"1176":21,
+"1432":21,
+"1748":21,
+"1200":21,
+"1648":21,
+"1360":21,
+"1124":21,
+"1128":21,
+"1736":21,
+"1240":21,
+"1948":21,
+"1616":21,
+"1108":21,
+"1904":21,
+"1332":21,
+"1384":21,
+"1148":21,
+"1572":21,
+"1672":21,
+"1628":21,
+"1472":21,
+"1456":21,
+"1836":21,
+"1916":21,
+"1812":21,
+"1608":21,
+"1076":21,
+"1708":21,
+"1760":21,
+"1536":21,
+"1460":21,
+"1296":21,
+"1416":21,
+"1368":21,
+"1420":21,
+"1228":21,
+"1780":21,
+"1960":22,
+"1992":23,
+"2008":24,
+"2036":25,
+"2064":26,
+"2072":27,
+"2080":28,
+"2108":29,
+"2124":30,
+"2136":31,
+"2172":32,
+"2204":33,
+"2288":34,
+"2252":34,
+"2312":34,
+"2236":34,
+"2324":34,
+"2332":34,
+"2352":34,
+"2376":35,
+"2364":35,
+"2408":35,
+"2420":35,
+"2480":36,
+"2452":36,
+"2548":37,
+"2512":37,
+"2568":37,
+"2572":37,
+"2596":37,
+"2628":38,
+"2664":39,
+"2684":40,
+"2724":41,
+"2700":41,
+"2736":41,
+"2800":42,
+"2764":42,
+"2832":42,
+"2860":43,
+"2892":43,
+"2912":44,
+"2924":45,
+"2932":45,
+"2936":45,
+"2964":45,
+"2972":45,
+"2980":45,
+"2984":46,
+"3008":47,
+"3020":48,
+"7220":49,
+"3068":50,
+"3100":50,
+"3048":50,
+"3128":50,
+"3144":51,
+"4804":52,
+"4812":53,
+"4864":53,
+"4828":16,
+"4872":16,
+"7208":16,
+"5152":54,
+"6104":10,
+"6268":10,
+"6252":10,
+"6228":10,
+"6360":10,
+"6256":10,
+"6112":10,
+"6136":10,
+"6388":10,
+"6336":10,
+"6212":10,
+"6300":10,
+"6404":10,
+"6292":10,
+"6176":10,
+"6140":10,
+"6400":10,
+"6380":10,
+"6412":55,
+"6472":55,
+"6452":55,
+"6496":55,
+"6500":55,
+"6504":55,
+"6416":55,
+"6536":56,
+"6608":56,
+"6628":56,
+"6656":56,
+"6588":56,
+"6564":56,
+"7028":15,
+"7200":8},
+"opens_nothing":"This PC is invented, so nothing opens here. On your own PC, File Explorer would show it.",
 "runtimes":[[5168,"desktop",null],[6068,"claude",null],[6860,"unknown",null],[7256,"unknown",7228],[7408,"standalone",null]],
 "opened":{"7220":"desktop"},
 "roles":["app","bridge","codex","wrapper","helper"],
@@ -5600,6 +6014,8 @@ const gb = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb > 0 && mb <
 const pct = (v) => (v === null ? "–" : v.toFixed(1) + "%");
 const plain = (n) => n.toLocaleString("en-US");
 const many = (n, one, more) => n + " " + (n === 1 ? one : more || one + "s");
+// A folder as a person may read it: characters that change how the text around them looks are marked, as places.visible does it.
+const visible = (path) => path.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Me}\p{Zl}\p{Zp}]|(?<=\p{Mn}{2})\p{Mn}/gu, "\ufffd");
 
 function span(ms) {
   if (ms === null || ms === undefined) return "–";
@@ -5662,7 +6078,7 @@ const list = (() => {
   // ---------- search ----------
 
   const terms = (text) => text.toLowerCase().split(/\s+/).filter(Boolean);
-  const about = (r) => [r.label, r.folder, APP[r.app], KIND[r.detail], r.kind === "session" ? "session" : "",
+  const about = (r) => [r.label, r.folder, APP[r.app], KIND[r.detail], r.usual, r.kind === "session" ? "session" : "",
     UNNAMED.includes(r.label) ? r.key.slice(0, 8) : ""]
     .filter(Boolean).join("\n").toLowerCase();
 
@@ -6207,7 +6623,7 @@ function drawCauses() {
       const starts = c.slowdowns.map((s) => s.start_ms), on = Boolean(picked && starts.length === picked.length && starts.every((t) => picked.includes(t)));
       return el("tr", {}, el("td", { class: "name" },
         el("button", { type: "button", class: "arrowed plain", "data-focus": "cause" + c.of + c.program, "aria-pressed": String(on),
-          title: "Mark its slowdowns in the charts, and open them below", onclick: () => pick(c.slowdowns) }, c.program + (c.of === "ram" ? ", by RAM" : "")),
+          title: "Mark its slowdowns in the charts, and open them below", onclick: () => pick(c.slowdowns) }, c.program + (c.of === "ram" ? ", by working sets" : "")),
         el("div", { class: "sub" }, c.owners.map((o) => (o.name || RAN_IN[o.kind]) + " (" + o.times + ")").join(", "))),
       cell(c.led ? many(c.led, "slowdown") : "–", true), cell(c.led ? span(c.ms) : "–", true),
       cell(c.led ? causeShare(c) : "–", true), cell(String(c.slowdowns.length), true));
@@ -6365,6 +6781,7 @@ function showRow(r) {
   drawFolders();
   chosen = asChosen(r);
   allOf = "";
+  toldOf = null;
   shut.clear();
   choose({ tab: "processes", app: "all", state: "any" });
   again("open" + list.id(r));
@@ -6731,10 +7148,30 @@ function numberRow(s) {
   } }, el("div", {}, el("div", { class: "title" }, name), about, eager), el("div", { class: "entry" }, input, el("span", { class: "sub" }, s.unit), save, reset));
 }
 
+// Where the tool keeps its files. Each path can be copied.
+function drawFiles(files) {
+  $("files").replaceChildren(...["folder", "database", "log"].map((name) => {
+    const path = el("div", { class: "path" }, files[name]);
+    return el("li", {}, el("div", {}, el("div", { class: "sub" }, name[0].toUpperCase() + name.slice(1)), path),
+      el("button", { class: "btn small", type: "button", "aria-label": "Copy the path of the " + name, onclick: () => copyPath(name, path) }, "Copy path"));
+  }));
+}
+
+async function copyPath(name, path) {
+  try {
+    await navigator.clipboard.writeText(path.textContent);
+    settingsSay("The path of the " + name + " is copied.", false);
+  } catch {  // a browser may not let a page copy
+    getSelection().selectAllChildren(path);
+    settingsSay("The browser did not let this page copy. The path of the " + name + " is selected now. Press Ctrl+C to copy it.", true);
+  }
+}
+
 function drawSettings(now) {
   $("numbers").replaceChildren(...now.numbers.map(numberRow));
   drawWords(now);
   drawProtected();
+  drawFiles(now.files);
 }
 
 function drawWords(now) {
@@ -6783,12 +7220,144 @@ async function openSettings() {
 }
 
 function startSettings() {
+  $("openData").addEventListener("click", async () => {
+    const text = await openPlace("data", { what: "data" });
+    if (text !== undefined) settingsSay(text || OPENED, text !== null);
+  });
   $("addWord").addEventListener("submit", async (e) => {
     e.preventDefault();
     const word = $("word").value;
     if (await settingsChange(() => api.neverStop(true, word), wordsChanged, "Added.")) $("word").value = "";
     $("word").focus();
   });
+}
+</script>
+<script>
+// ---------- places.js
+// Folders and program files: the buttons that open File Explorer, and what the programs of a row are. A request
+// names the row or the process that the page shows, and never a path. Nothing here can stop anything.
+"use strict";
+
+const OPENED = "File Explorer shows it. Its window can be behind this one.";
+const AGAIN_MS = 1000;  // the same thing does not open again within this time, so that a double click opens one window
+const HELD_MS = 300;    // and not while a key is held down, which clicks again and again
+const LATE_MS = 8000;   // a request that has no answer by then is given up, because a drive can take any time
+
+let opening = { name: "", until: 0 };  // what was opened last, and until when it does not open again
+let toldOf = null;                     // {id, spot, text, fresh}: why something in the details was not opened
+
+// Ask for a window. Gives null when it opens, a text when it does not, and undefined for the second half of a double click.
+async function openPlace(name, what) {
+  const now = performance.now();
+  if (opening.name === name && now < opening.until) {
+    opening.until = Math.max(opening.until, now + HELD_MS);
+    return undefined;
+  }
+  const mine = opening = { name, until: Infinity };
+  try {
+    await api.open(what, AbortSignal.timeout(LATE_MS));
+    return null;
+  } catch (e) {
+    return e.closed ? "The monitor does not answer, so nothing was opened."
+      : e.late ? "Windows has not answered yet. File Explorer may still open." : "Not opened. " + e.message;
+  } finally {
+    mine.until = performance.now() + AGAIN_MS;
+  }
+}
+
+// `spot` says which button of the details it was, so that a refusal can stand beside it.
+async function openFor(id, spot, what) {
+  const text = await openPlace(id + "|" + spot, what);
+  if (text === undefined || !chosen || chosen.id !== id) return;
+  if (text === null) hint(OPENED);
+  if (toldOf || text) {
+    toldOf = text && { id, spot, text, fresh: true };
+    drawAgain();
+  }
+}
+
+function toldHere(id, spot) {
+  if (!toldOf || toldOf.id !== id || toldOf.spot !== spot) return null;
+  const role = toldOf.fresh ? "alert" : null;  // a screen reader reads it once, and not again with each drawing
+  toldOf.fresh = false;
+  return el("p", { class: "told", role }, toldOf.text);
+}
+
+// Where a row of the list works, with a button that opens the folder. The button uses the page that the list
+// shows, as the Stop buttons do.
+function drawFolder(r) {
+  const id = list.id(r), at = where(r);
+  if (!at) return null;
+  return el("div", { class: "place" }, el("p", { class: "where" }, at),
+    r.folder ? el("button", { class: "btn small", type: "button", "data-focus": "folder" + id, "aria-label": "Open folder of " + r.label + " in File Explorer",
+      onclick: () => openFor(id, "folder", { what: "folder", page: listed, kind: r.kind, key: r.key }) }, "Open folder") : null,
+    toldHere(id, "folder"));
+}
+
+// ---------- what the programs of a row are ----------
+
+let about = null;        // {id, page, programs} of the row in the details, or {id, page, error}
+let aboutAsked = "";     // the row and the page that were asked about last
+let aboutUntil = null;   // ends the request that is under way
+let drawWaits = false;   // an answer came while a question was open
+
+// Ask about the row in the details, and only while a person looks at it. Each new reading asks again, because the
+// server knows a page only for a while. What it said before stays there until the answer.
+async function askAbout() {
+  const r = chosen && view.tab === "processes" && page.rows.find(isChosen);
+  if (!r) return;
+  const id = list.id(r), at = listed, mine = at + "|" + id;
+  if (mine === aboutAsked) return;
+  aboutAsked = mine;
+  if (aboutUntil) aboutUntil.abort();  // one at a time
+  const until = aboutUntil = new AbortController(), late = setTimeout(() => until.abort(), LATE_MS);
+  let got;
+  try {
+    got = { programs: (await api.describe(at, r, until.signal)).programs };
+  } catch (e) {
+    got = { error: e.closed ? "The monitor does not answer." : e.message };
+  } finally {
+    clearTimeout(late);
+  }
+  if (aboutAsked !== mine) return;  // another row, or a newer page
+  const same = about && about.id === id && JSON.stringify([about.programs, about.error]) === JSON.stringify([got.programs, got.error]);
+  if (same) about.page = at;  // the buttons that are drawn use it too
+  else {
+    about = { id, page: at, ...got };
+    drawAgain();
+  }
+}
+
+// Show an answer in the details. Never under an open question: closing it gives the focus back to the button that opened it.
+function drawAgain() {
+  drawWaits = asking !== null;
+  if (drawWaits) return;
+  try {
+    steady(() => drawList(true));
+  } catch (e) {
+    notice("This page could not be updated: " + e.message);
+  }
+}
+
+function drawProgram(p, i, id) {
+  const spot = "file" + i + p.name, from = about;
+  return el("li", {},
+    el("div", { class: "title" }, p.name, p.pids.length > 1 ? el("span", { class: "sub" }, " " + plain(p.pids.length) + " processes") : null),
+    el("div", { class: "says" }, p.text || (p.usual ? "Usually " + p.usual + "." : "What it is, is not known. Its file does not say it, or could not be read.")),
+    el("div", { class: "sub path" }, p.path || "Where its file is, is not known. Windows does not give that to this tool."),
+    p.why ? el("div", { class: "sub" }, "This tool does not open or read the file. " + p.why) : null,
+    p.path && !p.why ? el("button", { class: "btn small", type: "button", "data-focus": spot + id, "aria-label": "Show file of " + p.name + " in File Explorer",
+      onclick: () => openFor(id, spot, { what: "program", page: from.page, pid: p.pids[0] }) }, "Show file") : null,
+    toldHere(id, spot));
+}
+
+function drawPrograms(r) {
+  const id = list.id(r), known = about && about.id === id;
+  return [el("h3", {}, "What its programs are"),
+    !known ? el("p", { class: "note" }, "Reading what they are…")
+      : about.error ? el("p", { class: "note" }, "This could not be read. " + about.error)
+      : el("ul", { class: "programs", "aria-label": "Programs of " + r.label }, ...about.programs.map((p, i) => drawProgram(p, i, id))),
+    known && about.programs?.some((p) => p.text) ? el("p", { class: "note" }, "This is what each file says about itself. Any program can say anything.") : null];
 }
 </script>
 <script>
@@ -6878,15 +7447,15 @@ function drawDetails(hits) {
   if (!r) return [top(""), el("p", {}, "This is not running any more.")];
   const status = r.kind === "session" ? "Claude session, " + (STATUS[r.status] || "status not known").toLowerCase() + (r.idle_ms ? " for " + span(r.idle_ms) : "") : subText(r);
   const facts = [["Committed", gb(r.commit)], ["Processor", pct(r.cpu)], ["Working sets", gb(r.ram)],
-    ["Would free", r.free === undefined || r.free === null ? "Not known" : (r.free_estimated ? "~" : "") + gb(r.free) + " of RAM"],
+    ["Would free", freeText(r)],
     ["Started", started(r)], ["Last active", lastActive(r)]];
   return [top(status),
     r.problems.length ? el("ul", { class: "cautions" }, ...r.problems.map((p) => el("li", {}, p))) : stopButton(r, "part"),
     el("dl", { class: "facts" }, ...facts.map(([name, value]) => el("div", { title: name === "Last active" ? ACTIVE_NOTE : null }, el("dt", {}, name), el("dd", { class: "num" }, value)))),
-    where(r) ? el("p", { class: "where" }, where(r)) : null,
+    drawFolder(r),
     r.kind === "leftover" ? el("p", { class: "note" }, LEFTOVER) : null,
-    el("p", { class: "note" }, "Working sets count shared pages in each process."),
-    rowCharts(r, list.id(r)), ...(r.helpers ? drawHelpers(r.helpers) : []), ...drawProcesses(r, hits)];
+    el("p", { class: "note" }, "Committed is the memory that was promised to these processes. Would free is about how much RAM a stop gives back. Working sets count shared pages in each process."),
+    rowCharts(r, list.id(r)), ...(r.helpers ? drawHelpers(r.helpers) : []), ...drawPrograms(r), ...drawProcesses(r, hits)];
 }
 
 // ---------- choosing a row ----------
@@ -6894,6 +7463,7 @@ function drawDetails(hits) {
 function select(r) {
   chosen = asChosen(r);
   allOf = "";
+  toldOf = null;
   steady(() => drawList(true));
   $("details").scrollTop = 0;
 }
@@ -6976,8 +7546,8 @@ document.documentElement.addEventListener("pointerleave", (e) => {
   aimed = "";
 });
 // It lies over the page, so that it moves nothing.
-function hint() {
-  $("hint").textContent = "Nothing was asked. Move the mouse onto the button first.";
+function hint(text) {
+  $("hint").textContent = text;
   clearTimeout(hinting);
   hinting = setTimeout(() => { $("hint").textContent = ""; }, 4000);
 }
@@ -6989,7 +7559,7 @@ for (const type of ["mousedown", "click"]) {
     if (!name || !e.detail || (e.detail === 1 && name === aimed)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (type === "click" && e.detail === 1) hint();
+    if (type === "click" && e.detail === 1) hint("Nothing was asked. Move the mouse onto the button first.");
   }, true);
 }
 </script>
@@ -7186,7 +7756,7 @@ function sortHead(text, by, down = true, more) {
 }
 
 // Two sessions can share a title, so the folder goes with it, and the ID where there is no title.
-const where = (t) => [t.folder, t.label === "Untitled session" ? "session " + t.key.slice(0, 8) : ""].filter(Boolean).join(" · ");
+const where = (t) => [t.folder && visible(t.folder), t.label === "Untitled session" ? "session " + t.key.slice(0, 8) : ""].filter(Boolean).join(" · ");
 
 const STATUS = { idle: "Idle", busy: "Working", waiting: "Waiting for you" };
 
@@ -7230,6 +7800,7 @@ function flip(set, key) {
 function subText(r) {
   if (r.kind === "session") return list.folderName(r.folder) || where(r);
   if (r.kind === "leftover") return "Leftover: " + (list.KIND[r.detail] || r.detail) + ", running for " + span(r.age_ms);
+  if (r.usual) return "Usually " + r.usual;  // a name alone proves nothing
   return r.kind === "codex" && r.detail ? "Started by " + r.detail : "";
 }
 
@@ -7269,7 +7840,7 @@ function drawRow({ row: r, hits }) {
   cell(started(r), true, "less"),
   cell(lastActive(r), true, list.state(r, page.idle_hours) === "long" ? "long later" : "later"),
   cell(plain(r.tree.length), true, "less"), cell(gb(r.commit), true), cell(pct(r.cpu), true),
-  cell(r.free === undefined || r.free === null ? "" : (r.free_estimated ? "~" : "") + gb(r.free), true, "less"), stopCell(r));
+  cell(r.free === undefined || r.free === null ? "" : freeText(r), true, "less"), stopCell(r));
 }
 
 const groupId = (g) => view.group + "|" + g.key;
@@ -7323,6 +7894,7 @@ function drawList(hold) {
   listed = page.id;  // only now, so that a Stop button never sends a newer number than its row shows
   // When its row is gone, the focus must not land on another row's button.
   if (!again(focused) && inside) $(inside === "details" && !panel ? "list" : inside).focus({ preventScroll: true });
+  askAbout();
 }
 
 // Give the keyboard focus back to the button that was drawn again.
@@ -7357,6 +7929,7 @@ function choose(change) {
     scrollTo(0, 0);
     if (view.tab === "history" && past) drawPast();
     if (view.tab === "settings") openSettings();
+    if (page && listed) askAbout();
     refreshIfDue();
     pastIfDue();
   }
@@ -7402,7 +7975,7 @@ function clock(ms, day) {
 }
 
 const causeName = (c) => c.program + (c.script ? " running " + c.script : "");
-const causeShare = (c) => whole(c.share) + (c.of === "ram" ? " of RAM" : " of the processor");
+const causeShare = (c) => whole(c.share) + (c.of === "ram" ? " of RAM in working sets" : " of the processor");
 
 function peakText(s) {
   const parts = [];
@@ -7600,17 +8173,52 @@ function fact(name, value) {
   return [el("dt", {}, name), el("dd", { class: "num" }, value)];
 }
 
-// What the question calls a target, and what it says about afterwards.
+// What the question calls a target, and what stays after a stop. The last text stands in the question and in the
+// result, so it has to be true before the stop and after it.
 const TARGET = {
-  session: ["this session", "Stop session"],
-  leftover: ["this leftover", "Stop leftover", "This cannot be undone. The program that started it has exited, but another one may still be using it."],
-  codex: ["Codex", "Stop Codex", "This cannot be undone. Whatever still needs Codex may start it again."],
-  browser: ["this browser", "Stop browser", "This cannot be undone. You can start it again as usual."],
-  "scripted-browser": ["this browser", "Stop browser", "This cannot be undone. The script that runs it may fail, or start it again."],
-  "claude-desktop": ["the Claude app", "Stop the app", "This cannot be undone. You can start it again as usual."],
-  program: ["this program", "Stop program", "This cannot be undone. You can start it again as usual, and some programs start again by themselves."],
-  process: ["this process", "Stop process", "This cannot be undone. Whatever started it may fail, or start it again."],
+  session: ["this session", "Stop session"],  // see `afterText`
+  leftover: ["this leftover", "Stop leftover", "The program that started it has exited. If another one still needs it, that one may fail, or start it again."],
+  codex: ["Codex", "Stop Codex", "Whatever still needs Codex may fail, or start it again."],
+  browser: ["this browser", "Stop browser", "You can start it again as usual."],
+  "scripted-browser": ["this browser", "Stop browser", "The script that runs it may fail, or start it again."],
+  "claude-desktop": ["the Claude app", "Stop the app", "You can start it again as usual."],
+  program: ["this program", "Stop program", "You can start it again as usual, and some programs start again by themselves."],
+  process: ["this process", "Stop process", "The rest of its row is left alone. Whatever started it may fail, or start it again."],
 };
+const freeText = (t) => (t.free === undefined || t.free === null ? "Not known" : (t.free_estimated ? "~" : "") + gb(t.free));
+const BELOW_IT = "What it started in the same row is stopped with it. ";
+const GOES_ON = "What was started from it and has its own row is not stopped with it. It may close by itself, or be left running.";
+
+// What stays after a stop of this target, in one place for the question and for the result.
+function afterText(t) {
+  const stays = t.kind !== "session" ? (t.kind === "process" && t.tree.length > 1 ? BELOW_IT : "") + TARGET[t.kind][2]
+    : t.started_by === "claude-desktop" ? "The conversation is kept. It stays in the list of the Claude app, and a new message there starts it again."
+    : t.started_by ? "Claude Code normally keeps the conversation, but the Claude app did not start this session. Whatever started it may fail, or start it again."
+    : "Nothing says what started this session, or whether its conversation can be continued.";
+  return t.others && t.others.length ? stays + " " + GOES_ON : stays;
+}
+
+// What came of a stop, as lines of text. A process that has not exited yet did not end, although it was told to.
+// Some can end by themselves right before the stop, and stop.py does not count them. So the text names those that the stop ended.
+const NOT_YET = " has not exited yet";  // as stop.py says it
+function resultText(t, r) {
+  const lines = [];
+  if (r.outcome === "stopped") {
+    lines.push(r.ended ? "Stopped. This ended " + many(r.ended, "process", "processes") + ", which held " + gb(r.commit_mb) + " of committed memory."
+      : "It ended by itself just before it could be stopped.", afterText(t), ...r.problems);
+  } else if (r.outcome === "partly stopped") {
+    const waits = r.problems.filter((p) => p.endsWith(NOT_YET)).length, ended = (r.ended || 0) - waits;
+    lines.push(ended > 0 ? "Only part of it was stopped. This ended " + many(ended, "process", "processes") + "."
+      : waits ? "It was told to end, and has not ended yet." : "This stop ended nothing.",
+      ...r.problems);
+    if (r.still_there !== null) lines.push("The next reading shows what is left of it.");
+  } else {
+    lines.push("Nothing was stopped.", ...r.problems);
+  }
+  if (r.still_there) lines.push(many(r.still_there, "process", "processes") + " started at the last moment and may still be running.");
+  if (r.still_there === null) lines.push("This PC could not be read afterwards, so anything it started at the last moment was not checked.");
+  return lines;
+}
 let wanted = 0;  // the newest question about one process, because its answer takes a moment
 
 async function askPart(pid) {
@@ -7632,11 +8240,11 @@ function ask(t, drawn) {
   const session = t.kind === "session", never = t.problems.length > 0;
   $("askTitle").textContent = never ? "This cannot be stopped" : "Stop " + TARGET[t.kind][0] + "?";
   $("askWhat").textContent = t.label + (t.pid ? ", number " + t.pid : "");
-  $("askWhere").textContent = t.part_of ? "Part of " + [t.part_of, t.folder].filter(Boolean).join(", ") : where(t);
+  $("askWhere").textContent = t.part_of ? "Part of " + [t.part_of, t.folder && visible(t.folder)].filter(Boolean).join(", ") : where(t);
   $("askWhere").hidden = !$("askWhere").textContent;
   $("askFacts").hidden = !t.tree.length;
   $("askFacts").replaceChildren(
-    ...(typeof t.free === "number" ? fact("Would free", (t.free_estimated ? "about " : "") + gb(t.free) + " of RAM") : []),
+    ...(typeof t.free === "number" ? fact("Would free", freeText(t)) : []),
     ...fact("Committed", gb(t.commit)),
     ...fact("Processes", String(t.tree.length)),
     ...(session && t.idle_ms !== null ? fact("Idle for", span(t.idle_ms)) : fact("Running for", span(t.age_ms))));
@@ -7649,9 +8257,7 @@ function ask(t, drawn) {
   $("askSure").checked = false;
   $("askSure").disabled = false;
   $("askAfter").hidden = never;
-  $("askAfter").textContent = !session ? TARGET[t.kind][2] : t.started_by === "claude-desktop" ? "The conversation is kept. It stays in the Claude app, and a new message starts it again."
-      : !t.started_by ? "Nothing says what started this session, or whether its conversation can be continued."
-      : "The conversation is kept, but this session was not started by the Claude app. Whatever started it will see it end.";
+  $("askAfter").textContent = never ? "" : (session ? "" : "This cannot be undone. ") + afterText(t);
   const [summary, tree] = $("askTree").children;
   summary.textContent = "Show the " + many(t.tree.length, "process", "processes") + " that will end" +
     (risky && t.risks.some((r) => r.code !== "below") ? ", with whatever they start " +
@@ -7667,7 +8273,7 @@ function ask(t, drawn) {
   $("askOthers").firstElementChild.textContent = "Show what goes on (" + plain(others.length) + ")";
   $("askOthers").lastElementChild.replaceChildren(...others.map((name) => el("div", {}, name)));
   $("askOthers").open = false;
-  $("askOthers").hidden = $("askGoesOn").hidden = !others.length;
+  $("askOthers").hidden = !others.length;
   $("askResult").replaceChildren();
   $("askGo").textContent = TARGET[t.kind][1];
   $("askGo").hidden = never;
@@ -7688,16 +8294,8 @@ async function go() {
   let lines, bad = true;
   try {
     const r = await api.stop(id, target, target.risks.map((r) => r.code));
-    if (r.outcome === "stopped") {
-      bad = false;
-      lines = ["Stopped. " + many(r.ended, "process", "processes") + " ended, which held " + gb(r.commit_mb) + " of committed memory.", ...r.problems];
-    } else if (r.outcome === "partly stopped") {
-      lines = ["Only part of it was stopped.", ...r.problems];
-    } else {
-      lines = ["Nothing was stopped.", ...r.problems];
-    }
-    if (r.still_there) lines.push(many(r.still_there, "process", "processes") + " started at the last moment and may still be running.");
-    if (r.still_there === null) lines.push("This PC could not be read afterwards, so anything it started at the last moment was not checked.");
+    bad = r.outcome !== "stopped";
+    lines = resultText(target, r);
   } catch (e) {
     lines = [e.closed ? "The monitor closed before it answered. Open the screen again to see what happened." : e.message];
   }
@@ -7708,7 +8306,7 @@ async function go() {
   }
   $("askResult").replaceChildren(...lines.map((text, i) => el("p", { class: (bad ? "bad" : "good") + (i ? " more" : "") }, text)));
   $("askGo").hidden = true;
-  $("askTree").hidden = $("askOthers").hidden = $("askGoesOn").hidden = $("askRisks").hidden = true;
+  $("askTree").hidden = $("askOthers").hidden = $("askRisks").hidden = $("askAfter").hidden = true;  // the result says what stays
   $("askCancel").textContent = "Close";
   $("askCancel").disabled = false;
   $("askCancel").focus();
@@ -7722,7 +8320,7 @@ function closed_question() {
   if (was.answered || missed) {
     missed = false;
     load(false);
-  }
+  } else if (drawWaits) drawAgain();
 }
 
 $("askGo").addEventListener("click", go);

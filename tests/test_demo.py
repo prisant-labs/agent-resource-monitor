@@ -43,9 +43,10 @@ def setUpModule():
     """One sample PC for all tests here. Every way to the real PC is blocked while it is built."""
     global world, pc, monitor, con, data, real
     blocked = [mock.patch.object(machine, name, not_here) for name in (
-        "read", "read_processes", "read_gpu", "bash_parents", "totals", "memory_totals", "cpu_totals", "wall_ft", "uss_mb", "hold", "notify", "_powershell")]
+        "read", "read_processes", "read_gpu", "bash_parents", "totals", "memory_totals", "cpu_totals", "wall_ft", "uss_mb", "hold", "notify", "_powershell",
+        "drive_sort", "file_description", "start_explorer")]
     blocked += [mock.patch.object(machine, "awake_clock", lambda: 0), mock.patch.object(sessions, "read", not_here)]
-    blocked += [mock.patch.object(paths, name, not_here) for name in ("data_dir", "db_path", "log_path", "lock_path", "claude_sessions_dir")]
+    blocked += [mock.patch.object(paths, name, not_here) for name in ("data_dir", "db_path", "log_path", "lock_path", "own_files", "claude_sessions_dir")]
     for b in blocked:
         b.start()
         unittest.addModuleCleanup(b.stop)
@@ -56,12 +57,17 @@ def setUpModule():
     data = build.answers(monitor, con)
 
 
-def ask(pid):
-    """The tool's own answer about one process of the sample PC as it is."""
+def drawn():
+    """The number of a page of the sample PC as it is, which the tool still knows."""
     global real
     if real["id"] not in monitor.starts:  # other tests have drawn many pages since
         real = monitor.page(fresh=True)
-    return monitor.ask(real["id"], pid)
+    return real["id"]
+
+
+def ask(pid):
+    """The tool's own answer about one process of the sample PC as it is."""
+    return monitor.ask(drawn(), pid)
 
 
 def empty(value):
@@ -145,6 +151,8 @@ class Complete(unittest.TestCase):
         for name in ("ask", "history"):
             for answer in data[name].values():
                 fields(answer, name, found)
+        for row in real["rows"]:
+            fields(monitor.describe(drawn(), row["kind"], row["key"]), "describe", found)
         missing = [f for f, filled in sorted(found.items()) if not filled and f not in EMPTY_FIELDS]
         self.assertEqual(missing, [], "These fields are empty everywhere in the sample. " + ADD)
         self.assertEqual([f for f in EMPTY_FIELDS if found.get(f) is not False], [], "EMPTY_FIELDS is out of date")
@@ -189,6 +197,7 @@ class Complete(unittest.TestCase):
         self.assertEqual([s["key"] for s in data["settings"]["numbers"]], list(store.NUMBER_SETTINGS))
         self.assertTrue(data["settings"]["never_stop"], "The sample needs a word on the never-stop list")
         self.assertTrue(any(s["value"] != s["default"] for s in data["settings"]["numbers"]), "The sample needs a changed setting")
+        self.assertEqual(data["settings"]["files"], build.sample.OWN_FILES)
 
     def test_slowdowns_of_each_sort(self):
         past = store.slowdowns(con, 0, pc.at_ms)
@@ -267,6 +276,29 @@ class LikeTheRealTool(unittest.TestCase):
             self.alike(answer["answer"], monitor.history(days), "history", 0.6)
         for pid, answer in zip(pids, asked):
             self.alike({**answer["answer"], "page": ""}, {**ask(pid), "page": ""}, "ask %d" % pid)
+
+    def test_nothing_opens_here_and_both_say_so(self):
+        session = next(r for r in real["rows"] if r["kind"] == "session" and r["folder"])
+        whats = [{"what": "folder", "kind": "session", "key": session["key"]}, {"what": "program", "pid": next(r for r in real["rows"] if r["label"] == "slack.exe")["tree"][0]["pid"]}, {"what": "data"}]
+        for what, demo in zip(whats, self.play([["open", {**what, "page": "demo"}] for what in whats])["runs"][0]):
+            with self.assertRaises(store.Refused) as caught:
+                monitor.open(**what, **({} if what["what"] == "data" else {"page": drawn()}))
+            self.assertEqual(demo, {"error": str(caught.exception)})
+            self.assertIn("invented", demo["error"])
+
+    def test_what_the_programs_of_a_row_are(self):
+        rows = [{"kind": r["kind"], "key": r["key"]} for r in real["rows"]]
+        *answers, unknown = self.play([*(["describe", "demo", r] for r in rows), ["describe", "demo", {"kind": "session", "key": "x"}]])["runs"][0]
+        for row, demo in zip(rows, answers):
+            self.assertEqual(demo["answer"], monitor.describe(drawn(), **row), row)
+        self.assertEqual(unknown, {"error": "This page did not show it."})
+        every = [p for a in answers for p in a["answer"]["programs"]]
+        for what, some in (("without a path", [not p["path"] for p in every]), ("with a description", [p["text"] for p in every]), ("that says nothing", [p["path"] and not (p["text"] or p["usual"]) for p in every])):
+            self.assertTrue(any(some), "The sample PC needs a program " + what)
+        checkout = next(r for r in real["rows"] if r["label"] == "Fix the checkout flow")
+        browsers = [p["pid"] for p in checkout["tree"] if p["name"] == "chrome-headless-shell.exe"]
+        *_, before, _, after = self.play([["describe", "demo", checkout], ["stop", "demo", {"kind": "process", "pid": next(p["pid"] for p in checkout["tree"] if p["cpu"] > 3)}], ["describe", "demo", checkout]])["runs"][0]
+        self.assertEqual([sorted(q for p in a["answer"]["programs"] if p["name"] == "chrome-headless-shell.exe" for q in p["pids"]) for a in (before, after)], [sorted(browsers), []])
 
     def after(self, gone):
         """The real page once these processes are gone, from a PC on which they never were."""

@@ -48,7 +48,7 @@ Each Claude session, Codex, every browser and every other program is one row, wi
 - **Never stopped** are the monitor itself, Windows' own programs, programs of other users, and whatever is on your never-stop list. Shells such as PowerShell can be stopped, and so can a Windows tool that a session started. A console window, `conhost.exe`, cannot be stopped by itself, because every program in it could end too. Stop the program in it instead.
 - **Everything is checked again** right before a stop, so a process number that Windows has given to another program can never be hit.
 
-A stopped session keeps its conversation. One from the Claude app stays there, and a new message starts it again.
+The result says how many processes ended and what stays. Claude Code normally keeps the conversation of a stopped session. One from the Claude app stays in the app's list, and a new message there starts it again.
 
 ### Remembers when the PC was slow, and why
 
@@ -135,16 +135,24 @@ The pages are on the left. The time of the last reading and what this tool itsel
 
 - **A click on a row** opens its details beside the list: its figures, its folder, 24 hours of memory and processor use, and every process. With the keyboard, the arrow keys go from row to row, Enter goes into the details, and Escape closes them. In a narrow window the details lie over the list.
 - **Last active** is when a session last changed its status, or when anything else last used more than 0.05 percent of the processor, looking back 24 hours. An idle session that uses 1 percent or more counts as active now. "Not known" means that no sample can say. It never means that something is not needed.
+- **Open folder** in the details of a session shows its folder in File Explorer. It works for a folder on a drive of this PC, and not on the network. The page says why when it does not open one.
+- **What its programs are** lists each program of the row once, with its name, where its file is, and what the file says about itself. Any program can say anything there, so the page shows it beside the real name. **Show file** selects the file in File Explorer and starts nothing. Some programs of Windows do not say where they are, such as `msmpeng.exe`, and the page then says what a program of that name usually is.
 - **Search** names the processes that it found inside a row. The details then show these first.
 - **Filters** narrow the list to one app, or to sessions that are idle, working or waiting for you. Programs that several apps share, such as `node.exe`, count as Other when nothing says whose they are.
 - **Groups** gather the rows by app, folder, parent folder or state.
 - **Memory by folder** adds up the sessions of each folder. A click shows only these.
 
+Three words name the figures for memory:
+
+- **Committed** is the memory that programs were promised, whether they use it now or not.
+- **Would free** is about how much RAM a stop gives back: what the processes hold in RAM and share with nobody. The parts that show tools of Codex call the same measure private RAM, because they have no Stop button.
+- **Working sets** is all that the processes hold in RAM, added up. Memory that several of them share counts in each, so the sum is higher than the RAM in use.
+
 **History** shows memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit, every slowdown, and the ten sessions that held the most memory. **What slowed this PC most** ranks the programs behind the slowdowns of that time, and says where they ran. A click on one marks its slowdowns. Slowdowns from before version 0.5.0 count browsers that a script ran under the browser itself. **ChatGPT and Codex together** shows their memory by what started them, from the first sample of version 0.6.0 on. **Tools that Codex started** shows how many copies of each tool ran and what they held, and how much of the period this covers. Point at a chart to read its figures, or select it and use the arrow keys. A time without samples, such as sleep, stays empty.
 
 **Activity** lists the slowdowns of the last 7 days with their causes, and each stop, warning and changed setting.
 
-**Settings** has a button that sets a changed value back to its default. It changes the time between samples, the limits for warnings and slowdowns, when a session counts as idle for long, and the never-stop list. A word on that list protects everything that has it in its title, folder or program name. How long history is kept can only be changed on the command line, because a lower value deletes history for good.
+**Settings** has a button that sets a changed value back to its default. It changes the time between samples, the limits for warnings and slowdowns, when a session counts as idle for long, and the never-stop list. A word on that list protects everything that has it in its title, folder or program name. How long history is kept can only be changed on the command line, because a lower value deletes history for good. **Files of this tool** shows where the folder, the database and the log are, with a button that copies each path and one that opens the folder.
 
 ### All settings
 
@@ -168,9 +176,9 @@ The command line can change each of them too, for example `python -m agent_resou
 
 Everything stays on your PC. The tool makes no network calls. Its page is served on this PC only, and closes by itself 10 minutes after its tab is closed.
 
-- **It reads** the Windows process table, memory and GPU counters, and the small files that Claude Code writes for each running session. While Git Bash runs, it also starts `ps.exe` of Git for Windows, which says what Git Bash started. That list holds no arguments.
+- **It reads** the Windows process table, memory and GPU counters, and the small files that Claude Code writes for each running session. While Git Bash runs, it also starts `ps.exe` of Git for Windows, which says what Git Bash started. That list holds no arguments. When you open the details of a row, it also reads what the files of its programs say about themselves, and only from a drive of this PC.
 - **It stores** figures by app and session in `~/.agent-resource-monitor/`, with session titles and folder names. Treat that folder as private. `forget-titles` deletes the titles and folders.
-- **It never stores** a command line or the content of a session.
+- **It never stores** a command line, the path of a program or the content of a session.
 
 [The safety model](docs/safety-model.md) lists every rule, also for stopping.
 

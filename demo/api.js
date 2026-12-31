@@ -210,6 +210,13 @@ const sample = (data, clock) => {
     return { ...out, at_ms, recorder: { ...out.recorder, last_ms: at_ms - (data.page.at_ms - data.page.recorder.last_ms) } };
   }
 
+  // What the programs of a row are, each once, from what is running now.
+  function described(row) {
+    const found = new Map();
+    for (const { pid } of row.tree) found.set(data.program_of[pid], [...(found.get(data.program_of[pid]) || []), pid]);
+    return { programs: [...found].map(([i, pids]) => ({ ...data.programs[i], pids })) };
+  }
+
   // The recording is always the same one. Its seconds appear one after the other.
   const took = { id: 0, state: "none", begun: 0 };
   function recorded() {
@@ -247,6 +254,8 @@ const sample = (data, clock) => {
       if (what === "cancel" && recorded().state === "running") took.state = "cancelled";
       return recorded();
     },
+    open: async () => refuse(data.opens_nothing),
+    describe: async (_, target) => copy(described(rows.find((r) => id(r) === id(target)) || refuse("This page did not show it."))),
     settings: async () => copy(settings),
     setting: async (key, value) => {
       const s = settings.numbers.find((n) => n.key === key);

@@ -1,4 +1,4 @@
-"""Reads this PC, shows a notification and, for stop.py only, ends a process.
+"""Reads this PC, shows a notification, opens File Explorer for places.py only and, for stop.py only, ends a process.
 
 The process table comes from one call to Windows and a short look at each process, which takes
 about 0.2 seconds for 1,900 processes. When that fails, one CIM query through PowerShell gives the same table in seconds.
@@ -19,6 +19,7 @@ import winreg
 from dataclasses import dataclass, field
 from xml.sax.saxutils import escape
 
+from . import fileinfo
 from .owners import SAME_START, adopt
 
 MB = 1024 * 1024
@@ -558,6 +559,50 @@ def notify(title, text):
                           env={**os.environ, "AGENT_RESOURCE_MONITOR_TOAST": toast}).strip()
     if setting != "Enabled":
         raise NotificationsOff("Windows has notifications turned off (%s)" % (setting[:100] or "no answer"))
+
+
+# ---------- folders and program files ----------
+
+def drive_sort(letter):
+    """What a drive letter stands for: "fixed", "network" or "other".
+
+    Windows keeps the meaning of each letter in a list of its own, so the first question asks no drive. A drive
+    of this PC stands there as one device. A network place has the path to it behind that, and a letter that
+    stands for a folder names no device. That folder could lead through a link, so such a letter is "other".
+    """
+    kernel, meaning = _kernel32(), ctypes.create_unicode_buffer(1024)
+    kernel.QueryDosDeviceW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_ulong]
+    kernel.GetDriveTypeW.argtypes = [ctypes.c_wchar_p]
+    if not kernel.QueryDosDeviceW(letter + ":", meaning, len(meaning)):
+        return "other"
+    if not re.fullmatch(r"\\Device\\[^\\]+", meaning.value):
+        return "network" if re.match(r"\\Device\\|\\\?\?\\UNC\\", meaning.value, re.I) else "other"
+    return {3: "fixed", 4: "network"}.get(kernel.GetDriveTypeW(letter + ":\\"), "other")
+
+
+def file_description(path):
+    """The FileDescription of a program file, as it stands there, or None. places.py has to check the path first.
+
+    It opens this file and no other. Windows' own function also opens a language file, which nobody checked.
+    """
+    with open(path, "rb") as f:
+        return fileinfo.description(f)
+
+
+def start_explorer(path, select=False):
+    """Open a folder in File Explorer, or select a file in its folder. places.py has to check the path first.
+
+    File Explorer reads its command line itself and takes a comma for the end of a word. In quotation marks a
+    path stays whole, and no path that passes the checks holds one. No shell, and nothing that could start the file.
+    """
+    folder = ctypes.create_unicode_buffer(260)
+    if not 0 < _kernel32().GetSystemWindowsDirectoryW(folder, len(folder)) < len(folder):
+        raise OSError("Windows did not name its folder")
+    program = os.path.join(folder.value, "explorer.exe")
+    run = subprocess.Popen('"%s" %s"%s"' % (program, "/select," if select else "", path), executable=program, cwd=folder.value,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # It hands over to the File Explorer that runs already and ends with 1 when that worked, so its answer says nothing.
+    threading.Thread(target=run.wait, daemon=True).start()
 
 
 # ---------- ending a process ----------

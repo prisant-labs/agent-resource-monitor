@@ -28,6 +28,11 @@ def lock_path():
     return data_dir() / "collector.lock"
 
 
+def own_files():
+    """The places of the tool's own files, for the Settings page. Full paths, worked out from their text alone."""
+    return {"folder": os.path.abspath(data_dir()), "database": os.path.abspath(db_path()), "log": os.path.abspath(log_path())}
+
+
 def codex_jobs_dir():
     """Where the Codex plugin of Claude Code keeps its state, unless it was told to use another place."""
     return Path.home() / ".claude" / "plugins" / "data" / "codex-openai-codex" / "state"

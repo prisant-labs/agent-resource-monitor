@@ -9,7 +9,7 @@ import re
 import unittest
 from pathlib import Path
 
-from agent_resource_monitor import capture, codex_jobs, origins, owners, sessions, stop, store
+from agent_resource_monitor import capture, codex_jobs, origins, owners, places, sessions, stop, store
 
 CODE = Path(owners.__file__).parent
 
@@ -95,6 +95,10 @@ class Lists(unittest.TestCase):
             self.assertRegex(text, r"\| `%s` \| %d \| %d to %d \|" % (key, default, low, high))
         self.assertIn("| `never_stop` |", text)
 
+    def test_why_something_is_not_opened(self):
+        found = [w for n in ast.walk(tree("places.py")) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "refused" for w in words(n.args[0])]
+        self.same(found, places.WHY, "places.WHY")
+
     def test_statuses_of_a_session(self):
         found = []
         for name in ("stop.py", "screen.py"):
@@ -151,6 +155,11 @@ class Lists(unittest.TestCase):
         self.assertLessEqual(set(owners.KINDS) - {"small", "monitor"} | {"process"}, names("TARGET"))
         self.assertLessEqual(set(owners.KINDS) - {"browser", "scripted-browser"}, names("RAN_IN"))
         self.assertEqual(re.findall(r"^  (\w+): \[", re.search(r"^const SIGNS = \{\n(.*?)^\};", page, re.S | re.M)[1], re.M), list(owners.APPS))
+
+    def test_a_process_that_has_not_exited_is_not_counted_as_ended(self):
+        """stop.py counts it among those that it ended, and says so in these words, which the page looks for."""
+        said = re.search(r'const NOT_YET = "(.*?)"', (CODE / "web" / "page.js").read_text(encoding="utf-8"))[1]
+        self.assertIn('failed.append("%s' + said + '"', (CODE / "stop.py").read_text(encoding="utf-8"))
 
     def test_the_themes_and_the_colours_of_each_app(self):
         html, css = ((CODE / "web" / name).read_text(encoding="utf-8") for name in ("page.html", "page.css"))

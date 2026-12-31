@@ -234,7 +234,7 @@ function drawCauses() {
       const starts = c.slowdowns.map((s) => s.start_ms), on = Boolean(picked && starts.length === picked.length && starts.every((t) => picked.includes(t)));
       return el("tr", {}, el("td", { class: "name" },
         el("button", { type: "button", class: "arrowed plain", "data-focus": "cause" + c.of + c.program, "aria-pressed": String(on),
-          title: "Mark its slowdowns in the charts, and open them below", onclick: () => pick(c.slowdowns) }, c.program + (c.of === "ram" ? ", by RAM" : "")),
+          title: "Mark its slowdowns in the charts, and open them below", onclick: () => pick(c.slowdowns) }, c.program + (c.of === "ram" ? ", by working sets" : "")),
         el("div", { class: "sub" }, c.owners.map((o) => (o.name || RAN_IN[o.kind]) + " (" + o.times + ")").join(", "))),
       cell(c.led ? many(c.led, "slowdown") : "–", true), cell(c.led ? span(c.ms) : "–", true),
       cell(c.led ? causeShare(c) : "–", true), cell(String(c.slowdowns.length), true));
@@ -392,6 +392,7 @@ function showRow(r) {
   drawFolders();
   chosen = asChosen(r);
   allOf = "";
+  toldOf = null;
   shut.clear();
   choose({ tab: "processes", app: "all", state: "any" });
   again("open" + list.id(r));

@@ -61,10 +61,30 @@ function numberRow(s) {
   } }, el("div", {}, el("div", { class: "title" }, name), about, eager), el("div", { class: "entry" }, input, el("span", { class: "sub" }, s.unit), save, reset));
 }
 
+// Where the tool keeps its files. Each path can be copied.
+function drawFiles(files) {
+  $("files").replaceChildren(...["folder", "database", "log"].map((name) => {
+    const path = el("div", { class: "path" }, files[name]);
+    return el("li", {}, el("div", {}, el("div", { class: "sub" }, name[0].toUpperCase() + name.slice(1)), path),
+      el("button", { class: "btn small", type: "button", "aria-label": "Copy the path of the " + name, onclick: () => copyPath(name, path) }, "Copy path"));
+  }));
+}
+
+async function copyPath(name, path) {
+  try {
+    await navigator.clipboard.writeText(path.textContent);
+    settingsSay("The path of the " + name + " is copied.", false);
+  } catch {  // a browser may not let a page copy
+    getSelection().selectAllChildren(path);
+    settingsSay("The browser did not let this page copy. The path of the " + name + " is selected now. Press Ctrl+C to copy it.", true);
+  }
+}
+
 function drawSettings(now) {
   $("numbers").replaceChildren(...now.numbers.map(numberRow));
   drawWords(now);
   drawProtected();
+  drawFiles(now.files);
 }
 
 function drawWords(now) {
@@ -113,6 +133,10 @@ async function openSettings() {
 }
 
 function startSettings() {
+  $("openData").addEventListener("click", async () => {
+    const text = await openPlace("data", { what: "data" });
+    if (text !== undefined) settingsSay(text || OPENED, text !== null);
+  });
   $("addWord").addEventListener("submit", async (e) => {
     e.preventDefault();
     const word = $("word").value;
