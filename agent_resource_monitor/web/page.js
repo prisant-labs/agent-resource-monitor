@@ -84,7 +84,7 @@ function sortHead(text, by, down = true, more) {
 }
 
 // Two sessions can share a title, so the folder goes with it, and the ID where there is no title.
-const where = (t) => [t.folder, t.label === "Untitled session" ? "session " + t.key.slice(0, 8) : ""].filter(Boolean).join(" · ");
+const where = (t) => [t.folder && visible(t.folder), t.label === "Untitled session" ? "session " + t.key.slice(0, 8) : ""].filter(Boolean).join(" · ");
 
 const STATUS = { idle: "Idle", busy: "Working", waiting: "Waiting for you" };
 
@@ -568,7 +568,7 @@ function ask(t, drawn) {
   const session = t.kind === "session", never = t.problems.length > 0;
   $("askTitle").textContent = never ? "This cannot be stopped" : "Stop " + TARGET[t.kind][0] + "?";
   $("askWhat").textContent = t.label + (t.pid ? ", number " + t.pid : "");
-  $("askWhere").textContent = t.part_of ? "Part of " + [t.part_of, t.folder].filter(Boolean).join(", ") : where(t);
+  $("askWhere").textContent = t.part_of ? "Part of " + [t.part_of, t.folder && visible(t.folder)].filter(Boolean).join(", ") : where(t);
   $("askWhere").hidden = !$("askWhere").textContent;
   $("askFacts").hidden = !t.tree.length;
   $("askFacts").replaceChildren(

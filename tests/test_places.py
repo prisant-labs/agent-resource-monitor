@@ -338,8 +338,8 @@ def version(**tables):
         block("StringFileInfo", inside=[block(name[1:], inside=[text(k, v) for k, v in of.items()]) for name, of in tables.items()])])
 
 
-def program(*versions, bits=64, sort=16):
-    """The smallest program that holds this version information. versions: (language, its bytes)"""
+def program(*versions, bits=64, sort=16, empty=0):
+    """The smallest program that holds this version information. versions: (language, its bytes). empty: how many parts without content it has as well"""
     at, more = 0x1000, 240 if bits == 64 else 224
     tree = struct.pack("<12x2H2I", 0, 1, sort, 0x80000018) + struct.pack("<12x2H2I", 0, 1, 1, 0x80000030) + struct.pack("<12x2H", 0, len(versions))
     first = 0x30 + 16 + 8 * len(versions)
@@ -349,12 +349,12 @@ def program(*versions, bits=64, sort=16):
         places_ += struct.pack("<4I", at + held + len(data), len(of), 0, 0)
         data += of + b"\0" * (-len(of) % 4)
     whole = tree + places_ + data
-    head = b"MZ" + b"\0" * 58 + struct.pack("<I", 64) + struct.pack("<4s2H12x2H", b"PE\0\0", 0x8664, 1, more, 0)
+    head = b"MZ" + b"\0" * 58 + struct.pack("<I", 64) + struct.pack("<4s2H12x2H", b"PE\0\0", 0x8664, 1 + empty, more, 0)
     options = bytearray(more)
     struct.pack_into("<H", options, 0, 0x20B if bits == 64 else 0x10B)
     struct.pack_into("<2I", options, (112 if bits == 64 else 96) + 16, at, len(whole))
-    start = len(head) + more + 40
-    return head + bytes(options) + struct.pack("<8s4I16x", b".rsrc", len(whole), at, len(whole), start) + whole
+    start = len(head) + more + 40 * (1 + empty)
+    return head + bytes(options) + b"\0" * 40 * empty + struct.pack("<8s4I16x", b".rsrc", len(whole), at, len(whole), start) + whole
 
 
 class WhatAFileSays(unittest.TestCase):
@@ -392,6 +392,17 @@ class WhatAFileSays(unittest.TestCase):
                 data[at:at + 4] = chance.choice((b"\0\0\0\0", b"\xff\xff\xff\xff", b"\xff\xff\xff\x7f", b"\1\0\0\x80", chance.randbytes(4)))
             said = self.said(bytes(data))
             self.assertTrue(said is None or isinstance(said, str))
+
+    def test_a_file_cannot_keep_it_busy(self):
+        """Every reading and every stop would wait for it, because Python does one thing at a time."""
+        good, silent = version(_040904B0={"FileDescription": "A small tool"}), version(_040704B0={"CompanyName": "Somebody"})
+        self.assertEqual(self.said(program((0x409, good), empty=fileinfo.MOST_SECTIONS - 1)), "A small tool")
+        self.assertIsNone(self.said(program((0x409, good), empty=fileinfo.MOST_SECTIONS)))
+        many = [(0x407, silent)] * 300
+        with mock.patch.object(fileinfo, "_said", side_effect=fileinfo._said) as looked:
+            self.assertIsNone(self.said(program(*many)))
+        self.assertEqual(looked.call_count, fileinfo.MOST_LANGUAGES)
+        self.assertEqual(self.said(program(*many, (0x409, good))), "A small tool", "English is found among any number")
 
     def test_a_drive_that_fails_is_not_a_file_that_says_nothing(self):
         class Broken(io.BytesIO):

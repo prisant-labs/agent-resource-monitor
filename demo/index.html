@@ -287,7 +287,7 @@ tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .lane
 .programs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 7px 10px; overflow-wrap: anywhere; }
 .programs li + li { border-top: 1px solid var(--line-soft); }
 .programs li > * { grid-column: 1; }
-.path { white-space: pre-wrap; }  /* two spaces in a path are not one */
+.path, .where { white-space: pre-wrap; }  /* two spaces in a path are not one */
 .programs li > .btn { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
 .programs li > .told { grid-column: 1 / -1; }
 .programs .title .sub { font-weight: 400; }
@@ -6014,6 +6014,8 @@ const gb = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb > 0 && mb <
 const pct = (v) => (v === null ? "–" : v.toFixed(1) + "%");
 const plain = (n) => n.toLocaleString("en-US");
 const many = (n, one, more) => n + " " + (n === 1 ? one : more || one + "s");
+// A folder as a person may read it: characters that change how the text around them looks are marked, as places.visible does it.
+const visible = (path) => path.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Me}\p{Zl}\p{Zp}]|(?<=\p{Mn}{2})\p{Mn}/gu, "\ufffd");
 
 function span(ms) {
   if (ms === null || ms === undefined) return "–";
@@ -7754,7 +7756,7 @@ function sortHead(text, by, down = true, more) {
 }
 
 // Two sessions can share a title, so the folder goes with it, and the ID where there is no title.
-const where = (t) => [t.folder, t.label === "Untitled session" ? "session " + t.key.slice(0, 8) : ""].filter(Boolean).join(" · ");
+const where = (t) => [t.folder && visible(t.folder), t.label === "Untitled session" ? "session " + t.key.slice(0, 8) : ""].filter(Boolean).join(" · ");
 
 const STATUS = { idle: "Idle", busy: "Working", waiting: "Waiting for you" };
 
@@ -8238,7 +8240,7 @@ function ask(t, drawn) {
   const session = t.kind === "session", never = t.problems.length > 0;
   $("askTitle").textContent = never ? "This cannot be stopped" : "Stop " + TARGET[t.kind][0] + "?";
   $("askWhat").textContent = t.label + (t.pid ? ", number " + t.pid : "");
-  $("askWhere").textContent = t.part_of ? "Part of " + [t.part_of, t.folder].filter(Boolean).join(", ") : where(t);
+  $("askWhere").textContent = t.part_of ? "Part of " + [t.part_of, t.folder && visible(t.folder)].filter(Boolean).join(", ") : where(t);
   $("askWhere").hidden = !$("askWhere").textContent;
   $("askFacts").hidden = !t.tree.length;
   $("askFacts").replaceChildren(

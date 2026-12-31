@@ -461,6 +461,20 @@ def check_opening(p):
     told.wait_for()
     need("The reason follows, and the focus is back", (told.text_content(), p.evaluate("document.activeElement.dataset.focus")), ("Not opened. It is not there any more.", at))
 
+    # The folder comes from a file that another program wrote. It must not look like another one than the button opens.
+    odd = "C:\\work\\two  spaces\\\u202egnp.a\u0301\u0301\u0301"
+    got = p.evaluate("""([label, folder]) => {
+      const row = page.rows.find((r) => r.label === label), was = row.folder, box = document.createElement("div");
+      row.folder = folder;
+      box.append(drawFolder(row));
+      document.getElementById("details").append(box);
+      const got = [box.querySelector(".where").innerText, where(row), row.folder === folder];
+      box.remove();
+      row.folder = was;
+      return got;
+    }""", ["Write the release notes", odd])
+    need("A folder with characters that mislead", got, [*2 * ["C:\\work\\two  spaces\\\ufffdgnp.a\u0301\u0301\ufffd"], True])
+
     # When a newer page cannot be drawn, the button names the page that the list shows.
     p.wait_for_timeout(1100)
     was = p.evaluate("""async () => {

@@ -117,9 +117,9 @@ The details of a session can open its folder. The details of every row can show 
 
 - **It starts one program for this,** `explorer.exe`, by its full path in the Windows folder and without a shell. Windows itself names that folder, and no environment variable does. A folder is opened. A program file is only selected in its folder, and never started.
 - **A request never holds a path.** It names a row or a process of a page that the server drew, and the server takes the folder or file from that page. A row or process that this page did not show is refused, and so is a request with any other field in it. A new folder of a session therefore counts only from the next page on.
-- **It is for reading only.** Nothing here can stop anything, and a stop never waits for it. A file that does not answer within 3 seconds counts as not known, and is not read a second time meanwhile. The page gives up a request after 8 seconds and has only one for descriptions, so that a stop always finds a free connection.
-- **What a program is** comes from the description in its file. The tool reads it when a person opens the details, after the same checks as before opening. It reads the text from the bytes of this one file. Windows' own function for this can also open a language file in a folder beside the program, where a link could lead to another computer, so the tool does not use it.
-- **A description proves nothing,** because any program can call itself anything. The page therefore shows it as plain text beside the real name of the program. Control characters, characters that change the direction of writing, and more than two accents on one letter are removed, and it is cut at 120 characters. In a path they are marked instead, so that it does not look like another path.
+- **It is for reading only.** Nothing here can stop anything, and a stop never waits for it. A file that does not answer within 3 seconds counts as not known, and is not read a second time meanwhile. The page gives up a request after 8 seconds and has only one for descriptions, so that a stop finds a free connection of the browser.
+- **What a program is** comes from the description in its file. The tool reads it when a person opens the details, after the same checks as before opening. It reads the text from the bytes of this one file, and gives up on a file with an unusual number of parts, which could keep the tool busy. Windows' own function for this can also open a language file in a folder beside the program, where a link could lead to another computer, so the tool does not use it.
+- **A description proves nothing,** because any program can call itself anything. The page therefore shows it as plain text beside the real name of the program. Control characters, characters that change the direction of writing, and more than two accents on one letter are removed, and it is cut at 120 characters. In a folder or a path they are marked instead, so that it does not look like another place.
 - **For some programs of Windows** the tool gets no path, such as `msmpeng.exe`. A short list in the tool describes them by their name. The page says "Usually" there, because a name alone proves nothing either.
 - **Nothing of this is stored or logged.** Up to 500 descriptions stay in memory until the screen closes.
 
@@ -132,7 +132,7 @@ These checks come before File Explorer starts and before a program file is read.
 
 What remains:
 
-- **Something can change between the checks and File Explorer.** The tool cannot prevent this.
+- **Something can change between the checks and File Explorer,** or between the checks and the reading of a program file. The tool cannot prevent this.
 - **File Explorer reads the settings of a folder,** such as `desktop.ini`, as it does whenever a person opens it. They can name a picture on another computer.
 - **A cloud drive can look like a fixed drive of this PC,** and Windows then says that it is one.
 

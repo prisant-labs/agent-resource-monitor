@@ -278,7 +278,7 @@ tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .lane
 .programs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 7px 10px; overflow-wrap: anywhere; }
 .programs li + li { border-top: 1px solid var(--line-soft); }
 .programs li > * { grid-column: 1; }
-.path { white-space: pre-wrap; }  /* two spaces in a path are not one */
+.path, .where { white-space: pre-wrap; }  /* two spaces in a path are not one */
 .programs li > .btn { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
 .programs li > .told { grid-column: 1 / -1; }
 .programs .title .sub { font-weight: 400; }
