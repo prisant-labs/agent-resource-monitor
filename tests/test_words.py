@@ -156,6 +156,11 @@ class Lists(unittest.TestCase):
         self.assertLessEqual(set(owners.KINDS) - {"browser", "scripted-browser"}, names("RAN_IN"))
         self.assertEqual(re.findall(r"^  (\w+): \[", re.search(r"^const SIGNS = \{\n(.*?)^\};", page, re.S | re.M)[1], re.M), list(owners.APPS))
 
+    def test_a_process_that_has_not_exited_is_not_counted_as_ended(self):
+        """stop.py counts it among those that it ended, and says so in these words, which the page looks for."""
+        said = re.search(r'const NOT_YET = "(.*?)"', (CODE / "web" / "page.js").read_text(encoding="utf-8"))[1]
+        self.assertIn('failed.append("%s' + said + '"', (CODE / "stop.py").read_text(encoding="utf-8"))
+
     def test_the_themes_and_the_colours_of_each_app(self):
         html, css = ((CODE / "web" / name).read_text(encoding="utf-8") for name in ("page.html", "page.css"))
         part = re.search(r'<select id="theme">.*?</select>', html, re.S)[0]

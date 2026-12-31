@@ -82,11 +82,11 @@ def cmd_status(con, args):
         (store.now_ms() - ts) / 60_000, count, paths.db_path()))
     say("RAM %s of %s. Committed %s of %s (%.0f%%). CPU %s. GPU %s. %d processes." % (
         gb(ram), gb(ram_total), gb(commit), gb(limit), 100 * commit / limit, pct(cpu).strip(), pct(gpu).strip(), procs))
-    say("\n%-15s %6s %10s %10s %6s %6s  %s" % ("kind", "procs", "committed", "RAM", "CPU", "GPU", "owner"))
+    say("\n%-15s %6s %10s %12s %6s %6s  %s" % ("kind", "procs", "committed", "working sets", "CPU", "GPU", "owner"))
     for r in con.execute(
             "SELECT kind, procs, commit_mb, ram_mb, cpu_pct, gpu_pct, label FROM owner_sample JOIN owner ON owner_id = id "
             "WHERE ts_ms = ? ORDER BY commit_mb DESC LIMIT ?", (ts, args.top)):
-        say("%-15s %6d %10s %10s %6s %6s  %s" % (r[0], r[1], gb(r[2]), gb(r[3]), pct(r[4]), pct(r[5]), r[6]))
+        say("%-15s %6d %10s %12s %6s %6s  %s" % (r[0], r[1], gb(r[2]), gb(r[3]), pct(r[4]), pct(r[5]), r[6]))
     say("%-15s %6s %10s" % ("(no process)", "", gb(unheld)))
     helpers = con.execute(
         "SELECT name, SUM(copies), SUM(procs), SUM(commit_mb), SUM(cpu_pct), MIN(oldest_ms), MAX(newest_ms) "

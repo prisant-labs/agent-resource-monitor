@@ -569,6 +569,89 @@ def check_files(p):
     need("A refusal is not green", said.get_attribute("class"), "bad")
 
 
+# What stays after a stop, for each kind of target. A session has three sentences, by what started it.
+STAYS = {
+    ("session", "claude-desktop"): "The conversation is kept. It stays in the list of the Claude app, and a new message there starts it again.",
+    ("session", "cli"): "Claude Code normally keeps the conversation, but the Claude app did not start this session. Whatever started it may fail, or start it again.",
+    ("session", None): "Nothing says what started this session, or whether its conversation can be continued.",
+    ("leftover", None): "The program that started it has exited. If another one still needs it, that one may fail, or start it again.",
+    ("codex", None): "Whatever still needs Codex may fail, or start it again.",
+    ("browser", None): "You can start it again as usual.",
+    ("scripted-browser", None): "The script that runs it may fail, or start it again.",
+    ("claude-desktop", None): "You can start it again as usual.",
+    ("program", None): "You can start it again as usual, and some programs start again by themselves.",
+    ("process", None): "Nothing else in its row is stopped with it. Whatever started it may fail, or start it again.",
+}
+GOES_ON = " What was started from it and has its own row is not stopped with it. It may close by itself, or be left running."
+
+
+def check_words(p):
+    """What the question and the result say for each kind of target and each outcome, and one word for each figure of memory."""
+    p.click("#tab-processes")
+    p.evaluate("""() => {
+      window.realStop = api.stop;
+      // Asks about a target of this kind, answers in place of the server, and gives what stood in the question and in the result.
+      window.tried = async (kind, started_by, others, answer) => {
+        const row = page.rows.find((r) => r.kind === kind) || page.rows.find((r) => r.kind === "session");
+        ask({ ...row, kind, started_by, others, problems: [], risks: [], cautions: [] }, page.id);
+        const at = (id) => document.getElementById(id), question = at("askAfter").textContent;
+        api.stop = async () => answer;
+        asking.at = -1e6;  // not the second half of a double click
+        at("askGo").click();
+        for (let i = 0; at("askCancel").textContent !== "Close"; i++) {
+          if (i > 1000) throw new Error("no result");
+          await new Promise((done) => setTimeout(done, 5));
+        }
+        const lines = [...document.querySelectorAll("#askResult p")], got = [question, lines.map((l) => l.textContent), lines[0].className, at("askAfter").hidden];
+        const closed = new Promise((done) => at("ask").addEventListener("close", done, { once: true }));
+        at("ask").close();
+        await closed;
+        return got;
+      };
+    }""")
+
+    def tried(kind, started=None, others=(), **answer):
+        return p.evaluate("([kind, started, others, answer]) => tried(kind, started, others, answer)", [kind, started, list(others), {"problems": [], "still_there": 0, **answer}])
+    left = "The list shows what is left of it."
+    late, unread = "node.exe has not exited yet", "This PC could not be read afterwards, so anything it started at the last moment was not checked."
+    need("The page has the same kinds", p.evaluate("Object.keys(TARGET).sort()"), sorted({kind for kind, _ in STAYS}))
+    for (kind, started), stays in STAYS.items():
+        whole = tried(kind, started, outcome="stopped", ended=8, commit_mb=2048)
+        first = "" if kind == "session" else "This cannot be undone. "
+        need("Stopped: %s %s" % (kind, started), whole, [first + stays, ["Stopped. 8 processes ended, which held 2.0 GB of committed memory.", stays], "good", True])
+        need("With something that goes on: " + kind, tried(kind, started, ["Codex"], outcome="stopped", ended=1, commit_mb=2048),
+             [first + stays + GOES_ON, ["Stopped. 1 process ended, which held 2.0 GB of committed memory.", stays + GOES_ON], "good", True])
+        need("It ended before: " + kind, tried(kind, started, outcome="stopped", ended=0, commit_mb=0)[1:3], [["It ended by itself just before it could be stopped.", stays], "good"])
+        need("Refused: " + kind, tried(kind, started, outcome="refused", problems=["Its status changed just now."])[1:3], [["Nothing was stopped.", "Its status changed just now."], "bad"])
+        need("Partly stopped: " + kind, tried(kind, started, outcome="partly stopped", ended=3, commit_mb=2048, problems=[late])[1:3],
+             [["Only part of it was stopped. 2 processes ended.", late, left], "bad"])
+        need("Told to end, and still there: " + kind, tried(kind, started, outcome="partly stopped", ended=1, commit_mb=2048, problems=[late])[1:3],
+             [["It was told to end, and has not ended yet.", late, left], "bad"])
+        need("Windows refused it: " + kind, tried(kind, started, outcome="partly stopped", ended=0, commit_mb=0, problems=["node.exe: Access is denied."])[1:3],
+             [["It was not stopped.", "node.exe: Access is denied.", left], "bad"])
+    need("What may still run", [tried("program", still_there=n, outcome="stopped", ended=1, commit_mb=2048)[1][2:] for n in (0, 2, None)],
+         [[], ["2 processes started at the last moment and may still be running."], [unread]])
+    p.evaluate("() => { api.stop = window.realStop; return load(true); }")
+
+    # One word for each figure, wherever it stands.
+    pick(p, "Fix the checkout flow")
+    facts = "(id) => Object.fromEntries([...document.querySelectorAll(id + ' dt')].map((dt) => [dt.textContent, dt.nextElementSibling.textContent]))"
+    details = p.evaluate(facts, "#details .facts")
+    p.locator("#details .main").click()
+    p.wait_for_selector("#ask[open]")
+    asked = p.evaluate(facts, "#askFacts")
+    p.click("#askCancel")
+    row = p.locator(".owners .pick").filter(has_text="Fix the checkout flow").locator("xpath=ancestor::tr")
+    heads = [text.strip(" ↓↑") for text in p.locator(".owners > thead th").all_text_contents()]
+    need("The words of the list, the details and the question", ({"Committed", "Would free"} <= set(heads), {"Committed", "Would free", "Working sets"} <= set(details), {"Committed", "Would free"} <= set(asked)), (True, True, True))
+    cells = row.locator("td, th").all_text_contents()
+    need("The same figures under the same words", [(asked[word], cells[heads.index(word)]) for word in ("Committed", "Would free")], [(details[word], details[word]) for word in ("Committed", "Would free")])
+    need("No figure is called RAM", [text for text in [*heads, *details, *details.values(), *asked, *asked.values()] if "RAM" in text], [])
+    need("What each word means", [word in p.text_content("#details") for word in ("Committed is the memory that was promised", "Would free is about how much RAM a stop gives back", "Working sets count shared pages")], [True] * 3)
+    p.click("#details .close")
+    p.mouse.move(0, 0)
+
+
 def check_lanes(p):
     """The columns of the start page: what they show, how they lead to a row, and that they hold still."""
     size = p.viewport_size
@@ -1014,6 +1097,7 @@ def check_demo(browser, address):
     check_opening(p)
     check_programs(p)
     check_files(p)
+    check_words(p)
     p.click("#tab-processes")
     check_slips(p)
     check_pointer(p)

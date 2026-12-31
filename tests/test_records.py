@@ -462,6 +462,9 @@ class CommandLineOutput(unittest.TestCase):
             code, text = self.run_cli(d, "status")
         self.assertEqual(code, 0)
         self.assertIn("Committed 3.0 GB of 9.8 GB (31%). CPU -. GPU -.", text)
+        head, *rows = text.split("\n\n")[1].splitlines()
+        self.assertEqual(head.split("  ")[0] + "|" + " ".join(head.split()[1:]), "kind|procs committed working sets CPU GPU owner")
+        self.assertTrue(rows and all(len(r[:head.index("CPU")].split()) == 6 for r in rows if not r.startswith("(")), text)
 
     def test_settings_takes_json_and_if_due_is_passed_on(self):
         with tempfile.TemporaryDirectory() as d:
