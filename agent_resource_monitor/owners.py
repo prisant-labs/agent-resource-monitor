@@ -6,6 +6,7 @@ time as an integer Windows FILETIME), ws and priv (MB), cpu (100 ns units), cmd 
 Command lines are used here to classify and to derive short labels, and go no further.
 """
 
+import ntpath
 import re
 from collections import defaultdict
 
@@ -21,6 +22,14 @@ BROWSERS = {
 }
 CHROMIUM = {"msedge.exe", "chrome.exe", "chromium.exe", "brave.exe", "chrome-headless-shell.exe",
             "headless_shell.exe"}
+# The folders that tools make for a browser of their own and keep, from their published code. An entry has to match the
+# end of the path, with whole names. A tool belongs here only if the name of its folder is certain.
+TOOL_PROFILES = (
+    r"\.gemini\\cli-browser-profile",  # Gemini CLI
+    r"\.cache\\chrome-devtools-mcp(?:-cli)?\\chrome-profile(?:-(?:beta|dev|canary))?",  # chrome-devtools-mcp
+    # Playwright's MCP server: the browser, and seven digits for the project. Before version 1.61, beside its browsers.
+    r"ms-playwright(?:-mcp)?\\mcp-(?:chromium|chrome-for-testing|(?:chrome|msedge)(?:-(?:beta|dev|canary))?)-[0-9a-f]{7}",
+)
 SHELLS = {"bash.exe", "sh.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "conhost.exe"}
 DEV_TOOLS = SHELLS | {
     "node.exe", "python.exe", "pythonw.exe", "cargo.exe", "rustc.exe", "rust-analyzer.exe",
@@ -313,36 +322,111 @@ def tree_of(procs, kids, root, stop=()):
     return subtree(kids, root, {*stop, *apps}) if apps else tree
 
 
+_PIECE = re.compile(r'(\\*)("+)|([ \t]+)|(\\+|[^ \t"\\]+)')
+
+
+def arguments(cmd):
+    """The arguments of a command line after the name of the program, one by one, split as Windows does it."""
+    cmd = cmd.strip()
+    word, quoted = None, False
+    for piece in _PIECE.finditer(cmd, re.match(r'"[^"]*"?|[^ \t]*', cmd).end()):
+        slashes, quotes, space, plain = piece.groups("")
+        if quotes:  # after an odd number of backslashes, the first quote is only a character
+            literal = len(slashes) % 2
+            count = quoted + len(quotes) - literal  # and so is every third one of a row
+            word = (word or "") + slashes[:len(slashes) // 2] + '"' * (literal + count // 3)
+            quoted = count % 3 == 1
+        elif space and not quoted:
+            if word is not None:
+                yield word
+            word = None
+        else:
+            word = (word or "") + space + plain
+    if word is not None:
+        yield word
+
+
+def _options(row):
+    """The options of a Chromium browser, one by one in lower case, as the browser itself finds them.
+
+    An address or a file can have the text of an option in its name, so only a whole argument counts. After
+    `--` there are no options, nor after `--single-argument`, which Windows writes before a file that a person opens.
+    """
+    for word in arguments(row["cmd"].lower()):
+        if word == "--" or re.fullmatch(r"(?:--?|/)single-argument(?:=.*)?", word, re.S):
+            return
+        if word.startswith("--"):
+            yield word
+
+
 def _has_option(row, option):
-    """Whether a command line has an option that starts like this. A web address can hold the same text."""
-    return re.search(r"""(?:^|[\s"'])""" + re.escape(option), row["cmd"].lower()) is not None
+    """Whether a Chromium browser has an option that starts like this."""
+    return any(o.startswith(option) for o in _options(row))
+
+
+def _is_part(row):
+    """Whether this is a part of a browser, such as a tab, and not its main process."""
+    return "-contentproc" in arguments(row["cmd"]) if row["name"] == "firefox.exe" else _has_option(row, "--type=")
+
+
+def _is_headless(row):
+    """Whether a browser was started without a window."""
+    if row["name"] == "firefox.exe":
+        return any(re.fullmatch(r"--?headless(?:=.*)?", word, re.S) for word in arguments(row["cmd"]))
+    return "headless" in row["name"] or _has_option(row, "--headless")
+
+
+def _profile(row):
+    """The folder that a Chromium browser keeps its profile in, as its command line has it. When it has two, the last one counts."""
+    return ([""] + [o.partition("=")[2] for o in _options(row) if o.startswith("--user-data-dir=")])[-1]
+
+
+def _is_kept_by_a_tool(row):
+    """Whether a tool started this browser with the profile that it keeps for a browser of its own.
+
+    A person can open that folder too, such as to sign in there, and can add a port for a tool to connect to. So a
+    port says nothing. The pipe only works for the program that started the browser.
+    """
+    return row["name"] in CHROMIUM and (_has_option(row, "--remote-debugging-pipe") or _has_option(row, "--enable-automation")) \
+        and re.fullmatch(r".*\\(?:%s)" % "|".join(TOOL_PROFILES), ntpath.normpath(_profile(row)), re.S) is not None
 
 
 def is_automated(row):
-    """Whether a Chromium main process was started by a script and not by a person."""
-    low = row["cmd"].lower()
-    temp_profile = _has_option(row, "--user-data-dir=") and ("\\temp\\" in low or "/tmp/" in low)
-    remote = _has_option(row, "--remote-debugging") or _has_option(row, "--enable-automation")
-    return _has_option(row, "--headless") or "headless" in row["name"] or (remote and temp_profile)
+    """Whether the main process of a browser was started by a script and not by a person.
+
+    When that is not certain, the answer is no: a stop of a session leaves the browser of a person open, and
+    closes one that a script runs.
+    """
+    if _is_headless(row) or row["name"] == "firefox.exe":
+        return _is_headless(row)
+    profile = _profile(row)
+    folder = ntpath.normpath(profile)  # `..` can lead out of a folder again
+    if ("\\temp\\" in profile or "/tmp/" in profile) and ("\\temp\\" in folder or "\\tmp\\" in folder):
+        return _has_option(row, "--remote-debugging") or _has_option(row, "--enable-automation")
+    return _is_kept_by_a_tool(row)
 
 
 def is_scripted(row):
     """Whether this is the main process of a browser that a script runs, in any of the browsers known here."""
-    if row["name"] == "firefox.exe":
-        return re.search(r"\s--?headless\b", row["cmd"]) is not None and not re.search(r"\s-contentproc\b", row["cmd"])
-    return row["name"] in CHROMIUM and not _has_option(row, "--type=") and is_automated(row)
+    return (row["name"] in CHROMIUM or row["name"] == "firefox.exe") and not _is_part(row) and is_automated(row)
 
 
 def is_own_app(row):
-    """Whether this is a browser a person uses, or the Claude desktop app.
+    """Whether this is a browser a person uses, or the Claude desktop app. Never true together with `is_scripted`.
 
     A program opened from a session is part of its tree, and must not be closed with it.
     """
-    if row["name"] == "firefox.exe" and re.search(r"\s-(?:headless|contentproc)\b", row["cmd"]):
-        return False  # a script started it without a window, or it is a part of another Firefox
     if row["name"] in CHROMIUM or row["name"] in BROWSERS:
-        return not _has_option(row, "--type=") and not is_automated(row)
+        return not _is_part(row) and not is_automated(row)
     return row["name"] == "claude.exe" and any(f in row["exe"].lower() for f in DESKTOP_FOLDERS)
+
+
+def may_hold_work(row):
+    """Whether work of a person can be lost here: in their browser, in the Claude app, or in the window of a tool.
+
+    A person can sign in and type in the window of a tool. That counts where the tool keeps the profile, and not where it is thrown away.
+    """
+    return is_own_app(row) or is_scripted(row) and _is_kept_by_a_tool(row) and not _is_headless(row)
 
 
 # ---------- leftovers ----------
@@ -370,8 +454,7 @@ def leftover_kind(procs, kids, pid):
 def leftover_label(procs, kids, pid, kind):
     row = procs[pid]
     if kind == "headless-browser":
-        hidden = _has_option(row, "--headless") or "headless" in row["name"]
-        return BROWSERS.get(row["name"], row["name"]) + (" (headless)" if hidden else " (started by a script)")
+        return BROWSERS.get(row["name"], row["name"]) + (" (headless)" if _is_headless(row) else " (started by a script)")
     if kind == "shell":
         below = sorted({procs[p]["name"] for p in subtree(kids, pid)[1:]} - {"conhost.exe"})
         return row["name"] + (" running " + ", ".join(below[:4]) if below else "")
@@ -490,12 +573,16 @@ def assign(procs, session_files, now, monitor_pid=None):
             claim("claude-desktop", "", "Claude desktop app", tree_of(procs, kids, pid, stop=claimed))
 
     # Browsers that a script runs, apart from the browser of a person. Only parts of the browser itself
-    # go with it, because the row gathers processes of one name.
-    for pid, row in procs.items():
-        if pid not in claimed and is_scripted(row):
-            name = row["name"]
+    # go with it, because the row gathers processes of one name. A file that was opened out of one can start
+    # the browser of a person below it, and the question about this row would not name that.
+    scripted = [pid for pid, row in procs.items() if pid not in claimed and is_scripted(row)]
+    # Worked out once for each name: there can be many of them, and each has to read its command line.
+    own = {name: {p for p, r in procs.items() if r["name"] == name and is_own_app(r)} for name in {procs[p]["name"] for p in scripted}}
+    for pid in scripted:
+        if pid not in claimed:  # one that another one started went with that
+            name = procs[pid]["name"]
             claim("scripted-browser", name, BROWSERS.get(name, name) + ", run by a script",
-                  [p for p in subtree(kids, pid, stop=claimed) if procs[p]["name"] == name])
+                  [p for p in subtree(kids, pid, stop=claimed | own[name]) if procs[p]["name"] == name])
 
     for pid, row in procs.items():
         if pid not in claimed:

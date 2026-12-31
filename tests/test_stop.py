@@ -21,6 +21,7 @@ KID = proc(302, 301, "cmd.exe", 4, cmd="cmd.exe /c npx -y @playwright/mcp", priv
 GRANDKID = proc(303, 302, "node.exe", 3, cmd=MCP, priv=95)
 TREE = (ROOT, KID, GRANDKID)
 ORPHAN = proc(500, 999, "node.exe", 5, cmd=MCP, priv=40)
+TOOL = "C:\\Users\\x\\.gemini\\cli-browser-profile"  # where a tool keeps the profile of its own browser
 
 
 class Fake:
@@ -702,6 +703,62 @@ class Cautions(Case):
         script = next(o for o in owned if o["key"] == "python.exe")
         self.assertEqual(now.apps_below(script), set())
         self.assertEqual(stop.left_out(script, now), ["Google Chrome, run by a script"])
+
+    def test_the_window_of_a_tool_that_keeps_its_profile_can_hold_work(self):
+        driven, exe = "chrome.exe --remote-debugging-pipe --user-data-dir=", "C:\\Program Files\\WindowsApps\\Claude_1\\claude.exe"
+        window, hidden, thrown_away = driven + TOOL, driven + TOOL + " --headless", driven + "C:\\Users\\x\\AppData\\Local\\Temp\\p"
+        at_once = "It ends at once, without being asked to close."
+        for cmd, says in ((window, True), (hidden, False), (thrown_away, False)):
+            def texts(kind, parent, *rows, part=None):
+                """What the question needs a yes for, when this browser and a tab of it are below something."""
+                procs, owned = owned_by((*rows, proc(410, parent, "chrome.exe", 2, cmd), proc(411, 410, "chrome.exe", 1, "chrome.exe --type=renderer")), [session(ROOT)])
+                now = stop.Now(procs, owned)
+                return [r["text"].split(" Unsaved")[0] for r in stop.risks(now.part(part) if part else find(owned, kind), now) if r["code"] == "unsaved"]
+            with self.subTest(cmd):
+                self.assertEqual(texts("session", 302, *TREE), [stop.WINDOW_INSIDE] * says)
+                self.assertEqual(texts(None, 302, *TREE, part=410), [stop.WINDOW_INSIDE] * says)
+                self.assertEqual(texts(None, 302, *TREE, part=411), [stop.TAB_INSIDE.split(" Unsaved")[0]] * says)
+                self.assertEqual(texts("codex", 700, proc(700, 100, "codex.exe")), [stop.WINDOW_INSIDE] * says)
+                self.assertEqual(texts("claude-desktop", 700, proc(700, 100, "claude.exe", exe=exe)), [at_once] + [stop.WINDOW_OF_APP] * says)
+                self.assertEqual(texts("leftover", 500, ORPHAN), [stop.WINDOW_INSIDE] * says)
+                self.assertEqual(texts("leftover", 9999), [at_once] * says, "it is the leftover itself")
+                mine = proc(420, 410, "chrome.exe", 1, "chrome.exe D:\\a.html")
+                self.assertEqual(texts("leftover", 9999, mine), [at_once] * says + [stop.WINDOW_INSIDE], "and one of a person below it is named as well")
+                # A tab from which something started the browser of a person, and that browser alone.
+                helper = proc(419, 411, "openwith.exe", 1)
+                self.assertEqual(texts("leftover", 9999, helper, dict(mine, ppid=419), part=411), [stop.TAB_INSIDE.split(" Unsaved")[0]] * says + [stop.WINDOW_INSIDE])
+                self.assertEqual(texts("leftover", 9999, mine, part=420), [at_once])
+
+    def test_the_window_of_a_tool_that_opened_after_the_question_was_not_in_it(self):
+        cmd = "chrome.exe --remote-debugging-pipe --user-data-dir=" + TOOL
+        shell, waits, first = proc(304, 301, "bash.exe", 3), proc(305, 9998, "sleep.exe", 2, bash=304), proc(400, 302, "chrome.exe", 2, cmd)
+        with database() as con:
+            for late in (proc(410, 9999, "chrome.exe", start=NOW + 1, cmd=cmd, bash=304), proc(410, 302, "chrome.exe", start=NOW + 1, cmd=cmd)):
+                was = (*TREE, shell, waits, first)
+                self.assertEqual(self.attempt(con, was, accept=["commands", "unsaved"])[0]["outcome"], "stopped")
+                self.refused(*self.attempt(con, (*was, late), then_rows=was, accept=["commands", "unsaved"]), "after this page was drawn")
+                self.refused(*self.attempt(con, (*TREE, shell, waits, late), then_rows=(*TREE, shell, waits), accept=["commands"]), "browser window")
+
+    def test_a_stop_ends_the_browser_of_a_tool_and_leaves_the_one_of_a_person(self):
+        """The tool keeps the folder of its browser. The person gave theirs a folder and a port too."""
+        shell, tab, driven = proc(304, 301, "bash.exe", 3), "chrome.exe --type=renderer", "chrome.exe --enable-automation --remote-debugging-pipe --user-data-dir=" + TOOL
+
+        def pc(below, mine="chrome.exe --remote-debugging-port=9222 --user-data-dir=D:\\mine", **bash):
+            return (*TREE, shell, proc(400, below, "chrome.exe", 2, mine, exe=PAGE, **bash), proc(401, 400, "chrome.exe", 1, tab, exe=PAGE),
+                    proc(410, below, "chrome.exe", 2, driven, exe=PAGE, **bash), proc(411, 410, "chrome.exe", 1, tab, exe=PAGE))
+        with database() as con:
+            result, fake = self.attempt(con, pc(9999, bash=304), accept=["below", "commands", "unsaved"])
+            self.assertEqual((result["outcome"], sorted(fake.ended)), ("stopped", [301, 302, 303, 304, 410, 411]))
+            self.refused(*self.attempt(con, pc(9999, bash=304), accept=["below", "commands"]), "browser window")
+            for kind, ended in (("browser", [400, 401]), ("scripted-browser", [410, 411])):
+                self.refused(*self.attempt(con, pc(100), target=kind), "unsaved work")
+                self.assertEqual(sorted(self.attempt(con, pc(100), target=kind, accept=["unsaved"])[1].ended), ended)
+            # A person's browser that was opened out of the one of the tool is named, and goes on.
+            rows = (*pc(100)[:-2], proc(410, 100, "chrome.exe", 2, driven, exe=PAGE), proc(420, 410, "chrome.exe", 1, "chrome.exe D:\\a.html", exe=PAGE))
+            self.assertEqual(self.attempt(con, rows, target="scripted-browser", accept=["unsaved", "below"])[1].ended, [410])
+        procs, owned = owned_by(rows, [session(ROOT)])
+        now, row = stop.Now(procs, owned), find(owned, "scripted-browser")
+        self.assertEqual((codes(row, owned, procs), stop.left_out(row, now)), (["unsaved", "below"], ["Google Chrome"]))
 
     def test_a_console_window_is_never_stopped_on_its_own_not_even_as_a_leftover(self):
         console = proc(500, 999, "conhost.exe")

@@ -1,6 +1,10 @@
+import ctypes
 import random
 import unittest
+from ctypes import wintypes
+from unittest import mock
 
+from agent_resource_monitor import origins, stop
 from agent_resource_monitor import owners as O
 
 from .helpers import HEADLESS, HOUR, MCP, NOW, SECOND, SESSION_CMD, proc, session, table
@@ -274,6 +278,175 @@ class Rejections(unittest.TestCase):
         app = proc(301, 100, "claude.exe", exe="C:\\Users\\x\\AppData\\Local\\AnthropicClaude\\app\\claude.exe")
         found = self.found([cli_exe, app])
         self.assertEqual(found["claude-desktop", ""]["pids"], [301])
+
+
+HOME = "C:\\Users\\x\\"
+DRIVEN = "--enable-automation --remote-debugging-pipe"  # as Puppeteer starts a browser. Playwright sends the pipe only
+GEMINI = HOME + ".gemini\\cli-browser-profile"
+DEVTOOLS = HOME + ".cache\\chrome-devtools-mcp\\chrome-profile"
+PLAYWRIGHT = HOME + "AppData\\Local\\ms-playwright-mcp\\mcp-chrome-0a1b2c3"
+
+
+def browser(options="", folder=None, name="chrome.exe", after=""):
+    """A row for the main process of a browser. after: what stands behind its options, such as an address."""
+    profile = '"--user-data-dir=%s"' % folder if folder else ""
+    return proc(200, 100, name, cmd=" ".join(w for w in ('"C:\\Program Files\\%s"' % name, options, profile, after) if w))
+
+
+# Browsers that a script runs, and browsers of a person: {what it is: row}. Each of a person differs in one thing
+# from one that a script runs, so a rule that forgets this thing makes a test fail.
+SCRIPTED = {
+    "Gemini CLI": browser(DRIVEN, GEMINI),
+    "chrome-devtools-mcp": browser(DRIVEN, DEVTOOLS),
+    "chrome-devtools-mcp with another Chrome": browser(DRIVEN, DEVTOOLS + "-canary"),
+    "chrome-devtools-mcp from its command line": browser(DRIVEN, HOME + ".cache\\chrome-devtools-mcp-cli\\chrome-profile"),
+    "Playwright MCP": browser("--remote-debugging-pipe", PLAYWRIGHT),
+    "Playwright MCP before 1.61": browser("--remote-debugging-pipe", HOME + "AppData\\Local\\ms-playwright\\mcp-chrome-0a1b2c3"),
+    "Playwright MCP with Edge": browser("--remote-debugging-pipe", HOME + "AppData\\Local\\ms-playwright-mcp\\mcp-msedge-beta-0a1b2c3", "msedge.exe"),
+    "Playwright MCP with its own Chrome": browser("--remote-debugging-pipe", HOME + "AppData\\Local\\ms-playwright-mcp\\mcp-chrome-for-testing-0a1b2c3"),
+    "--enable-automation alone": browser("--enable-automation --remote-debugging-port=0", GEMINI),
+    "a folder with other slashes and capitals": browser(DRIVEN, "c:/users/X/.Gemini/CLI-browser-profile/"),
+    "quotes around the folder only": browser(DRIVEN + ' --user-data-dir="%s"' % GEMINI),
+    "a space in the folder": browser(DRIVEN, "C:\\Users\\x y\\.gemini\\cli-browser-profile"),
+    "the last of two folders": browser(DRIVEN + " --user-data-dir=D:\\mine", GEMINI),
+    "a page behind it": browser(DRIVEN, GEMINI, after="https://example.org/"),
+    "headless": browser("--headless=new"),
+    "headless with a folder of its own": browser("--headless=new", "D:\\mine"),
+    "a temporary folder": browser("--remote-debugging-port=9222", HOME + "AppData\\Local\\Temp\\p"),
+    "Chrome without a window": browser(name="chrome-headless-shell.exe"),
+    "Firefox": browser("-headless", name="firefox.exe"), "Firefox with two dashes": browser("--headless", name="firefox.exe")}
+PERSON = {
+    "no options": browser(), "nothing is known": proc(200, 100, "chrome.exe"),
+    "a port alone": browser("--remote-debugging-port=9222"),
+    "a port and a folder of their own": browser("--remote-debugging-port=9222", "D:\\mine"),
+    "a port and their default folder": browser("--remote-debugging-port=9222", HOME + "AppData\\Local\\Google\\Chrome\\User Data"),
+    "a port and the folder of a tool": browser("--remote-debugging-port=9222", DEVTOOLS),
+    "the folder of a tool alone": browser("", GEMINI),
+    "a folder that no tool here uses": browser(DRIVEN, "D:\\mine"),
+    "their default folder": browser(DRIVEN, HOME + "AppData\\Local\\Google\\Chrome\\User Data"),
+    "no folder": browser(DRIVEN),
+    "a name that begins like a known one": browser(DRIVEN, GEMINI + "-old"),
+    "another that does": browser(DRIVEN, DEVTOOLS + "-of-mine"),
+    "a third": browser(DRIVEN, PLAYWRIGHT + "4"),
+    "a name that ends like a known one": browser(DRIVEN, HOME + "my.gemini\\cli-browser-profile"),
+    "a folder inside a known one": browser(DRIVEN, GEMINI + "\\mine"),
+    "a way out of a known one": browser(DRIVEN, GEMINI + "\\..\\mine"),
+    "the first of two folders": browser(DRIVEN + " --user-data-dir=" + GEMINI, "D:\\mine"),
+    "a browser of Playwright that is no profile": browser(DRIVEN, HOME + "AppData\\Local\\ms-playwright\\chromium-1200"),
+    "a known folder in an address": browser(DRIVEN, "D:\\mine", after='"file:///C:/Users/x/?a=\\.gemini\\cli-browser-profile"'),
+    "a known folder in a file name": browser(DRIVEN, "D:\\mine", after=GEMINI),
+    "an option in an address": browser("", GEMINI, after='"https://example.org/?a= --remote-debugging-pipe"'),
+    "the option for the folder in an address": browser(DRIVEN, after='"https://example.org/?a= --user-data-dir=%s"' % GEMINI),
+    "an option in a file name": browser(after='"D:\\about --headless.html"'),
+    "an option in a file that File Explorer opens": browser(after="--single-argument D:\\about --headless --user-data-dir=%s --enable-automation" % GEMINI),
+    "an option after two dashes": browser("", GEMINI, after="-- --remote-debugging-pipe"),
+    "a temporary folder in a file name": browser("--remote-debugging-port=9222", "D:\\mine", after=HOME + "AppData\\Local\\Temp\\report.html"),
+    "a way out of a temporary folder": browser("--remote-debugging-port=9222", HOME + "AppData\\Local\\Temp\\..\\mine"),
+    "a temporary folder alone": browser("", HOME + "AppData\\Local\\Temp\\p"),
+    "a tab in a file name": browser(after='"D:\\about --type=renderer.html"'),
+    "Vivaldi, which has no row for scripts": browser(DRIVEN, GEMINI, "vivaldi.exe"),
+    "Firefox": browser(name="firefox.exe"), "Firefox with a file": browser("-osint -url", name="firefox.exe", after='"D:\\about -headless mode.html"'),
+    "Firefox with a file about its parts": browser("-osint -url", name="firefox.exe", after='"D:\\about -contentproc.html"')}
+PARTS = {"a tab": browser("--type=renderer", GEMINI), "a tab without a window": browser("--type=renderer --headless"),
+         "a tab of Firefox": browser("-contentproc -headless", name="firefox.exe")}
+
+
+class WhoRunsABrowser(unittest.TestCase):
+
+    def rows(self, row, *more):
+        """The rows of the list, by their processes, with this browser below a program that is running."""
+        found = pids_by_owner([proc(150, 100, "node.exe"), dict(row, ppid=150), *more])
+        return {pid: kind for (kind, _), pids in found.items() for pid in pids}
+
+    def test_one_that_a_script_runs(self):
+        for what, row in SCRIPTED.items():
+            with self.subTest(what):
+                self.assertEqual((O.is_scripted(row), O.is_own_app(row), self.rows(row)[200]), (True, False, "scripted-browser"))
+
+    def test_one_of_a_person_never_counts_as_run_by_a_script(self):
+        for what, row in PERSON.items():
+            with self.subTest(what):
+                self.assertEqual((O.is_scripted(row), O.is_own_app(row), self.rows(row)[200]), (False, True, "browser"))
+
+    def test_a_part_of_a_browser_is_neither(self):
+        for what, row in PARTS.items():
+            with self.subTest(what):
+                self.assertEqual((O.is_scripted(row), O.is_own_app(row)), (False, False))
+
+    def test_never_both_in_any_browser(self):
+        for name in sorted(O.CHROMIUM | O.BROWSERS.keys()):
+            for main, table_ in ((True, SCRIPTED), (True, PERSON), (False, PARTS)):
+                for what, row in table_.items():
+                    with self.subTest(name + ": " + what):
+                        row = dict(row, name=name)
+                        self.assertFalse(O.is_scripted(row) and O.is_own_app(row))
+                        if main and name in O.CHROMIUM:
+                            self.assertTrue(O.is_scripted(row) or O.is_own_app(row), "a main process is one of the two")
+
+    def test_what_a_session_ends_with_it(self):
+        root, shell = proc(301, 100, "claude.exe", 5, cmd=SESSION_CMD), proc(302, 301, "bash.exe", 4)
+        for what, row, stays in [(k, r, False) for k, r in SCRIPTED.items()] + [(k, r, True) for k, r in PERSON.items()]:
+            with self.subTest(what):
+                part = "x -contentproc" if row["name"] == "firefox.exe" else "x --type=renderer"
+                procs = table(root, shell, proc(200, 9999, row["name"], 3, row["cmd"]), proc(201, 200, row["name"], 2, part))
+                O.adopt(procs, {200: 302})  # only Git Bash knows who started it
+                tree = O.tree_of(procs, O.children_map(procs), 301)
+                self.assertEqual(sorted(tree), [301, 302] if stays else [200, 201, 301, 302])
+
+    def test_one_that_was_left_behind(self):
+        for what, row in SCRIPTED.items():
+            if row["name"] in O.CHROMIUM:
+                self.assertEqual(self.left(row), ["headless-browser"], what)
+        for what, row in PERSON.items():
+            self.assertEqual(self.left(row), [], what)
+        self.assertEqual(of_kind(assign([dict(SCRIPTED["Gemini CLI"], ppid=999)])[0], "leftover")[0]["label"], "Google Chrome (started by a script)")
+
+    def left(self, row):
+        return [o["detail"] for o in of_kind(assign([dict(row, ppid=999)])[0], "leftover")]
+
+    def test_one_of_a_person_below_one_that_a_script_runs(self):
+        """A file that is opened out of the browser of a tool can start the browser of the person."""
+        found = self.rows(SCRIPTED["Gemini CLI"], proc(201, 200, "chrome.exe", 2, "chrome.exe --type=renderer"), proc(210, 200, "chrome.exe", 1, "chrome.exe --single-argument D:\\a.html"),
+                          proc(211, 210, "chrome.exe", 1, "chrome.exe --type=renderer"))
+        self.assertEqual([found[p] for p in (200, 201, 210, 211)], ["scripted-browser", "scripted-browser", "browser", "browser"])
+
+    def test_the_work_grows_in_step_with_the_number_of_browsers(self):
+        """Counted by the command lines that are split, because time depends on how busy the PC is."""
+        root, shell = proc(301, 100, "claude.exe", 9, cmd=SESSION_CMD), proc(302, 301, "bash.exe", 8)
+        places = {"in a row of their own": (100, {}), "left behind": (9999, {}), "in a session": (302, {}), "in a session through Git Bash": (9999, {"bash": 302}), "in Codex": (303, {})}
+
+        def splits(count, options, place):
+            above, bash = places[place]
+            rows = [root, shell, proc(303, 100, "codex.exe", 8), browser(), proc(201, 200, "chrome.exe", 5, "x --type=renderer")]
+            for pid in range(1000, 1000 + 10 * count, 10):
+                rows += [proc(pid, above, "chrome.exe", 5, browser(*options)["cmd"], **bash)] + [proc(pid + i, pid, "chrome.exe", 4, "x --type=renderer") for i in range(1, 9)]
+            procs = table(*rows)
+            with mock.patch.object(O, "arguments", side_effect=O.arguments) as split:
+                owned = O.assign(procs, [session(root)], NOW)[0]
+                assigned, now = split.call_count, stop.Now(procs, owned)
+                for row in owned:  # what the page asks for each row
+                    stop.identity(row, now)
+                origins.find(procs, owned)
+            return assigned, split.call_count - assigned
+        for place in places:
+            for options in (("--headless=new",), (DRIVEN, GEMINI)):
+                with self.subTest(place + ": " + options[0]):
+                    few, many = splits(10, options, place), splits(40, options, place)
+                    self.assertGreater(sum(few), 10, "nothing was counted")
+                    self.assertLessEqual(many[0], 4 * few[0], "the rows")
+                    self.assertLessEqual(many[1], 4 * few[1], "the questions, and the part about Codex")
+
+    def test_arguments_are_split_as_windows_does_it(self):
+        split, free = ctypes.windll.shell32.CommandLineToArgvW, ctypes.windll.kernel32.LocalFree
+        split.argtypes, split.restype, free.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)], ctypes.POINTER(wintypes.LPWSTR), [ctypes.c_void_p]
+        rng, count = random.Random(5), ctypes.c_int()
+        lines = [row["cmd"] for row in (*SCRIPTED.values(), *PERSON.values(), *PARTS.values()) if row["cmd"]]
+        lines += [rng.choice(("a.exe ", '"C:\\a b\\c.exe" ')) + "".join(rng.choice('ab \t"\\-=') for _ in range(rng.randint(0, 14))) for _ in range(3000)]
+        for cmd in lines:
+            found = split(cmd.strip(), ctypes.byref(count))
+            expected = [found[i] for i in range(1, count.value)]
+            free(found)
+            self.assertEqual(list(O.arguments(cmd)), expected, cmd)
 
 
 class GitBash(unittest.TestCase):

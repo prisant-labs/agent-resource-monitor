@@ -47,6 +47,9 @@ All notable changes to this project are documented in this file. The format foll
 
 - A refresh could move another Stop button under a pointer that rests on one, for example when the process below it had ended. The page now holds it in place. A click of the mouse also counts only when the mouse was moved onto that button.
 - When Windows refused a stop, or nothing had ended yet, the result said "Only part of it was stopped". It now says that nothing ended, and otherwise how many processes did.
+- The browser of a tool that keeps its profile in a folder of its own counted as yours, and a stop of your browser ended both. It now has the row "run by a script". This covers Gemini CLI, `chrome-devtools-mcp` and Playwright's MCP server, with the folders that they use by default. Such a browser now ends with the session that started it, also when Git Bash started it, and it can become a leftover. While it has a window, it needs a second yes everywhere, as before. Samples from before this change keep it with your browser.
+- A browser of yours could count as run by a script when the name of an open file or an address held the text of an option such as `--headless`, or when an open file was in a temporary folder. Only the real options of the browser count now, and its real profile folder.
+- A stop of a browser that a script runs could also end a browser of yours that was opened out of it. Yours now keeps its own row, and the question names it.
 - When a newer reading could not be drawn, the older list stayed on the page, but its Stop buttons named the newer reading. The check before a stop then compared with something you had not seen. They now name the reading that the list shows.
 
 ## [0.6.0] - 2026-12-26

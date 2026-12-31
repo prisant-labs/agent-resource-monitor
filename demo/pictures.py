@@ -149,8 +149,8 @@ def check_pointer(p):
     p.evaluate("scrollBy(0, 300)")
     box = row.bounding_box()
     p.mouse.move(box["x"] + 60, box["y"] + box["height"] / 2)
-    at = "() => { const r = document.querySelector('.owners tr[data-hold]:hover'); return [r.dataset.hold, Math.round(r.getBoundingClientRect().top)]; }"
-    was = p.evaluate(at)
+    at = "() => { const r = document.querySelector('.owners tr[data-hold]:hover'); return [r.dataset.hold, r.getBoundingClientRect().top]; }"
+    was, top = p.evaluate(at)
     p.evaluate("""async () => {
       const page = api.page, first = document.querySelector(".owners tr[data-hold]").dataset.hold;
       api.page = async (fresh) => {
@@ -161,7 +161,9 @@ def check_pointer(p):
       await load(true);
       api.page = page;
     }""")
-    need("The row under the pointer stayed when one above it went", p.evaluate(at), was)
+    now, moved = p.evaluate(at)
+    # The page scrolls by whole pixels, and rows can end at half a pixel.
+    need("The row under the pointer stayed when one above it went", (now, abs(moved - top) < 1), (was, True))
     p.mouse.move(0, 0)
     p.evaluate("() => { scrollTo(0, 0); return load(true); }")
 

@@ -12,7 +12,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-  <img src="docs/images/overview-light.png" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 44.1 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
+  <img src="docs/images/overview-light.png" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 44.6 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
 </picture>
 
 *All pictures show the invented PC of the demo.*
@@ -83,14 +83,14 @@ The history, the warnings and the slowdowns need the recorder. This adds a sched
 powershell -ExecutionPolicy Bypass -File scripts\register-task.ps1
 ```
 
-The task starts every minute and takes a sample when one is due, normally every five minutes. The same command with `-Unregister` at its end removes the task again. The history stays.
+The task starts every minute and takes a sample when one is due, normally every five minutes. The same command with `-Unregister` at its end removes the task again. The history stays. The option lets Windows run this one script, because it blocks scripts by default.
 
 To pause it for a while, use the switch in the tray program below, or these two commands:
 
 ```powershell
 Disable-ScheduledTask AgentResourceMonitor-Collector   # pause
 Enable-ScheduledTask AgentResourceMonitor-Collector    # go on
-``` The option lets Windows run this one script, because it blocks scripts by default.
+```
 
 ### Open it from the tray
 

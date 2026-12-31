@@ -279,12 +279,18 @@ class PC:
         add(None, "conhost.exe", 8, exe=SYSTEM32 + "conhost.exe", hours=21)  # a console window that nobody can stop
 
     def _scripted(self):
-        """A browser that a script runs, and that no session started."""
+        """Browsers that scripts run, and that no session started. The second one has a window, and a profile that its tool keeps."""
         script = self.add(self.shell, "python.exe", 71, "python.exe check_prices.py", "C:\\Python312\\python.exe", 0.25)
         first = self.add(script, "chrome.exe", 118, '"%s" --headless=new --remote-debugging-pipe --user-data-dir=%s\\AppData\\Local\\Temp\\prices' % (
             CHROME, USER), CHROME, 0.24, 0.4)
         for kind, mb in (("gpu-process", 74), ("renderer", 205)):
             self.add(first, "chrome.exe", mb, '"%s" --type=%s' % (CHROME, kind), CHROME, 0.24, 0.5)
+        runner = self.add(self.shell, "bunx.exe", 6, '"%s\\tools\\bunx.exe" @playwright/mcp' % USER, USER + "\\tools\\bunx.exe", 1.7)
+        server = self.add(runner, "bun.exe", 88, '"%s\\tools\\bun.exe" server' % USER, USER + "\\tools\\bun.exe", 1.7, 0.1)
+        window = self.add(server, "chrome.exe", 124, '"%s" --remote-debugging-pipe --user-data-dir=%s\\AppData\\Local\\ms-playwright-mcp\\mcp-chrome-0a1b2c3 about:blank' % (
+            CHROME, USER), CHROME, 1.6, 0.1)
+        for kind, mb in (("gpu-process", 81), ("renderer", 236)):
+            self.add(window, "chrome.exe", mb, '"%s" --type=%s' % (CHROME, kind), CHROME, 1.6, 0.1)
 
     def _git_bash(self):
         """A command that an idle session left running through Git Bash. Only Git Bash's list ties it to the session."""
