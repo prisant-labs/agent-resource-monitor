@@ -12,6 +12,16 @@ python demo/build.py                             # build the demo again, after a
 python demo/build.py --serve                     # the real screen on an invented PC, for work on the page
 ```
 
+The Windows app in `shell/` is being built and is not released. It needs Rust, and its first build takes minutes. In the folder `shell`:
+
+```powershell
+cargo build --release --locked -j 4                                                       # the app
+cargo test --release --locked -j 4                                                        # its tests. Also with: --features test-copy
+cargo build --release --locked -j 4 --features test-copy --bin agent-resource-monitor-test  # the copy that tests may start
+```
+
+On the owner's PC, add `--offline`, start it at low priority, and ask when a package is missing. `python scripts/measure-app.py gate` measures the test copy. It opens windows for some minutes, so say so before.
+
 The `python` you use needs `psutil` and `pywin32` (`python -m pip install psutil pywin32`). Without `psutil`, two of the live tests fail and the memory a stop would free is only estimated. The tests of `web/list.js` and `web/charts.js` need Node and are skipped without it.
 
 Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** command during development. Otherwise the sample goes into the user's real history. If the schema changed, even `status` upgrades the real database, and the installed recorder then refuses it.
@@ -50,6 +60,8 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/web/overview.js` | The three columns of the start page, by what a stop would need |
 | `agent_resource_monitor/web/history.js`, `settings.js`, `ui.js`, `page.js` | The History page and the small charts, the Settings page, shared helpers, and the rest. `page.js` loads last and starts the others |
 | `tray/Tray.cs` | The tray program. It starts and stops the screen, and turns the recorder's task and its own start with Windows on and off. `scripts/build-tray.ps1` builds it, and `tests/test_tray.py` checks that it compiles |
+| `shell/` | The Windows app: a tray icon, and a window with the page of the screen. `life.rs` decides what comes next, `server.rs` starts the screen, `window.rs` holds the rules of the window, `names.rs` the names of both copies and the start options of the engine |
+| `scripts/measure-app.py` | Measures the app: memory with the window open and closed, connections, and the start options of the engine |
 | `agent_resource_monitor/history.py` | The figures behind the charts, from raw samples and hours together |
 | `agent_resource_monitor/store.py` | SQLite schema, settings and the hourly roll-up |
 | `agent_resource_monitor/collector.py` | One run, from reading to storing |
@@ -105,4 +117,8 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - How the page is arranged is stored as fixed words from `store.VIEW`. Never store a search or a folder there, because `forget-titles` cannot delete it.
 - The page sets text with `textContent` only. Titles come from other programs.
 - Do not start a built tray program to test it. One that runs already takes the call, and its switches change the real scheduled task and Startup folder. Load `tray/Tray.cs` into a test program, with another task name and folder.
+- The app gets no capability of Tauri. Without one, the page in its window can call nothing. `tests/test_shell.py` checks it.
+- The engine of the app's window takes only the last `--disable-features=`. Every feature to turn off belongs into the one list in `names.rs`, with Tauri's own three.
+- Start only the test copy of the app, `agent-resource-monitor-test.exe`, never the other one. It needs a history folder of its own.
+- To measure the app, its window has to be seen. The engine treats a covered window as hidden, and the page then stops reading.
 - `collect()` shows no notification unless it is given `notify`. Keep it that way, so that tests stay silent.
