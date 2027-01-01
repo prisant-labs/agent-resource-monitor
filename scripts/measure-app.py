@@ -554,7 +554,7 @@ def jobs_of(phase):
             (name, s, run(s, options=engine(name))) for name in OPTIONS for s in ("overview", "processes") for _ in range(2)]
     if phase == "trims":
         return [("the first %d rows" % n, s, run(s, fewer=n)) for n in (150, 40) for s in ("details", "visited") for _ in range(2)]
-    return [("alone", s, run(s)) for s in ("overview", "processes")]
+    return [("alone", s, run(s)) for s in ("overview", "processes")] + [("this PC", "overview", run("overview", real=True))]  # one at a time
 
 
 def measured(args, phase):
