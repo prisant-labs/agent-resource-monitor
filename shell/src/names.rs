@@ -6,8 +6,18 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-/// The start options of the window's engine. Naming any replaces Tauri's own three features, so they are here again.
-pub const ENGINE: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+/// The start options of the window's engine, chosen by what scripts/measure-app.py measured.
+///
+/// - Naming any replaces Tauri's own three features, so they are here again. Only the last list of features counts.
+/// - Without the graphics card the engine needs about 115 MB less, and scrolling takes no more processor time.
+/// - The next four keep it from asking Microsoft's servers for anything. The last two make sure of it: every name
+///   and address but this PC's own leads nowhere, and it looks for no proxy.
+pub const ENGINE: &str = concat!(
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
+    " --disable-gpu",
+    " --disable-background-networking --disable-component-update --disable-sync --no-first-run",
+    " --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --no-proxy-server"
+);
 
 #[cfg(not(feature = "test-copy"))]
 mod copy {

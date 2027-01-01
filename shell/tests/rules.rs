@@ -104,13 +104,15 @@ fn the_window_goes_to_its_own_server_only() {
 
 /// The engine keeps only the last list of features to turn off, so a second one would bring Tauri's three back.
 #[test]
-fn the_engine_gets_one_list_of_features_to_turn_off() {
-    let options: Vec<&str> = names::ENGINE.split(' ').collect();
-    let off: Vec<&str> = options.iter().filter_map(|o| o.strip_prefix("--disable-features=")).collect();
-    assert_eq!(off.len(), 1);
+fn the_engine_gets_one_list_of_features_and_reaches_only_this_pc() {
+    let lists: Vec<&str> = names::ENGINE.split("--disable-features=").skip(1).collect();
+    assert_eq!(lists.len(), 1);
+    let off: Vec<&str> = lists[0].split(' ').next().unwrap().split(',').collect();
     for feature in ["msWebOOUI", "msPdfOOUI", "msSmartScreenProtection"] {
-        assert!(off[0].split(',').any(|f| f == feature), "{feature}");
+        assert!(off.contains(&feature), "{feature}");
     }
+    assert!(names::ENGINE.contains(r#"--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1""#));
+    assert!(names::ENGINE.contains("--no-proxy-server"));
     assert!(!names::ENGINE.contains("remote-debugging"));
 }
 
