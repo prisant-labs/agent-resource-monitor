@@ -148,7 +148,7 @@ Three words name the figures for memory:
 - **Would free** is about how much RAM a stop gives back: what the processes hold in RAM and share with nobody. The parts that show tools of Codex call the same measure private RAM, because they have no Stop button.
 - **Working sets** is all that the processes hold in RAM, added up. Memory that several of them share counts in each, so the sum is higher than the RAM in use.
 
-**History** shows memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit, every slowdown, and the ten sessions that held the most memory. **What slowed this PC most** ranks the programs behind the slowdowns of that time, and says where they ran. A click on one marks its slowdowns. Slowdowns from before version 0.5.0 count browsers that a script ran under the browser itself. **ChatGPT and Codex together** shows their memory by what started them, from the first sample of version 0.6.0 on. **Tools that Codex started** shows how many copies of each tool ran and what they held, and how much of the period this covers. Point at a chart to read its figures, or select it and use the arrow keys. A time without samples, such as sleep, stays empty.
+**History** shows memory and processor use by app over 24 hours, 7 days or 90 days, with the commit limit, every slowdown, and the ten sessions that held the most memory. **What slowed this PC most** ranks the programs behind the slowdowns of that time, and says where they ran. A click on one marks its slowdowns. Slowdowns from before version 0.5.0 count browsers that a script ran under the browser itself. **ChatGPT and Codex together** shows their memory by what started them, from the first sample of version 0.7.0 on. **Tools that Codex started** shows how many copies of each tool ran and what they held, and how much of the period this covers. Point at a chart to read its figures, or select it and use the arrow keys. A time without samples, such as sleep, stays empty.
 
 **Activity** lists the slowdowns of the last 7 days with their causes, and each stop, warning and changed setting.
 
@@ -196,9 +196,17 @@ Everything stays on your PC. The tool makes no network calls. Its page is served
 
 ### Upgrading from 0.2.0 or later
 
-Close the screen, get the new code with `git pull`, and start the screen again. The database does not change, and the scheduled task can stay as it is.
+Version 0.7.0 changes the database when it first opens it, and an older version cannot open it afterwards. The scheduled task runs every minute, so pause it before you get the new code.
 
-If you use the tray program, choose **Exit** in its menu first, and build it again with `scripts\build-tray.ps1` afterwards. It is a file of its own, so `git pull` does not change it.
+1. Pause the recording: turn off **Record history** in the menu of the tray program, or run `Disable-ScheduledTask AgentResourceMonitor-Collector`.
+2. Close the screen. If you use the tray program, choose **Exit** in its menu.
+3. Copy the folder `~/.agent-resource-monitor/`, in case you want to go back. The copy can hold session titles, and `forget-titles` does not reach it. Delete it when you no longer need it.
+4. Get the new code with `git pull`.
+5. Start the screen again, and resume the recording with the same switch, or with `Enable-ScheduledTask AgentResourceMonitor-Collector`.
+
+To go back, do steps 1 and 2 again, put the copied folder back, run `git checkout` with the tag of your older version, such as `v0.6.0`, and do step 5. Samples stored since the copy are lost.
+
+The tray program is a file of its own, so `git pull` does not change it. You can build it again with `scripts\build-tray.ps1`.
 
 ### Upgrading from 0.1.0
 

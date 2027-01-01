@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-31
+
 ### Added
 
 - **ChatGPT and Codex together:** one part of the page adds up all their processes, also those in the rows of Claude sessions and leftovers. It says what started them, and how many copies of each tool Codex runs. Each process counts once. Nothing can be stopped there.
