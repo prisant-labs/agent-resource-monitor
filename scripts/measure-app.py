@@ -545,6 +545,8 @@ def jobs_of(phase):
         out += [("without the port", "overview", run("overview", port=False, **own))]
         out += [("%d rows" % n, s, run(s, rows=n, **own)) for n in (198, 224) for s in ("overview", "processes")]
         return out + [("this PC", s, run(s, real=True, **own)) for s in ("overview", "processes")]
+    if phase == "closed":
+        return [("closed", "closed", ({"page": "processes"}, closing))]
     if phase == "trial":
         return [(phase, s, run(s)) for s in STATES] + [(phase, "overview", run("overview", port=False)), (phase, "processes", run("processes", real=True))]
     if phase == "options":
@@ -698,7 +700,7 @@ def main():
     parser.add_argument("--work", type=Path, required=True, help="a folder for the results and for what the app stores")
     parser.add_argument("--report", type=Path, help="the file to write")
     parser.add_argument("--rows", type=int, default=ROWS)
-    parser.add_argument("--phase", choices=("trial", "first", "options", "last", "trims", "alone"), default="first")
+    parser.add_argument("--phase", choices=("trial", "first", "options", "last", "trims", "alone", "closed"), default="first")
     parser.add_argument("--unseen", action="store_true", help="measure behind a screen saver too. Such runs do not count")
     parser.add_argument("--seconds", default="20,40,60", help="when to look after the rows are there. Other values are for a trial only")
     parser.add_argument("--side-by-side", type=int, default=4, help="how many copies run at the same time")
