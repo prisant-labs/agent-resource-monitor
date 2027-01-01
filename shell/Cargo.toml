@@ -1,0 +1,49 @@
+# The Windows app: a tray icon, and a window that shows the page of the screen. See AGENTS.md.
+
+[package]
+name = "agent-resource-monitor"
+version = "0.8.0-dev.0"  # the version of agent_resource_monitor/__init__.py. tests/test_shell.py compares them
+description = "Agent Resource Monitor"
+authors = ["Prisant Labs"]
+license = "MIT"
+repository = "https://github.com/prisant-labs/agent-resource-monitor"
+edition = "2021"
+publish = false
+default-run = "agent-resource-monitor"
+
+[lib]
+name = "shell"
+path = "src/lib.rs"
+test = false  # the tests are in tests/, because only there they can ask Windows for what Tauri needs, see build.rs
+doctest = false
+
+[[bin]]
+name = "agent-resource-monitor"
+path = "src/main.rs"
+
+# The copy for tests, with other names for everything it registers in Windows. Build it with:
+# cargo build --release --features test-copy --bin agent-resource-monitor-test
+[[bin]]
+name = "agent-resource-monitor-test"
+path = "src/test_copy.rs"
+required-features = ["test-copy"]
+
+[features]
+test-copy = []
+
+# The versions are exact, because only this set is known to fit together. A newer one needs a download.
+# custom-protocol makes it a release program that looks for no development server.
+[dependencies]
+tauri = { version = "=2.11.3", features = ["tray-icon", "custom-protocol"] }
+tauri-plugin-single-instance = "=2.4.4"
+serde_json = "1"  # Tauri needs it too. Only the test copy uses it here
+
+[build-dependencies]
+tauri-build = "=2.6.3"
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

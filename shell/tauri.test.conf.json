@@ -1,0 +1,5 @@
+{
+  "productName": "Agent Resource Monitor Test",
+  "mainBinaryName": "agent-resource-monitor-test",
+  "identifier": "com.prisantlabs.agent-resource-monitor.test"
+}
