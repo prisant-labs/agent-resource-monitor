@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Agent Resource Monitor",
+  "mainBinaryName": "agent-resource-monitor",
+  "identifier": "com.prisantlabs.agent-resource-monitor",
+  "build": {
+    "frontendDist": "blank"
+  },
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "security": {
+      "csp": "default-src 'none'",
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": false,
+    "publisher": "Prisant Labs",
+    "icon": ["icons/icon.ico"]
+  }
+}

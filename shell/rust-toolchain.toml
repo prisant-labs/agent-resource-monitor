@@ -1,0 +1,4 @@
+# One fixed version, so that a new Rust changes nothing here by itself. CI reads it from this file.
+[toolchain]
+channel = "1.96.0"
+components = ["clippy"]

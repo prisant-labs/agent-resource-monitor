@@ -42,3 +42,23 @@ jobs:
       - run: python -m playwright install --only-shell chromium
       - name: Click through the demo and the website, put together as they are published
         run: python demo/pictures.py --check
+
+  shell:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: shell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The Rust that rust-toolchain.toml names
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: shell
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
+      - run: cargo test --release --locked --features test-copy
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
