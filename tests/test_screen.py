@@ -1261,6 +1261,24 @@ class Closing(SeriesCase):
                 p.kill()
                 p.wait()
 
+    def test_a_screen_that_was_given_up_while_it_starts_ends_by_itself(self):
+        # Whoever started it ends no process, so without this it would stay for as long as the start takes.
+        slow = ("import sys, time\nfrom agent_resource_monitor import __main__ as cli, store\n"
+                "def wait():\n    print('waiting', flush=True)\n    time.sleep(60)\nstore.connect = wait\n"
+                "sys.exit(cli.main(['screen', '--no-browser'] + sys.argv[1:]))")
+        with tempfile.TemporaryDirectory() as home:
+            p = subprocess.Popen([sys.executable, "-c", slow, "--until-input-closes"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                 env={**os.environ, "AGENT_RESOURCE_MONITOR_HOME": home}, creationflags=machine.NO_WINDOW)
+            try:
+                self.assertEqual(p.stdout.readline(), "waiting\n")
+                self.assertIsNone(p.poll())
+                p.stdin.close()
+                self.assertEqual(p.wait(10), 0)
+            finally:
+                p.kill()
+                p.wait()
+                p.stdout.close()
+
     def test_closing_waits_for_a_stop_that_is_under_way(self):
         begun, finish, answers = threading.Event(), threading.Event(), []
 

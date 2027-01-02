@@ -22,6 +22,8 @@ pub enum Act {
     CloseInput,
     /// The server ended with an error.
     Complain,
+    /// The server did not say where it is. Close its input, and wait for it no longer.
+    GiveUp,
     Exit,
 }
 
@@ -77,9 +79,38 @@ impl Life {
         match self.server {
             Server::Starting | Server::Ready(_) => {
                 self.server = Server::Closing;
+                self.wanted = false; // whoever closes the window does not wait for it any more
                 Act::CloseInput
             }
             Server::Off | Server::Closing => Act::Nothing,
+        }
+    }
+
+    /// Showing the page failed. Only when no window is there does nothing show it, and its server can go.
+    pub fn not_shown(&mut self, window: bool) -> Act {
+        if window {
+            Act::Nothing
+        } else {
+            self.window_closed()
+        }
+    }
+
+    /// Whether the server has something to do that it may never finish: to say where it is, or to end.
+    pub fn waits(&self) -> bool {
+        matches!(self.server, Server::Starting | Server::Closing)
+    }
+
+    /// It took too long. Nothing here ends a process, so the server is left alone: its input is closed, and it ends
+    /// by itself when it sees that, also while it still starts. Whatever it still says is for nobody.
+    pub fn late(&mut self) -> Act {
+        if self.leaving {
+            return Act::Exit;
+        }
+        let wanted = std::mem::take(&mut self.wanted);
+        match std::mem::replace(&mut self.server, Server::Off) {
+            Server::Starting => Act::GiveUp,
+            Server::Closing if wanted => self.start(),
+            _ => Act::Nothing,
         }
     }
 

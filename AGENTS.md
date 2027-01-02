@@ -125,6 +125,10 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - How the page is arranged is stored as fixed words from `store.VIEW`. Never store a search or a folder there, because `forget-titles` cannot delete it.
 - The page sets text with `textContent` only. Titles come from other programs.
 - Do not start a built tray program to test it. One that runs already takes the call, and its switches change the real scheduled task and Startup folder. Load `tray/Tray.cs` into a test program, with another task name and folder.
+- Everything that the page's server tells the app carries the number of its start. An old server can still end or speak after a new one was started, and must not count.
+- Tauri reports success for a window that Windows could not make. Ask `window::current`, which waits for an answer of the window, and never only whether Tauri knows one.
+- `window::trust` holds the one address that the window may show. It has to be empty as soon as that server has ended, because another program can then get the port.
+- The app ends no process. A server that hangs while it starts has to end itself, so `_leave_when_left_alone` in `__main__.py` has to come before anything that can wait, such as the database.
 - The app gets no capability of Tauri. Without one, the page in its window can call nothing. `tests/test_shell.py` checks it.
 - The engine of the app's window takes only the last `--disable-features=`. Every feature to turn off belongs into the one list in `names.rs`, with Tauri's own three.
 - Start only the test copy of the app, `agent-resource-monitor-test.exe`, never the other one. It needs a history folder of its own.
