@@ -33,11 +33,31 @@ pub fn forget_settings_of_the_engine() {
 mod copy {
     use super::*;
 
+    /// The name of the product, as tauri.conf.json has it. The entry for the start at sign-in has it too.
+    pub const NAME: &str = "Agent Resource Monitor";
+
+    /// What a setup file or an uninstaller of this copy holds while it runs. shell/windows/hooks.nsh makes it.
+    pub const SETUP: &str = r"Local\AgentResourceMonitor.Setup";
+
+    /// How today's tray program starts with Windows, in the Startup folder. tray/Tray.cs makes it.
+    pub const SHORTCUT: Option<&str> = Some("Agent Resource Monitor.lnk");
+
     /// The recorder's scheduled task, the one that scripts/register-task.ps1 and tray/Tray.cs name.
     pub const TASK: &str = "AgentResourceMonitor-Collector";
 
     pub fn may_start() -> Result<(), String> {
         Ok(())
+    }
+
+    /// The history folder, found as agent_resource_monitor/paths.py does.
+    pub fn home() -> Option<PathBuf> {
+        let given = |name| std::env::var_os(name).filter(|folder| !folder.is_empty()).map(PathBuf::from);
+        given("AGENT_RESOURCE_MONITOR_HOME").or_else(|| Some(given("USERPROFILE")?.join(".agent-resource-monitor")))
+    }
+
+    /// The history folder that the recorder's task names. None is the usual one.
+    pub fn own_home() -> Option<PathBuf> {
+        None
     }
 
     /// The page's server, with the Python beside this program.
@@ -75,14 +95,26 @@ mod copy {
     use super::*;
     use std::env::{var, var_os};
 
+    pub const NAME: &str = "Agent Resource Monitor Test";
+    pub const SETUP: &str = r"Local\AgentResourceMonitor.Test.Setup";
+    pub const SHORTCUT: Option<&str> = None;
     pub const TASK: &str = "AgentResourceMonitor-Test";
 
-    fn home() -> Option<PathBuf> {
+    pub fn home() -> Option<PathBuf> {
         var_os("AGENT_RESOURCE_MONITOR_HOME").filter(|folder| !folder.is_empty()).map(PathBuf::from)
     }
 
     pub fn may_start() -> Result<(), String> {
         home().map(|_| ()).ok_or("The test copy needs a history folder of its own, in AGENT_RESOURCE_MONITOR_HOME.".into())
+    }
+
+    pub fn own_home() -> Option<PathBuf> {
+        home()
+    }
+
+    /// What a person would answer to every question.
+    pub fn answer() -> bool {
+        var("AGENT_RESOURCE_MONITOR_TEST_ANSWER").is_ok_and(|answer| answer == "yes")
     }
 
     /// The program and its arguments, as a list in JSON.

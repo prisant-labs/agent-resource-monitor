@@ -1,5 +1,7 @@
 //! What the shell does next, from what happened. It touches nothing itself, so the tests can try every order.
 
+use std::path::PathBuf;
+
 /// The page's server, as the shell knows it.
 #[derive(Clone, Debug, PartialEq)]
 enum Server {
@@ -12,6 +14,14 @@ enum Server {
     Closing,
 }
 
+/// Where a person wants to see the page.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    Window,
+    /// In this browser, or in the default one.
+    Browser(Option<PathBuf>),
+}
+
 /// What has to be done now.
 #[derive(Debug, PartialEq)]
 pub enum Act {
@@ -19,6 +29,8 @@ pub enum Act {
     StartServer,
     /// Open the window at this address, or bring it to the front.
     Show(String),
+    /// Open this address in a browser.
+    Browse(String, Option<PathBuf>),
     CloseInput,
     /// The server ended with an error.
     Complain,
@@ -29,34 +41,64 @@ pub enum Act {
 
 pub struct Life {
     server: Server,
-    /// A person asked for the window, and it has to wait for the server.
-    wanted: bool,
+    /// A person asked for the page, and has to wait for the server.
+    wanted: Option<Place>,
+    /// A browser has the page of this server too. The server then outlives the window, and ends by itself when no page
+    /// has asked for anything for a while.
+    lent: bool,
     leaving: bool,
 }
 
 impl Default for Life {
     fn default() -> Self {
-        Self { server: Server::Off, wanted: false, leaving: false }
+        Self { server: Server::Off, wanted: None, lent: false, leaving: false }
     }
 }
 
 impl Life {
+    /// Open the window.
     pub fn open(&mut self) -> Act {
+        self.open_in(Place::Window)
+    }
+
+    pub fn open_in(&mut self, place: Place) -> Act {
         if self.leaving {
             return Act::Nothing;
         }
         match &self.server {
-            Server::Ready(address) => Act::Show(address.clone()),
-            Server::Off => self.start(),
+            Server::Ready(address) => {
+                let address = address.clone();
+                self.show(address, place)
+            }
+            Server::Off => self.start(place),
             Server::Starting | Server::Closing => {
-                self.wanted = true;
+                self.wanted = Some(place);
                 Act::Nothing
             }
         }
     }
 
-    fn start(&mut self) -> Act {
-        self.wanted = true;
+    fn show(&mut self, address: String, place: Place) -> Act {
+        match place {
+            Place::Window => Act::Show(address),
+            Place::Browser(program) => {
+                self.lent = true;
+                Act::Browse(address, program)
+            }
+        }
+    }
+
+    /// Without an engine for the window, the default browser gets the page.
+    pub fn without_engine(&mut self, act: Act) -> Act {
+        match act {
+            Act::Show(address) => self.show(address, Place::Browser(None)),
+            other => other,
+        }
+    }
+
+    fn start(&mut self, place: Place) -> Act {
+        self.wanted = Some(place);
+        self.lent = false;
         self.server = Server::Starting;
         Act::StartServer
     }
@@ -67,19 +109,26 @@ impl Life {
             return Act::Nothing;
         }
         self.server = Server::Ready(address.clone());
-        if std::mem::take(&mut self.wanted) {
-            Act::Show(address)
-        } else {
-            Act::Nothing
+        match self.wanted.take() {
+            Some(place) => self.show(address, place),
+            None => Act::Nothing,
         }
     }
 
-    /// The window is gone. Nothing else shows the page, so the server goes too.
+    /// The window is gone. When nothing else shows the page, the server goes too.
     pub fn window_closed(&mut self) -> Act {
+        if self.lent || matches!(self.wanted, Some(Place::Browser(_))) {
+            Act::Nothing
+        } else {
+            self.close()
+        }
+    }
+
+    fn close(&mut self) -> Act {
         match self.server {
             Server::Starting | Server::Ready(_) => {
                 self.server = Server::Closing;
-                self.wanted = false; // whoever closes the window does not wait for it any more
+                self.wanted = None; // whoever closes the window does not wait for it any more
                 Act::CloseInput
             }
             Server::Off | Server::Closing => Act::Nothing,
@@ -106,10 +155,10 @@ impl Life {
         if self.leaving {
             return Act::Exit;
         }
-        let wanted = std::mem::take(&mut self.wanted);
-        match std::mem::replace(&mut self.server, Server::Off) {
-            Server::Starting => Act::GiveUp,
-            Server::Closing if wanted => self.start(),
+        let wanted = self.wanted.take();
+        match (std::mem::replace(&mut self.server, Server::Off), wanted) {
+            (Server::Starting, _) => Act::GiveUp,
+            (Server::Closing, Some(place)) => self.start(place),
             _ => Act::Nothing,
         }
     }
@@ -120,22 +169,20 @@ impl Life {
         if self.server == Server::Off {
             Act::Exit
         } else {
-            self.window_closed()
+            self.close()
         }
     }
 
     /// The server has ended, or could not be started.
     pub fn ended(&mut self, well: bool) -> Act {
         let told = std::mem::replace(&mut self.server, Server::Off) == Server::Closing;
-        let wanted = std::mem::take(&mut self.wanted);
-        if self.leaving {
-            Act::Exit
-        } else if told && wanted {
-            self.start() // Open was clicked while the last one was closing
-        } else if told || well {
-            Act::Nothing // it also ends by itself when no page has asked for anything for a while
-        } else {
-            Act::Complain
+        let wanted = self.wanted.take();
+        self.lent = false;
+        match wanted {
+            _ if self.leaving => Act::Exit,
+            Some(place) if told => self.start(place), // Open was clicked while the last one was closing
+            _ if told || well => Act::Nothing, // it also ends by itself when no page has asked for anything for a while
+            _ => Act::Complain,
         }
     }
 }
