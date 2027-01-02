@@ -22,3 +22,6 @@ _site/
 # The Windows app: what Rust and Tauri build
 shell/target/
 shell/gen/
+
+# Tools for building the setup file
+node_modules/

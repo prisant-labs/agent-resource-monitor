@@ -93,3 +93,27 @@ jobs:
       - name: Its scheduled task, and its start at sign-in
         run: python ../tests/check_switches.py ../build/test-copy
       - run: cargo clippy --release --locked --all-targets -- -D warnings
+
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The Rust that rust-toolchain.toml names
+        run: rustup toolchain install
+        working-directory: shell
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: shell
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: npm ci --prefix shell/setup-tools
+      - name: The setup file of the test copy, and one with a higher version
+        run: |
+          ./scripts/build-app.ps1 -Copy test -Out build/older
+          ./scripts/build-app.ps1 -Copy test -Out build/newer -Version 99.0.0
+      - name: Install it, update it ten times, interrupt an update, and uninstall it
+        run: python tests/check_installed.py (Get-Item build/older/*.exe).FullName (Get-Item build/newer/*.exe).FullName build/setup
