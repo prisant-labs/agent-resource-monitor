@@ -1,0 +1,20 @@
+{
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "resources": {
+      "../build/setup/python/": "python/",
+      "../build/setup/app/": "app/",
+      "../build/setup/licenses/": "licenses/"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "skip" },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh",
+        "languages": ["English"],
+        "customLanguageFiles": { "English": "windows/English.nsh" }
+      }
+    }
+  }
+}

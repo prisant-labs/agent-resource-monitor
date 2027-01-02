@@ -22,6 +22,8 @@ cargo build --release --locked -j 4 --features test-copy --bin agent-resource-mo
 
 On the owner's PC, add `--offline`, start it at low priority, and ask when a package is missing. `python scripts/measure-app.py gate --exe EXE --work DIR` measures the test copy, and ends with an error when a limit or a check of the gate does not hold, or was not measured. It opens windows for some minutes, so say so before.
 
+`scripts/build-app.ps1 -Out FOLDER` builds the setup file, and needs `npm ci --prefix shell/setup-tools` once. Never start a setup file on the owner's PC. CI installs the one of the test copy.
+
 `python scripts/bundle.py build FOLDER --copy test` builds the Python folder of the app. It downloads three packages with fixed checksums into `build/parts`, and only once.
 
 The `python` you use needs `psutil` and `pywin32` (`python -m pip install psutil pywin32`). Without `psutil`, two of the live tests fail and the memory a stop would free is only estimated. The tests of `web/list.js` and `web/charts.js` need Node and are skipped without it.
@@ -67,6 +69,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `shell/src/recorder.rs`, `startup.rs`, `browsers.rs`, `commands.rs` | The scheduled task, the start at sign-in, the browsers of the menu, and the commands for the setup file |
 | `tests/check_switches.py` | Tries the switches on a real Windows. On GitHub's PC only |
 | `scripts/measure-app.py` | Measures the app: memory with the window open and closed, connections, and the start options of the engine. `tests/test_measure.py` tests its rules without a window |
+| `scripts/build-app.ps1`, `shell/tauri.setup.conf.json`, `shell/windows/` | Build the setup file. The hooks in `hooks.nsh` only start commands of the app and delete folders |
 | `scripts/bundle.py`, `scripts/bundle-parts.json` | Build the folder that the installed app brings, with a Python of its own. The second file has the addresses and checksums of the packages |
 | `agent_resource_monitor/history.py` | The figures behind the charts, from raw samples and hours together |
 | `agent_resource_monitor/store.py` | SQLite schema, settings and the hourly roll-up |
@@ -77,6 +80,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `tests/test_words.py`, `tests/test_demo.py` | Every word of the code is on its list, the sample PC has an example of each, and the demo is up to date |
 | `tests/run_all.py` | What CI runs. It fails when a test was skipped |
 | `tests/check_bundle.py` | Takes a sample with a folder that `scripts/bundle.py` built, and checks that it uses and writes nothing outside of its places |
+| `tests/test_setup.py`, `tests/check_installed.py` | The configuration and the hooks of the setup file, and an installation with updates on GitHub's PC only |
 
 ## Versions
 
@@ -88,7 +92,7 @@ To make a version:
 2. Run `python demo/build.py`, then `python demo/pictures.py`, and look at the demo and the pictures. The tests refuse a released version whose pictures show another demo.
 3. Merge, and tag that commit `vX.Y.Z`. Wait until CI has passed for the tag.
 4. Create the GitHub release. This starts `.github/workflows/pages.yml`, which publishes the website and the demo of that tag. It stops when the tag, the code and the demo differ in their version.
-5. `scripts/build-version.ps1 -Tag vX.Y.Z` puts the tray program into `_local/_exe/`.
+5. `scripts/build-version.ps1 -Tag vX.Y.Z` puts the tray program into `_local/_exe/`. For the setup file, check out the tag in a worktree of its own and run `scripts/build-app.ps1 -Out` with that folder.
 
 Tags and releases need the owner's yes. The website and the demo on the web always show the last release, and `demo/index.html` on `main` shows `main`. To publish a release again, run the Pages workflow by hand with its tag. This needs two settings of the repository, made once: GitHub Actions as the source of Pages, and an environment `github-pages` that allows the branch `main` and tags named `v*`.
 
@@ -136,6 +140,8 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - The engine of the app's window takes only the last `--disable-features=`. Every feature to turn off belongs into the one list in `names.rs`, with Tauri's own three.
 - Start only the test copy of the app, `agent-resource-monitor-test.exe`, never the other one. It needs a history folder of its own.
 - A new check of the gate belongs into `verdict` in `scripts/measure-app.py`, with a test that it fails when it is missing. Until 2027-01-01, a right that the page should not have was written down and did not fail the gate.
+- The setup file's configuration is not in `tauri.conf.json`, because every `cargo build` would then need the folder with the Python.
+- The uninstaller deletes the history in one place of `hooks.nsh`. It needs the box or `/HISTORY`, no update, and a folder that is not empty. Keep it one place.
 - In `shell/src/decide.rs`, a step that asks may never come out of a silent setup. The tests try every state.
 - The note of the switches, `switches.json`, is merged with one that is still fresh and never simply replaced. An interrupted update has already turned the task off.
 - Never open the tray's menu from the handler of its events. The menu then runs inside Tauri's event loop, and the app does nothing else until it closes. The switches are read when the right button goes down.

@@ -46,6 +46,8 @@ pub trait World {
     fn app_runs(&self) -> bool;
     /// Whether a setup file or an uninstaller of this app runs.
     fn setup_runs(&self) -> bool;
+    /// Whether every file of this copy is in place. An interrupted setup leaves some out.
+    fn is_complete(&self) -> bool;
     /// Whether a program runs from the Python folder of this copy.
     fn python_runs(&self) -> bool;
     fn now(&self) -> u64;
@@ -87,6 +89,14 @@ pub fn is_under_way(world: &dyn World) -> bool {
 /// When the app starts. Reads the note first, because there nearly always is none.
 pub fn start(world: &dyn World) -> Done {
     if world.note().is_none() {
+        return Ok(());
+    }
+    if !world.is_complete() {
+        // The note stays. The next setup file puts the switches back, or says that recording is off.
+        world.tell(
+            "An update of this app was interrupted, and some of its files are missing. Nothing is recorded now. Start the \
+             setup file again.",
+        );
         return Ok(());
     }
     let (task, seen) = see(world)?;
@@ -208,9 +218,10 @@ pub fn set_startup(world: &dyn World, on: bool) -> Done {
 /// Write down how the switches stand. Returns whether this copy records now.
 fn note_switches(world: &dyn World) -> Result<bool, String> {
     let task = world.task()?;
-    let recording = decide::whose(task.as_ref(), &world.ours()) == Whose::Ours && task.is_some_and(|task| task.on);
-    world.keep_note(&decide::note(world.note().as_ref(), recording, world.startup()?, world.now()))?;
-    Ok(recording)
+    let whose = decide::whose(task.as_ref(), &world.ours());
+    let on = task.is_some_and(|task| task.on);
+    world.keep_note(&decide::note(world.note().as_ref(), &whose, on, world.startup()?, world.now()))?;
+    Ok(on && whose == Whose::Ours)
 }
 
 /// Before files are replaced: note the switches, and wait until nothing of this copy runs.

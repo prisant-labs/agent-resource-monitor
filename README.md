@@ -63,7 +63,7 @@ It also shows a Windows notification when 85 percent of the memory is committed.
 
 ## Start
 
-You need Windows, [Git](https://git-scm.com/download/win), and [Python](https://www.python.org/downloads/windows/) 3.12 or later. There is no installer yet.
+You need Windows, [Git](https://git-scm.com/download/win), and [Python](https://www.python.org/downloads/windows/) 3.12 or later. An app with a setup file comes with version 0.9.0, and [docs/install.md](docs/install.md) describes it.
 
 ```powershell
 git clone https://github.com/prisant-labs/agent-resource-monitor
@@ -85,7 +85,7 @@ powershell -ExecutionPolicy Bypass -File scripts\register-task.ps1
 
 The task starts every minute and takes a sample when one is due, normally every five minutes. The same command with `-Unregister` at its end removes the task again. The history stays. The option lets Windows run this one script, because it blocks scripts by default.
 
-Two more options are for tests: `-Name` gives the task another name, and `-HistoryFolder` keeps its history elsewhere. The script refuses to replace the task of an installed copy of this tool, which does not exist yet, unless you add `-TakeOver`.
+Two more options are for tests: `-Name` gives the task another name, and `-HistoryFolder` keeps its history elsewhere. The script refuses to replace the task of an installed copy of this tool, unless you add `-TakeOver`.
 
 To pause it for a while, use the switch in the tray program below, or these two commands:
 

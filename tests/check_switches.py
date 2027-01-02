@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TASK, NAME, PROGRAM = "AgentResourceMonitor-Test", "Agent Resource Monitor Test", "agent-resource-monitor-test.exe"
-SETUP = r"Local\AgentResourceMonitor.Test.Setup"
+SETUP = r"Local\com.prisantlabs.agent-resource-monitor.test.setup"
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 ALLOWED = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
@@ -141,7 +141,7 @@ def main(folder):
         run("before-update", "--silent")
         assert shell.wait(5) == 0, "it exits by itself"
         stands("ours", False, True)
-        assert set(json.loads(note.read_text())) == {"recording", "startup", "at_ms"}
+        assert set(json.loads(note.read_text())) == {"recording", "startup", "left_off", "at_ms"}
         run("setup", "--silent")
         stands("ours", True, True)
         assert not note.exists()

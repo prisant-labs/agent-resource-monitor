@@ -1,0 +1,8 @@
+{
+  "name": "agent-resource-monitor-setup-tools",
+  "private": true,
+  "description": "Tauri's command-line program, which makes the setup file. For CI.",
+  "devDependencies": {
+    "@tauri-apps/cli": "2.11.3"
+  }
+}

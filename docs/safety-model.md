@@ -4,7 +4,7 @@ This page says what the tool may read, store and do. A change that breaks a rule
 
 **The recorder only records and warns.** Only the screen can stop something, and only what a person chose and confirmed there. The screen can also change settings, including the never-stop list, and open File Explorer when a person clicks a button for it.
 
-**An app that can be installed is being built and is not released yet.** This page already says what it may do, because a rule has to be here before the code that needs it. Sentences about the app, its setup file and an installed copy describe that version.
+**The app that can be installed comes with version 0.9.0.** Sentences about the app, its setup file and an installed copy describe it. [install.md](install.md) says how to install, update and uninstall it.
 
 **The installed app changes three things in Windows,** each after a question or a click that names it: the recorder's scheduled task, one entry that starts the app at sign-in, and its own files.
 
@@ -70,7 +70,7 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **Short labels** such as `@playwright/mcp` are derived from command lines. Option values, assignments, web addresses and anything shaped like a key are left out before a label is chosen.
 - **A copy of the database,** made before a new version changes its form. No released version makes one yet. It holds everything that the database held, session titles included. The daily clean-up deletes it after 30 days. An older copy of the same form is not overwritten, so there can be two. If the copy cannot be made, the database is not changed.
 - **Three small files of the app** beside the database: a log of its own starts and exits, the size and place of its window, and a note of how its two switches stood before an update. None holds a title, a folder of a session or a command line.
-- **Nothing leaves the PC.** The tool makes no network calls.
+- **Nothing leaves the PC.** The tool makes no network calls. The engine of the app's window is a program of Microsoft, which would ask its servers for updates and settings. The app starts it with options that turn this off and that lead every address but this PC's own nowhere. In two minutes of its own log, the engine named no other computer. It asked Windows five times whether a way to one address of Microsoft exists, and sent nothing there.
 
 ## What it shows
 
@@ -110,7 +110,7 @@ A parent from Git Bash's list counts only where Windows names no parent that is 
 - **It closes by itself** 10 minutes after the page was closed.
 - **The tray program** starts the same command and opens the same address, in the default browser or in one chosen from its menu. When it starts, it reads from the Windows registry which of the four browsers in its menu are installed, and where. It never ends a process, not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. It calls off the rest of a series. The screen also closes if the tray program is gone.
 - **The tray program changes two things in Windows,** each only when you click its switch. **Record history** turns the recorder's scheduled task on or off, and creates it when there is none. It never changes what an existing task runs. **Start with Windows** adds or removes one shortcut in your Startup folder. Neither deletes history.
-- **The app** starts the same command and shows the same address in a window of its own. The window is drawn by WebView2, the engine of Edge that is part of Windows 11. The page has no more rights there than in a browser: it cannot call the app, and the window refuses every other address. The window keeps no history, so the address with the token is not stored. The app can also open the page in the default browser, or in one of four browsers from its menu. When Windows has no WebView2, it does the first by itself and says so. File Explorer starts the default browser, so that this browser keeps its own row. The links to GitHub do nothing in the app's window for now.
+- **The app** starts the same command and shows the same address in a window of its own. The window is drawn by WebView2, the engine of Edge that is part of Windows 11. The page has no more rights there than in a browser: it cannot call the app, and the window refuses every other address. The window keeps no history, so the address with the token is not stored. The app can also open the page in the default browser, or in one of four browsers from its menu. When Windows has no WebView2, it does the first by itself and says so. File Explorer starts the default browser, so that this browser keeps its own row. A link to this project on GitHub opens in the default browser, and every other link that would leave the window is refused.
 - **The app never ends a process,** not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. It calls off the rest of a series. The screen also closes if the app is gone. A screen that does not say within 100 seconds where its page is, is given up: the app closes its input and ends nothing. That screen ends by itself when it sees this. One that hangs for good stays, until you end it or sign out.
 - **The screen waits up to 90 seconds for a stop that is under way,** whoever closes it. A stop that takes longer ends in the middle. Programs that it had not ended by then go on, and the activity log shows that stop as started and never as finished. "Stopping several at once" says what then happens to the rest of a series.
 - **The app decides how the engine of its window starts.** It ignores what WebView2 would take from the environment, such as a port for debugging. A policy of Windows for WebView2 can still change it, and the app does not notice that.
@@ -172,14 +172,16 @@ A sample every few minutes cannot show a burst of a few seconds. A person can th
 
 ## The setup file
 
-The app will come as one file that installs it.
+One file installs the app.
 
 - **It installs for you alone,** into your own folders, without administrator rights. The tool never asks for those rights. The price: other programs that run as you could change its files. In Program Files they could not.
 - **It brings its own Python,** and uses no other Python of this PC. It downloads nothing.
 - **It asks before it moves the recorder** from another copy to the installed one, names both places, and saves the old task as a file beside the history. A silent installation never moves it.
-- **For an update it asks the running app to close,** and waits for a stop that is under way. It stops when the app does not close, and says so. It notes how both switches stand, keeps the recorder off while files are missing, and puts both switches back afterwards without a question.
-- **It can end one program: this app's own,** and only while uninstalling a copy that does not answer. Tauri's uninstaller then asks first, and finds the program by the name of its file. It never ends the recorder, and waits for a run to finish.
-- **Uninstalling removes** the program, its entries in Windows and the data folder of the window's engine. It removes the recorder's task only when that task runs the installed copy. **The history stays,** unless you tick the box for it. A ticked box deletes the default history folder for good.
+- **For an update it asks the running app to close,** and waits for a stop that is under way. It stops when the app does not close, and says so. It notes how both switches stand, keeps the recorder off while files are missing, and puts both switches back afterwards without a question. Before it copies the new files, it deletes three folders of the older copy: `python`, `app` and `licenses`. A first installation refuses a folder that already has one of these names, so they are never somebody else's.
+- **Installing ends no program.** When another copy of the app runs, such as one that was built from its source, setup says so and stops before it changes anything.
+- **Uninstalling can end one program: this app's own,** when it does not answer. Tauri's uninstaller then asks first, and without a window it does not ask. It finds the program by the name of its file, so another copy of the app counts too. It never ends the recorder, and waits for a run to finish.
+- **A setup that was interrupted leaves a mark in the folder.** The app then turns no switch on, and says that files are missing.
+- **Uninstalling removes** the program, its entries in Windows and the data folder of the window's engine. It removes the recorder's task only when that task runs the installed copy. **The history stays,** unless you tick the box for it. A ticked box deletes the default history folder for good. An uninstall without a window deletes it only with the switch `/HISTORY`. The box also appears when a newer setup file uninstalls the older copy first.
 
 ## Rules for stopping
 

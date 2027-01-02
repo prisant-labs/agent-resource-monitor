@@ -220,6 +220,11 @@ class Notification(unittest.TestCase):
         self.assertEqual(call.kwargs["timeout"], 20)
         self.assertEqual(call.kwargs["env"].get("PATH"), os.environ.get("PATH"))
 
+    def test_an_installed_copy_shows_its_own_name(self):
+        for installed, name in ((None, ""), ({"identifier": "com.example.app"}, "com.example.app"), ({}, "")):
+            with mock.patch.object(machine.paths, "installed", return_value=installed):
+                self.assertEqual(self.run_with().kwargs["env"]["AGENT_RESOURCE_MONITOR_APP"], name, installed)
+
     def test_every_way_it_can_fail_is_one_error(self):
         for kw in ({"code": 1}, {"out": b"DisabledForUser"}, {"out": b""}):
             with self.assertRaises(machine.NotifyError, msg=kw):
