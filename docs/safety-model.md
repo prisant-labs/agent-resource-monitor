@@ -51,7 +51,7 @@ The Codex plugin of Claude Code keeps one server for each project, and it can ou
 
 ## What it stores
 
-One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR_HOME` environment variable moves it.
+One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR_HOME` environment variable or the option `--home` moves it.
 
 - **Figures:** memory, CPU and GPU by owner, with program names.
 - **Sessions:** ID, title, working folder, status, when the status changed, and which app started it.

@@ -27,7 +27,7 @@ class Tray(unittest.TestCase):
     def test_the_switch_and_the_script_name_the_same_task(self):
         script = (ROOT / "scripts/register-task.ps1").read_text(encoding="utf-8")
         program = (ROOT / "tray/Tray.cs").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r"^\$name = '(.+)'", script, re.M), re.findall(r'static string task = "(.+?)"', program))
+        self.assertEqual(re.findall(r"\[string\]\$Name = '(.+?)'", script), re.findall(r'static string task = "(.+?)"', program))
 
 
 if __name__ == "__main__":

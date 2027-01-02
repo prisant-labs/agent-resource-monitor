@@ -85,6 +85,8 @@ powershell -ExecutionPolicy Bypass -File scripts\register-task.ps1
 
 The task starts every minute and takes a sample when one is due, normally every five minutes. The same command with `-Unregister` at its end removes the task again. The history stays. The option lets Windows run this one script, because it blocks scripts by default.
 
+Two more options are for tests: `-Name` gives the task another name, and `-HistoryFolder` keeps its history elsewhere. The script refuses to replace the task of an installed copy of this tool, which does not exist yet, unless you add `-TakeOver`.
+
 To pause it for a while, use the switch in the tray program below, or these two commands:
 
 ```powershell
@@ -116,7 +118,10 @@ python -m agent_resource_monitor status            # show the last sample
 python -m agent_resource_monitor settings          # show the settings
 python -m agent_resource_monitor test-warning      # check that notifications appear
 python -m agent_resource_monitor forget-titles 30  # count sessions not seen for 30 days; --yes deletes their titles
+python -m agent_resource_monitor history-form      # show the form of the history file, and change nothing
 ```
+
+Each command uses the history in another folder with `--home FOLDER` before its name.
 
 If something fails, the command prints the reason, and `collector.log` in `~/.agent-resource-monitor/` keeps it. If the reason does not help you, [open an issue](https://github.com/prisant-labs/agent-resource-monitor/issues) with it. Issues are public, so take out session titles and folder names first.
 
