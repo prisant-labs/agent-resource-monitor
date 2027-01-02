@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file. The format foll
 Not in any release yet. Nothing changes for people who run the tool from its folder.
 
 - The source of an app with a tray icon and a window of its own that shows the page, and a script that measures how much memory it uses.
+- A page's server that hangs or ends by itself no longer leaves the app without a working **Open**, and the window trusts the address of its own running server only.
 
 ## [0.7.0] - 2026-12-31
 

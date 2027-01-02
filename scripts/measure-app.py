@@ -21,10 +21,12 @@ import ctypes
 import functools
 import ipaddress
 import json
+import ntpath
 import os
 import pickle
 import queue
 import re
+import secrets
 import shutil
 import socket
 import statistics
@@ -42,10 +44,14 @@ from agent_resource_monitor import machine, owners, store  # noqa: E402
 ROWS = 350
 OPEN_MB, CLOSED_MB = 300, 15
 SIZE = (1360, 860)
-AT_S = [20, 40, 60]                # after the rows are on the page
+AT_S = (20, 40, 60)                # after the rows are on the page
 TAURIS = ("msWebOOUI", "msPdfOOUI", "msSmartScreenProtection")  # what Tauri turns off itself
 ENGINE = "msedgewebview2.exe"
-TITLE = json.loads((ROOT / "shell" / "tauri.test.conf.json").read_text("utf-8"))["productName"]
+TEST_COPY = json.loads((ROOT / "shell" / "tauri.test.conf.json").read_text("utf-8"))
+TITLE = TEST_COPY["productName"]
+JOB = secrets.token_hex(4)          # in the name of each copy, so that two measurements at the same time stay apart
+# The engine asks Windows whether there is a way to this address. It sent no packet for that on 2027-01-01.
+ASKS_FOR_A_WAY = {"[2603:1020:201:10::10f]:443"}
 PAGES = ("overview", "processes", "history", "activity", "settings", "about")
 STATES = {"overview": "Overview", "processes": "Processes", "details": "Processes, details open", "visited": "Processes, after every page"}
 # The start options to try: a name, the options, and the features they turn off.
@@ -137,6 +143,17 @@ def free_port():
 
 def is_here(address):
     return ipaddress.ip_address(address.partition("%")[0]).is_loopback
+
+
+def is_test_copy(exe):
+    """Whether a file is the test copy by its name. The installed app shares its signal and its task with the real one."""
+    return exe.is_file() and exe.name.lower() == TEST_COPY["mainBinaryName"].lower() + ".exe"
+
+
+def has_its_data_in(row, folder):
+    """Whether a process of the engine keeps its data below this folder. Only the option itself counts, with whole names."""
+    data = owners._profile(row)
+    return row["name"] == ENGINE and bool(data) and ntpath.normpath(data).startswith(ntpath.normpath(str(folder)).lower() + "\\")
 
 
 def part(row):
@@ -238,6 +255,22 @@ def seen():
     return name.value == "Default"
 
 
+def uncovered(handle):
+    """Whether nothing lies over a window, at nine points of it. The engine stops drawing in a covered one."""
+    class Rect(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_long) for n in ("left", "top", "right", "bottom")]
+
+    class Point(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+    user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [Point], ctypes.c_void_p
+    user32.GetAncestor.argtypes, user32.GetAncestor.restype = [ctypes.c_void_p, ctypes.c_uint], ctypes.c_void_p
+    r = Rect()
+    if user32.IsIconic(ctypes.c_void_p(handle)) or not user32.GetWindowRect(ctypes.c_void_p(handle), ctypes.byref(r)):
+        return False
+    spots = [Point(r.left + (r.right - r.left) * x // 10, r.top + (r.bottom - r.top) * y // 10) for x in (1, 5, 9) for y in (1, 5, 9)]
+    return all(user32.GetAncestor(user32.WindowFromPoint(spot), 2) == handle for spot in spots)
+
+
 def places(side_by_side):
     """Where the windows go: at the right edge of a screen that holds them all, and not of the main one if another does."""
     class Info(ctypes.Structure):
@@ -316,9 +349,22 @@ class Run:
     def mine(self, procs):
         """Every process of this app, from two sides: what is below the shell, and every engine with its data folder."""
         below = set(owners.subtree(owners.children_map(procs), self.app.pid)) if self.app.pid in procs else set()
-        folder = str(self.folder).lower()
-        named = {p for p, r in procs.items() if r["name"] == ENGINE and folder in r["cmd"].lower()}
-        return below, named
+        return below, {p for p, r in procs.items() if has_its_data_in(r, self.folder)}
+
+    def left(self):
+        """What still runs of this app, but for the shell itself."""
+        return set.union(*self.mine(self.watch.after(time.monotonic()))) - {self.app.pid}
+
+    def on_the_screen(self):
+        """Whether a person could see the whole window now."""
+        found = windows_of(self.app.pid)
+        return seen() and len(found) == 1 and uncovered(found[0])
+
+    def answers(self):
+        """Whether the engine of this app holds the debugging port. The port was free before the start, and any program could take it."""
+        import psutil
+        holders = {c.pid for c in psutil.net_connections("tcp") if c.status == psutil.CONN_LISTEN and c.laddr.port == self.port}
+        return bool(holders) and holders <= set.union(*self.mine(self.watch.procs))
 
     def saw(self, procs, connections):
         below, named = self.mine(procs)
@@ -372,16 +418,19 @@ class Run:
         """The page in the window, through the engine's debugging port. It lets go before anything is measured."""
         from playwright.sync_api import Error, sync_playwright
         with sync_playwright() as playwright:
-            end = time.monotonic() + 40
+            end, why = time.monotonic() + 40, "its engine does not hold the port"
             while True:
                 try:
-                    browser = playwright.chromium.connect_over_cdp("http://127.0.0.1:%d" % self.port)
-                    if browser.contexts and browser.contexts[0].pages:
-                        break
-                    browser.close()
-                except Error:
-                    if time.monotonic() > end:
-                        raise
+                    if self.answers():
+                        browser = playwright.chromium.connect_over_cdp("http://127.0.0.1:%d" % self.port)
+                        if browser.contexts and browser.contexts[0].pages:
+                            break
+                        why = "it shows no page"
+                        browser.close()
+                except Error as e:
+                    why = str(e)
+                if time.monotonic() > end:
+                    raise RuntimeError("The page cannot be looked into: %s" % why)
                 time.sleep(0.1)
             try:
                 page = browser.contexts[0].pages[0]
@@ -437,11 +486,13 @@ def measure(run, state, fewer=None):
         run.window()
         time.sleep(4)  # nothing can look into the page, and its rows are there after about two seconds
     shown = time.monotonic()
-    looks, shared, visible = [], [], seen()
+    looks, shared, visible = [], [], run.on_the_screen()
     for s in AT_S:
-        time.sleep(max(0, shown + s - time.monotonic()))
+        while (left := shown + s - time.monotonic()) > 0:  # all the time, because a window that was covered holds less for a while
+            time.sleep(min(1, left))
+            visible = visible and run.on_the_screen()
         looks.append(run.memory(shown + s))
-        visible = visible and seen()
+        visible = visible and run.on_the_screen()
         shared.append(round(sum(shared_mb(p) for p in set.union(*run.mine(run.watch.procs))), 1))
     out |= {"looks": looks, "mb": [round(sum(one.values()), 1) for one in looks], "shared": shared, "seen": visible}
     if run.port:
@@ -489,7 +540,7 @@ def asked_for(run):
     run.window()
     time.sleep(AT_S[-1] * 2)
     closed = run.close()
-    while set.union(*run.mine(run.watch.after(time.monotonic()))) - {run.app.pid}:  # the log is complete when the engine has ended
+    while run.left():  # the log is complete when the engine has ended
         if time.monotonic() > closed + 60:
             raise RuntimeError("Something still runs a minute after the window was closed.")
     log = (run.folder / "net.json").read_text("utf-8", "replace")
@@ -521,7 +572,7 @@ def closing(run):
             run.rows_shown(page)
             out["opened_s"].append(round(time.monotonic() - began, 1))
         closed = run.close()
-        while run.mine(run.watch.after(time.monotonic()))[0] - {run.app.pid}:  # the next round is a new start of the server
+        while run.left():  # the next round is a new start of the server
             if time.monotonic() > closed + 60:
                 raise RuntimeError("Something still runs a minute after the window was closed.")
         out.setdefault("gone_s", []).append(round(time.monotonic() - closed, 1))
@@ -582,7 +633,7 @@ def measured(args, phase):
         began = time.monotonic()
         try:
             data = None if given.get("real") else args.work / "data" / str(given.get("rows", ROWS))
-            with Run(watch, args.exe, work / str(i), at, "%d" % spot, data=data, **given) as run:
+            with Run(watch, args.exe, work / str(i), at, "%d-%s" % (spot, JOB), data=data, **given) as run:
                 out = work_on(run)
             out |= {"elsewhere": sorted(run.elsewhere), "udp": sorted(run.silent), "apart": sorted(run.apart), "looks_at_connections": run.looks,
                     "tree": [t for _, t in sorted(run.tree.items())]}
@@ -614,8 +665,29 @@ def largest(results, **like):
     return [max(r["mb"]) for r in results if "mb" in r and all(r.get(k) == v for k, v in like.items())]
 
 
+def refused(rights):
+    """Whether the page could do nothing that it may not do."""
+    calls = rights.get("calls") or []
+    return bool(calls) and all(c.endswith(" refused") or c == "there is nothing to call" for c in calls) and rights.get("windows") == 1 \
+        and rights.get("another window is refused") is True and rights.get("another address is refused") is True
+
+
+def went_out(run):
+    """What the engine's own log names that is not this PC. A way that it only asked for is left out."""
+    def here(text):
+        host = re.sub(r":\d+$", "", text).strip("[]") if text.count(":") == 1 or text.startswith("[") else text
+        try:
+            return is_here(host)
+        except ValueError:  # a name
+            return False
+    return sorted(x for x in {*run["hosts"], *run["names"], *run["connected"]} - ASKS_FOR_A_WAY if not here(x))
+
+
 def verdict(results, phase):
-    """{limit: (figure, whether it holds)} for AC-1 to AC-3, from one phase. Only windows that could be seen count."""
+    """{limit: (figure, whether it holds)} for AC-1 to AC-3, from one phase. Only windows that could be seen count.
+
+    What was not measured does not hold.
+    """
     out = {}
     for state in ("overview", "processes"):
         runs = largest(results, phase=phase, name="gate", state=state, seen=True)
@@ -626,6 +698,10 @@ def verdict(results, phase):
     of_phase = [r for r in results if r["phase"] == phase]
     elsewhere = sorted({e for r in of_phase for e in r.get("elsewhere", ())})
     out["network"] = (elsewhere, bool(of_phase) and not elsewhere)
+    logs = [r for r in of_phase if r.get("size") and "hosts" in r]
+    out["the engine's log"] = (sorted({x for r in logs for x in went_out(r)}), bool(logs) and not any(map(went_out, logs)))
+    tried = [r.get("rights") or {} for r in closed]
+    out["rights of the page"] = (tried, bool(tried) and all(map(refused, tried)))
     out["failed"] = ([r["failed"] for r in of_phase if "failed" in r], not any("failed" in r for r in of_phase))
     return out
 
@@ -700,12 +776,17 @@ def main():
     parser.add_argument("--work", type=Path, required=True, help="a folder for the results and for what the app stores")
     parser.add_argument("--report", type=Path, help="the file to write")
     parser.add_argument("--rows", type=int, default=ROWS)
-    parser.add_argument("--phase", choices=("trial", "first", "options", "last", "trims", "alone", "closed"), default="first")
+    parser.add_argument("--phase", choices=("trial", "first", "options", "last", "trims", "alone", "closed"), default="last",
+                        help="last is the gate, with the start options of the app. The others are for trying something out")
     parser.add_argument("--unseen", action="store_true", help="measure behind a screen saver too. Such runs do not count")
-    parser.add_argument("--seconds", default="20,40,60", help="when to look after the rows are there. Other values are for a trial only")
+    parser.add_argument("--seconds", help="when to look after the rows are there, such as 5,10. Only for the phase trial")
     parser.add_argument("--side-by-side", type=int, default=4, help="how many copies run at the same time")
     args = parser.parse_args()
-    AT_S[:] = [int(s) for s in args.seconds.split(",")]
+    if args.seconds:
+        if args.phase != "trial":
+            parser.error("--seconds is for --phase trial only, because the gate has fixed times.")
+        global AT_S
+        AT_S = tuple(int(s) for s in args.seconds.split(","))
     if args.do == "prepare":
         return prepare(args.rows, args.work)
     if args.do == "serve-sample":
@@ -715,8 +796,8 @@ def main():
     args.work = args.work.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
     if args.do == "gate":
-        if not args.exe or not args.exe.is_file():
-            raise SystemExit("--exe has to name the test copy of the app.")
+        if not args.exe or not is_test_copy(args.exe):
+            raise SystemExit("--exe has to name the test copy of the app, %s.exe, and never the app itself." % TEST_COPY["mainBinaryName"])
         user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
         if not seen():
             if not args.unseen:
@@ -725,8 +806,9 @@ def main():
             kernel32.SetThreadExecutionState(0x80000003)  # no screen saver until this program ends
         measured(args, args.phase)
     results = report(args.work, args.report or args.work / "report.md")
-    print(json.dumps(verdict(results, args.phase), indent=1))
-    return 0
+    found = verdict(results, args.phase)
+    print(json.dumps(found, indent=1))
+    return 0 if args.phase != "last" or all(holds for _, holds in found.values()) else 1
 
 
 if __name__ == "__main__":

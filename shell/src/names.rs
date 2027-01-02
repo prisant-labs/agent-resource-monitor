@@ -19,6 +19,16 @@ pub const ENGINE: &str = concat!(
     " --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --no-proxy-server"
 );
 
+/// WebView2 also takes its start options, its program and its folder from the environment, before those of `ENGINE`.
+/// A debugging port from there would show the page with its token to every program of this PC.
+pub fn forget_settings_of_the_engine() {
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().to_ascii_uppercase().starts_with("WEBVIEW2_") {
+            std::env::remove_var(name);
+        }
+    }
+}
+
 #[cfg(not(feature = "test-copy"))]
 mod copy {
     use super::*;

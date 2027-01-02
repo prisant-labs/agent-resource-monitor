@@ -43,6 +43,11 @@ class Shell(unittest.TestCase):
             for word in ("invoke_handler", "add_capability", "tauri::command"):
                 self.assertNotIn(word, file.read_text(encoding="utf-8"), file.name)
 
+    def test_the_engine_is_set_up_by_the_app_alone(self):
+        # WebView2 prefers what its environment says, and a debugging port from there would show the page to every program.
+        first = re.search(r"pub fn run\(\) \{\n\s*(.+?);", text("src/lib.rs"))[1]
+        self.assertEqual(first, "names::forget_settings_of_the_engine()", "before there is an engine or a second thread")
+
     def test_the_test_copy_shares_no_name(self):
         for name in self.test:
             self.assertNotEqual(self.test[name].lower(), self.app[name].lower(), name)

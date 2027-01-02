@@ -16,19 +16,21 @@ use std::time::{Duration, Instant};
 use life::{Act, Life};
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 
-/// How long Exit waits for the server, which may wait 90 seconds for a stop that is under way.
-const LEAVING: Duration = Duration::from_secs(100);
+/// How long to wait for the server, to start or to end. It may wait 90 seconds for a stop that is under way.
+const PATIENCE: Duration = Duration::from_secs(100);
 
 /// What happened. One thread hears all of it, one after the other.
 pub enum Event {
     Open,
     Leave,
-    Ready(String),
-    Ended { well: bool, error: String },
+    /// The server says where it is. The number is that of its start.
+    Ready { number: u32, address: String },
+    Ended { number: u32, well: bool, error: String },
     WindowClosed,
 }
 
 pub fn run() {
+    names::forget_settings_of_the_engine(); // first, while there is one thread and no engine
     if let Err(why) = names::may_start() {
         eprintln!("{why}");
         exit(2);
@@ -82,52 +84,79 @@ fn has(arguments: &[String], word: &str) -> bool {
     arguments.iter().any(|a| a == word)
 }
 
+/// What to do after an event. number: the start of the server that counts. What an older one says does not.
+pub fn next(life: &mut Life, event: &Event, number: u32) -> Act {
+    match event {
+        Event::Open => life.open(),
+        Event::Leave => life.leave(),
+        Event::WindowClosed => life.window_closed(),
+        Event::Ready { number: of, address } if *of == number => life.ready(address.clone()),
+        Event::Ended { number: of, well, .. } if *of == number => {
+            window::trust(None);
+            life.ended(*well)
+        }
+        Event::Ready { .. } | Event::Ended { .. } => Act::Nothing,
+    }
+}
+
 /// Do what has to be done after each event, until Exit.
 fn work(app: &AppHandle, hear: Receiver<Event>, tell: Sender<Event>) {
     let mut life = Life::default();
     let mut input: Option<ChildStdin> = None;
-    let mut until: Option<Instant> = None; // when Exit stops waiting
+    let mut number = 0; // of the last start of the server
+    let mut until: Option<Instant> = None; // when to stop waiting for the server
     loop {
         let event = match until {
             None => hear.recv().map_err(|_| RecvTimeoutError::Disconnected),
             Some(end) => hear.recv_timeout(end.saturating_duration_since(Instant::now())),
         };
-        let mut said = String::new();
-        let act = match event {
-            Ok(Event::Open) => life.open(),
-            Ok(Event::Ready(address)) => life.ready(address),
-            Ok(Event::WindowClosed) => life.window_closed(),
-            Ok(Event::Ended { well, error }) => {
-                said = error;
-                life.ended(well)
+        if let Ok(Event::Leave) = event {
+            if let Some(window) = app.get_webview_window(window::LABEL) {
+                let _ = window.destroy();
             }
-            Ok(Event::Leave) => {
-                until = until.or(Some(Instant::now() + LEAVING));
-                if let Some(window) = app.get_webview_window(window::LABEL) {
-                    let _ = window.destroy();
-                }
-                life.leave()
+        }
+        let mut act = match &event {
+            Ok(event) => next(&mut life, event, number),
+            Err(RecvTimeoutError::Timeout) => {
+                until = None;
+                number += 1; // whatever this server still says is for nobody
+                life.late()
             }
-            Err(_) => Act::Exit,
+            Err(RecvTimeoutError::Disconnected) => Act::Exit,
         };
+        if let Act::Show(address) = &act {
+            if let Err(e) = window::show(app, address) {
+                complain(&format!("The window could not be opened. {e}"));
+                act = life.not_shown(app.get_webview_window(window::LABEL).is_some());
+            }
+        }
         match act {
-            Act::Nothing => {}
-            Act::StartServer => match server::start(tell.clone()) {
-                Ok(pipe) => input = Some(pipe),
-                Err(error) => {
-                    let _ = tell.send(Event::Ended { well: false, error });
-                }
-            },
-            Act::Show(address) => {
-                if let Err(e) = window::show(app, &address) {
-                    complain(&format!("The window could not be opened. {e}"));
-                    let _ = tell.send(Event::WindowClosed); // nothing shows the page, so its server is not needed
+            Act::Nothing | Act::Show(_) => {}
+            Act::StartServer => {
+                number += 1;
+                until = None;
+                match names::server().and_then(|command| server::start(command, number, tell.clone())) {
+                    Ok(pipe) => input = Some(pipe),
+                    Err(error) => {
+                        let _ = tell.send(Event::Ended { number, well: false, error });
+                    }
                 }
             }
-            Act::CloseInput => drop(input.take()),
-            Act::Complain => complain(&format!("The page's server closed with an error.\n\n{said}")),
+            Act::CloseInput => {
+                until = None;
+                drop(input.take());
+            }
+            Act::GiveUp => {
+                drop(input.take());
+                complain("The page's server did not start in time. Open tries it again.");
+            }
+            Act::Complain => {
+                let said = if let Ok(Event::Ended { error, .. }) = event { error } else { String::new() };
+                complain(&format!("The page's server closed with an error.\n\n{said}"));
+            }
             Act::Exit => return app.exit(0),
         }
+        until = if life.waits() { until.or_else(|| Some(Instant::now() + PATIENCE)) } else { None };
     }
 }
 

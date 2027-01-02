@@ -17,10 +17,20 @@ pub fn belongs(address: &Url, server: &Url) -> bool {
     address.scheme() == "http" && address.origin() == server.origin() && address.username().is_empty() && address.password().is_none()
 }
 
+/// Whether the window may go to an address now.
+pub fn may_go(to: &Url) -> bool {
+    SERVER.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|server| belongs(to, server))
+}
+
+/// Trust this server, or none. Once a server has ended, any program of this PC can get its port.
+pub fn trust(server: Option<Url>) -> Option<Url> {
+    std::mem::replace(&mut *SERVER.lock().unwrap_or_else(PoisonError::into_inner), server)
+}
+
 /// Open the window at the server's page, or bring it to the front.
 pub fn show(app: &AppHandle, address: &str) -> Result<(), String> {
     let address = Url::parse(address).map_err(|e| e.to_string())?;
-    let before = SERVER.lock().unwrap_or_else(PoisonError::into_inner).replace(address.clone());
+    let before = trust(Some(address.clone()));
     let failed = |e: tauri::Error| e.to_string();
     if let Some(window) = app.get_webview_window(LABEL) {
         if before.as_ref() != Some(&address) {
@@ -34,7 +44,7 @@ pub fn show(app: &AppHandle, address: &str) -> Result<(), String> {
         .inner_size(1360.0, 860.0)
         .incognito(true) // the address holds the token, so no history may keep it
         .additional_browser_args(&names::engine())
-        .on_navigation(|to| SERVER.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|server| belongs(to, server)))
+        .on_navigation(may_go)
         .on_new_window(|_, _| NewWindowResponse::Deny);
     window = match names::at() {
         Some((x, y)) => window.position(x, y).always_on_top(true).focused(false),
