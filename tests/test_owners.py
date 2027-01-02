@@ -594,6 +594,12 @@ class TheInstalledApp(unittest.TestCase):
                         inside = {810} if between == "explorer.exe" else {810, 812, 822}
                         self.assertEqual(rows["monitor", ""], self.APP | inside)
 
+    def test_a_session_file_cannot_take_a_part_of_the_app(self):
+        rows = {r["pid"]: r for r in app()}
+        for pid in self.APP:
+            for me in (801, 900):
+                self.assertEqual(self.rows(*app(), files=[session(rows[pid], status="busy")], monitor_pid=me)["monitor", ""], self.APP, (pid, me))
+
     def test_13_the_letter_case_of_the_path(self):
         for shell in (SHELL_EXE, SHELL_EXE.upper(), INSTALLED + "agent-resource-monitor.exe"):
             self.assertEqual(self.rows(app()[0], monitor_pid=-1, shell=shell)["monitor", ""], {800}, shell)

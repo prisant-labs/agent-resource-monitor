@@ -30,6 +30,7 @@ TOOL_PROFILES = (
     # Playwright's MCP server: the browser, and seven digits for the project. Before version 1.61, beside its browsers.
     r"ms-playwright(?:-mcp)?\\mcp-(?:chromium|chrome-for-testing|(?:chrome|msedge)(?:-(?:beta|dev|canary))?)-[0-9a-f]{7}",
 )
+SESSION_PROGRAMS = {"claude.exe", "node.exe"}  # what can run a Claude session
 SHELLS = {"bash.exe", "sh.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "conhost.exe"}
 DEV_TOOLS = SHELLS | {
     "node.exe", "python.exe", "pythonw.exe", "cargo.exe", "rustc.exe", "rust-analyzer.exe",
@@ -546,7 +547,8 @@ def assign(procs, session_files, now, monitor_pid=None, shell=None):
     if monitor:
         # What a person works with is never the monitor, whatever started it: the browser that shows the page, a session,
         # and what was opened in a window of File Explorer. Here it would have no row and no button of its own.
-        theirs = roots.keys() | {p for p in procs if procs[p]["name"] == "explorer.exe" for p in kids.get(p, ())} | {p for p in procs if is_own_app(procs[p])}
+        # A session file is not trusted: one that names a part of the app must not take it out of here.
+        theirs = {p for p in roots if procs[p]["name"] in SESSION_PROGRAMS} | {p for p in procs if procs[p]["name"] == "explorer.exe" for p in kids.get(p, ())} | {p for p in procs if is_own_app(procs[p])}
         for root in monitor:
             claim("monitor", "", "This monitor", subtree(kids, root, stop=theirs))
 
