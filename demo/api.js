@@ -237,7 +237,7 @@ const sample = (data, clock, pause = 0) => {
   let asked = 0;
 
   async function series(question, some, say, ending) {
-    if (!questions.has(question)) throw new Error(data.several.too_old);
+    if (!questions.has(question)) throw Object.assign(new Error(data.several.too_old), { refused: true });
     const lines = [], tell = (line) => {
       lines.push(line);
       if (say) say(line);

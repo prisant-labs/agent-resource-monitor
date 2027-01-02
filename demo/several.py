@@ -346,7 +346,7 @@ def check_rest(browser, address):
         p.mouse.up()
         need("A click of a mouse that rests, " + which, (p.evaluate("() => stops.length"), p.is_visible(dialog), p.text_content("#hint"), p.is_visible("#hint")),
              (0, True, "Nothing was stopped. Move the mouse onto the button first.", True))
-        need("The hint lies over the question", p.evaluate("() => document.getElementById('hint').parentNode.id"), dialog[1:])
+        need("The hint lies over the question, and not over its buttons", p.evaluate("(id) => { const at = (n) => document.getElementById(n).getBoundingClientRect(); return [document.getElementById('hint').parentNode.id, at('hint').bottom < at(id).top]; }", stop_id), [dialog[1:], True])
         p.wait_for_timeout(600)  # or the next click would be the second one of a double click
         p.mouse.move(x + 2, y)
         p.mouse.down()
@@ -354,6 +354,18 @@ def check_rest(browser, address):
         need("After the mouse moved, " + which, p.evaluate("() => stops.splice(0)"), [which])
         p.evaluate("(id) => document.getElementById(id).close()", dialog[1:])
         p.wait_for_function("() => !asking && !busy")
+
+    # Someone quick is on the button before the server has answered, and has read the question by then.
+    p.evaluate("() => { const real = api.askSeveral; api.askSeveral = async (...of) => { await new Promise((done) => setTimeout(done, 900)); return real(...of); }; }")
+    p.click("#tickStop")
+    spot = p.locator("#severalGo").bounding_box()
+    p.mouse.move(spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)
+    need("The button waits", p.is_disabled("#severalGo"), True)
+    p.wait_for_function(READY)
+    p.wait_for_timeout(720)
+    p.mouse.down()
+    p.mouse.up()
+    need("A mouse that came onto the button while it waited", p.evaluate("() => stops.splice(0)"), ["several"])
     done("a resting mouse", watch)
 
 
@@ -415,7 +427,7 @@ def check_outcomes(browser, address):
     fine = [x for n in range(7) for x in (begins(n), gone(n, **{2: {"still_there": 3}, 4: {"problems": ["2 of the processes in the question no longer belonged to it and went on."]}}.get(n, {})))]
     got = run(*fine, {"end": None, "text": "", "left": [], "logged": True})
     names = [r.split(" · ")[0] for r in got["names"]]
-    need("What may still run is named above the list", (got["green"], "Stopped 7 of 7." in got["said"], "Something of these may still run: %s; %s." % (names[2], names[4]) in got["said"]), (False, True, True))
+    need("What did not go as planned is named above the list", (got["green"], "Stopped 7 of 7." in got["said"], "Not everything went as planned with these: %s; %s." % (names[2], names[4]) in got["said"]), (False, True, True))
     got = run(*[x for n in range(7) for x in (begins(n), gone(n))], {"end": None, "text": "", "left": [], "logged": True})
     need("All went well", (got["green"], got["said"]), (True, "Stopped 7 of 7."))
 
@@ -590,6 +602,16 @@ def check_series(browser, _):
                 p.reload()
                 over()
                 need("After a reload, the one under way is finished and the rest is called off", log(), ["stopped"] + ["cancelled"] * (5 - stopped))
+
+                # A series without any trouble, as the real server tells it.
+                last += 6 - stopped
+                hold["s"] = 0.05
+                p.click("#tab-processes")
+                p.wait_for_selector(".owners")
+                start(p)
+                p.wait_for_function(CLOSE)
+                left = 5 - stopped
+                need("It all went well, and nothing else is said", (p.locator("#severalSaid .good").count(), p.text_content("#severalSaid"), log()), (1, "Stopped %d of %d." % (left, left), ["stopped"] * left))
                 need("What went wrong with the real server", (watch.bad, failed), ([], []))
                 p.close()
         finally:

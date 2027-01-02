@@ -340,6 +340,7 @@ mark { background: var(--mark); color: var(--mark-ink); border-radius: 3px; padd
 .empty { margin: 0; padding: 22px; text-align: center; color: var(--ink-2); }
 
 .hint { position: fixed; left: 50%; bottom: 24px; z-index: 6; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: var(--ink); color: var(--page); pointer-events: none; }
+dialog .hint { top: 24px; bottom: auto; }
 .hint:empty { display: none; }
 
 dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
@@ -974,7 +975,7 @@ const sample = (data, clock, pause = 0) => {
   let asked = 0;
 
   async function series(question, some, say, ending) {
-    if (!questions.has(question)) throw new Error(data.several.too_old);
+    if (!questions.has(question)) throw Object.assign(new Error(data.several.too_old), { refused: true });
     const lines = [], tell = (line) => {
       lines.push(line);
       if (say) say(line);
@@ -8191,9 +8192,9 @@ function resultOf(mine, error) {
     if (end.end) lines.push(end.text);
     if (!end.logged) lines.push("The rows that were not begun are missing in the activity log, because it could not be written.");
   }
-  // "stopped" says that what was told to end has ended. Something else of the row can have gone on, and its own line is easily missed in a long list.
-  const goesOn = stopped.filter((r) => { const got = said[rows.indexOf(r)]; return got.problems.length || got.still_there !== 0; });
-  if (goesOn.length) lines.push("Something of " + (goesOn.length === 1 ? "this one" : "these") + " may still run: " + goesOn.map((r) => r.label).join("; ") + ".");
+  // "stopped" says that what was told to end has ended. Something else of the row can have gone on, or the log is not complete. Its own line says so, and is easily missed in a long list.
+  const unclean = stopped.filter((r) => { const got = said[rows.indexOf(r)]; return got.problems.length || got.still_there !== 0; });
+  if (unclean.length) lines.push("Not everything went as planned with " + (unclean.length === 1 ? "this one" : "these") + ": " + unclean.map((r) => r.label).join("; ") + ".");
   // One that ended by itself was not freed by this, although it carries a figure. Only the question knows what is estimated.
   const ended = rows.map((r, i) => ({ r, got: said[i] })).filter(({ got }) => got?.outcome === "stopped" && got.ended);
   const sums = { free: ended.reduce((sum, { got }) => sum + got.free_mb, 0), free_estimated: ended.some(({ r }) => r.free_estimated), commit: ended.reduce((sum, { got }) => sum + got.commit_mb, 0) };

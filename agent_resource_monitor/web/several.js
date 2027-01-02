@@ -251,9 +251,9 @@ function resultOf(mine, error) {
     if (end.end) lines.push(end.text);
     if (!end.logged) lines.push("The rows that were not begun are missing in the activity log, because it could not be written.");
   }
-  // "stopped" says that what was told to end has ended. Something else of the row can have gone on, and its own line is easily missed in a long list.
-  const goesOn = stopped.filter((r) => { const got = said[rows.indexOf(r)]; return got.problems.length || got.still_there !== 0; });
-  if (goesOn.length) lines.push("Something of " + (goesOn.length === 1 ? "this one" : "these") + " may still run: " + goesOn.map((r) => r.label).join("; ") + ".");
+  // "stopped" says that what was told to end has ended. Something else of the row can have gone on, or the log is not complete. Its own line says so, and is easily missed in a long list.
+  const unclean = stopped.filter((r) => { const got = said[rows.indexOf(r)]; return got.problems.length || got.still_there !== 0; });
+  if (unclean.length) lines.push("Not everything went as planned with " + (unclean.length === 1 ? "this one" : "these") + ": " + unclean.map((r) => r.label).join("; ") + ".");
   // One that ended by itself was not freed by this, although it carries a figure. Only the question knows what is estimated.
   const ended = rows.map((r, i) => ({ r, got: said[i] })).filter(({ got }) => got?.outcome === "stopped" && got.ended);
   const sums = { free: ended.reduce((sum, { got }) => sum + got.free_mb, 0), free_estimated: ended.some(({ r }) => r.free_estimated), commit: ended.reduce((sum, { got }) => sum + got.commit_mb, 0) };
