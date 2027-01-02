@@ -9,7 +9,7 @@ You need Windows 11. The window is drawn by WebView2, which is part of Windows 1
 1. If you use the tray program from the project folder, choose **Exit** in its menu.
 2. Start the setup file. It needs no administrator rights and no internet.
 3. The file is not signed, so Windows may warn about an unknown publisher. Choose **More info** and then **Run anyway**, if you have the file from this project's page on GitHub.
-4. Setup copies the files to `%LOCALAPPDATA%\Agent Resource Monitor`, and then asks what applies to your PC:
+4. Setup copies the files to `%LOCALAPPDATA%\Agent Resource Monitor`, or to another folder that you choose. It refuses a folder that already has one named `python`, `app` or `licenses`. Then it asks what applies to your PC:
 
 | Question | With a yes | With a no |
 |---|---|---|
@@ -33,7 +33,9 @@ Start the newer setup file. The app closes by itself, and it finishes a stop tha
 - **Uninstall before installing** is chosen at first. The older copy then shows its own window with a box that deletes the recorded history. **Leave that box empty.** It deletes the history for good on this way too.
 - **Do not uninstall** replaces the files.
 
-Nothing is recorded while files are replaced. Finish the windows of setup without a long break, because the gap stays in the history. If setup was interrupted, start it again, or start the app. Both put the switches back for one hour. After that, turn on **Record history** in the menu yourself.
+Nothing is recorded while files are replaced. Finish the windows of setup without a long break, because the gap stays in the history. If setup was interrupted, start it again. It puts the switches back for one hour. After that it says that recording is off, and you turn on **Record history** in the menu yourself.
+
+A newer version goes into the same folder as the older one. To move the app to another folder, uninstall it first.
 
 The app does not look for new versions. Its menu and **About** show the version that you have.
 
@@ -41,7 +43,7 @@ The app does not look for new versions. Its menu and **About** show the version 
 
 Open **Settings** of Windows, then **Apps** and **Installed apps**, and uninstall Agent Resource Monitor there. This removes the app, its entries in Windows, the data of its window, and the recorder's task if the installed copy runs it.
 
-**The history stays,** and the last window names its folder. To delete it too, tick the box for it. It cannot be recreated.
+**The history stays,** and the last window names its folder. To delete it too, tick the box for it. It cannot be recreated. Exit the older tray program first if it runs, and close its page, because Windows keeps files that a program uses. The last window says so if something is left.
 
 Without a window, for example in a script, the history stays as well. Only the switch `/HISTORY` deletes it:
 

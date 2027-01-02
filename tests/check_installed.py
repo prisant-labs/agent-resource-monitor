@@ -10,6 +10,7 @@ import ctypes
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -27,6 +28,7 @@ LISTED = r"Software\Microsoft\Windows\CurrentVersion\Uninstall" + "\\" + NAME  #
 LIMIT_MB, GAP_S, UPDATES = 60, 180, 10
 ENGINE_FOLDER = Path(os.environ["LOCALAPPDATA"]) / IDENTIFIER
 START_MENU = Path(os.environ["APPDATA"]) / r"Microsoft\Windows\Start Menu\Programs"
+DESKTOP = Path(os.environ["USERPROFILE"]) / "Desktop"
 PLACE = ROOT / "build" / "an installed copy"  # with blanks, as the folder of a person can have them
 HOME = ROOT / "build" / "its history"
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -52,7 +54,7 @@ def setup_runs():
 def left():
     """What of the installed copy is in Windows now, as words. An empty list after uninstalling."""
     found = [str(p.relative_to(PLACE.parent)) for p in [PLACE, *PLACE.rglob("*")][:20] if p.exists()]
-    found += [str(p) for p in START_MENU.rglob(NAME + "*")]
+    found += [str(p) for place in (START_MENU, DESKTOP) for p in place.rglob(NAME + "*")]
     found += ["the entry under Installed apps"] * (entry(LISTED, name="DisplayName") is not None)
     found += ["the start at sign-in"] * (entry(RUN) is not None)
     found += [str(ENGINE_FOLDER)] * ENGINE_FOLDER.exists()
@@ -74,11 +76,11 @@ def main(setup, newer, folder):
     # No answer is given, so that a question would count as a no. The time limits would notice one that waits.
     env = {k: v for k, v in os.environ.items() if k != "AGENT_RESOURCE_MONITOR_TEST_ANSWER"} | {"AGENT_RESOURCE_MONITOR_HOME": str(HOME)}
 
-    def install(file):
+    def install(file, place=PLACE, works=True):
         began = time.monotonic()
         # NSIS takes the folder from the last option only, and without quotation marks.
-        done = subprocess.run('"%s" /S /NS /D=%s' % (file, PLACE), env=env, timeout=300)
-        assert done.returncode == 0, done.returncode
+        done = subprocess.run('"%s" /S /D=%s' % (file, place), env=env, timeout=300)
+        assert (done.returncode == 0) == works, done.returncode
         return time.monotonic() - began
 
     def uninstall(*words):
@@ -111,6 +113,14 @@ def main(setup, newer, folder):
     def version():
         return entry(LISTED, name="DisplayVersion")
 
+    print("A folder that holds somebody else's Python", flush=True)
+    theirs = PLACE / "python" / "python.exe"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_bytes(b"not ours")
+    install(setup, works=False)
+    assert theirs.read_bytes() == b"not ours" and not app.exists(), "nothing was changed"
+    shutil.rmtree(PLACE)
+
     print("A new installation", flush=True)
     print("  it took %.0f s" % install(setup))
     assert stands() == ("nobody", False, False), "a setup without a window registers nothing by itself"
@@ -119,7 +129,6 @@ def main(setup, newer, folder):
     words = json.loads((PLACE / "app" / "install.json").read_text("utf-8"))
     assert re.sub(r"-dev\.(\d+)$", r".dev\1", first) == words["version"], (first, words)
     assert [p.name for p in START_MENU.rglob(NAME + "*")] == [NAME + ".lnk"]
-    assert not (Path(os.environ["USERPROFILE"]) / "Desktop" / (NAME + ".lnk")).exists()
 
     print("Its folder")
     files = {f.relative_to(PLACE).as_posix(): f.stat().st_size for f in PLACE.rglob("*") if f.is_file()}
@@ -158,6 +167,7 @@ def main(setup, newer, folder):
     window = HOME / "window.json"
     window.write_text('{"x": 10, "y": 20, "width": 1200, "height": 800, "full": false}')
     kept, before = window.read_bytes(), definition()
+    subprocess.run([*tool, "settings", "interval_min", "1"], env=env, check=True, timeout=60)
     until("the first sample of the task", lambda: len(samples()) > 1, 150, every=1)
     began, took = samples()[-1], []
     for i in range(UPDATES):
@@ -175,6 +185,20 @@ def main(setup, newer, folder):
     assert not (HOME / "collector.log").exists(), (HOME / "collector.log").read_text("utf-8")
     assert window.read_bytes() == kept
 
+    print("Setup stops, and changes nothing, beside another copy and for a second folder", flush=True)
+    elsewhere = ROOT / "build" / "another copy"
+    elsewhere.mkdir()
+    shutil.copy(app, elsewhere)
+    other = subprocess.Popen([str(elsewhere / PROGRAM), "--quiet"], env=env | {"AGENT_RESOURCE_MONITOR_HOME": str(elsewhere), "AGENT_RESOURCE_MONITOR_TEST_NUMBER": "2"})
+    time.sleep(5)
+    install(newer, works=False)
+    assert other.poll() is None, "setup ends no program"
+    assert stands() == ("ours", True, True) and python.exists() and not note.exists()
+    other.kill()
+    other.wait(30)
+    install(newer, place=ROOT / "build" / "a second folder", works=False)
+    assert not (ROOT / "build" / "a second folder" / PROGRAM).exists() and stands() == ("ours", True, True)
+
     print("Uninstalling the older copy first, as the setup file offers it", flush=True)
     count, entry_before = len(samples()), entry(RUN)
     install(setup)
@@ -186,20 +210,22 @@ def main(setup, newer, folder):
 
     print("A setup file that is ended in the middle", flush=True)
     whole = app.stat().st_size
-    cut = subprocess.Popen('"%s" /S /NS /D=%s' % (newer, PLACE), env=env)
-    gone = lambda: not python.exists() and app.exists() and app.stat().st_size == whole  # noqa: E731
-    until("the old files to go", gone, 120, every=0.002)
+    cut, mark = subprocess.Popen('"%s" /S /D=%s' % (newer, PLACE), env=env), PLACE / "setup-not-finished"
+
+    def half():
+        return mark.exists() and not python.exists() and app.exists() and app.stat().st_size == whole
+    until("the old files to go", half, 120, every=0.002)
     cut.kill()
     cut.wait(30)
-    print("  Python is", "there" if python.exists() else "missing", "and the note is", "there" if note.exists() else "missing")
-    assert note.exists() and not setup_runs()
-    assert stands()[1] is False
-    shell = subprocess.Popen([str(app), "--quiet"], env=env)
-    until("the app to put the switches back", lambda: not note.exists(), 30)
-    assert stands() == ("ours", True, True)
+    print("  Python is", "there" if python.exists() else "missing")
+    assert note.exists() and mark.exists() and not setup_runs()
+    shell = subprocess.Popen([str(app), "--quiet"], env=env, stderr=subprocess.PIPE, text=True)
+    time.sleep(5)
+    assert note.exists() and stands()[1] is False, "a recorder without its files would record nothing"
+    run("quit")
+    assert "files are missing" in shell.communicate(timeout=30)[1]
     install(newer)
-    assert shell.wait(5) == 0
-    assert stands() == ("ours", True, True) and python.exists()
+    assert stands() == ("ours", True, True) and python.exists() and not note.exists() and not mark.exists()
 
     print("Uninstalling keeps the history", flush=True)
     ENGINE_FOLDER.mkdir(exist_ok=True)

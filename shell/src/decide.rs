@@ -40,6 +40,8 @@ pub struct Note {
     /// The task was on and ran this copy.
     pub recording: bool,
     pub startup: bool,
+    /// Recording was off already, since an interrupted setup some time ago, and nobody was told yet.
+    pub left_off: bool,
     pub at_ms: u64,
 }
 
@@ -51,12 +53,19 @@ pub fn is_fresh(note: &Note, now: u64) -> bool {
 }
 
 /// The note to write now. One that is still fresh comes from a setup that was interrupted, and that one has already
-/// turned the task off. What it says therefore still counts, or recording would stay off for good.
-pub fn note(kept: Option<&Note>, recording: bool, startup: bool, now: u64) -> Note {
-    let kept = kept.filter(|note| is_fresh(note, now));
+/// turned the task off. What it says therefore still counts, or recording would stay off for good. An older one is not
+/// used, but the new note goes on to say that recording was left off.
+pub fn note(kept: Option<&Note>, whose: &Whose, recording: bool, startup: bool, now: u64) -> Note {
+    let fresh = kept.filter(|note| is_fresh(note, now));
+    let recording = recording && *whose == Whose::Ours;
     Note {
-        recording: recording || kept.is_some_and(|note| note.recording),
-        startup: startup || kept.is_some_and(|note| note.startup),
+        recording: recording || fresh.is_some_and(|note| note.recording),
+        startup: startup || fresh.is_some_and(|note| note.startup),
+        left_off: match (fresh, kept) {
+            (Some(note), _) => note.left_off,
+            (None, Some(note)) => left_off(whose, recording, note),
+            (None, None) => false,
+        },
         at_ms: now,
     }
 }
@@ -99,8 +108,15 @@ impl Step {
 }
 
 /// Whether an old note explains why recording is off. Nobody turned it off then, so somebody should know.
-fn left_off(seen: &Seen, note: &Note) -> bool {
-    note.recording && seen.whose == Whose::Ours && !seen.recording
+///
+/// Without a task, somebody had begun to uninstall this copy and called it off late. Its files are still there.
+fn left_off(whose: &Whose, recording: bool, note: &Note) -> bool {
+    (note.recording || note.left_off) && !recording && !matches!(whose, Whose::Other(_))
+}
+
+/// Whether a fresh note has to tell a person what an older one knew.
+fn still_off(seen: &Seen, note: &Note) -> bool {
+    !note.recording && note.left_off && left_off(&seen.whose, seen.recording, note)
 }
 
 /// The steps that put both switches back. The note goes last, so that a step that fails is tried again.
@@ -124,10 +140,15 @@ pub fn at_setup(seen: &Seen, silent: bool) -> Vec<Step> {
     let mut steps = vec![];
     if let Some(note) = &seen.note {
         if is_fresh(note, seen.now) {
-            return put_back(seen, note);
+            let mut steps = put_back(seen, note);
+            if !silent && still_off(seen, note) {
+                steps.push(Step::SayItIsOff);
+            }
+            return steps;
         }
         steps.push(Step::DropNote);
-        if !silent && left_off(seen, note) {
+        // Without a task, this copy was uninstalled some time ago, and the question below says enough.
+        if !silent && seen.whose == Whose::Ours && left_off(&seen.whose, seen.recording, note) {
             steps.push(Step::SayItIsOff);
         }
     }
@@ -153,10 +174,10 @@ pub fn at_start(seen: &Seen) -> Vec<Step> {
     match &seen.note {
         Some(note) if is_fresh(note, seen.now) => {
             let mut steps = put_back(seen, note);
-            steps.push(Step::SayItIsBack);
+            steps.push(if still_off(seen, note) { Step::SayItIsOff } else { Step::SayItIsBack });
             steps
         }
-        Some(note) if left_off(seen, note) => vec![Step::DropNote, Step::SayItIsOff],
+        Some(note) if left_off(&seen.whose, seen.recording, note) => vec![Step::DropNote, Step::SayItIsOff],
         Some(_) => vec![Step::DropNote],
         None => vec![],
     }

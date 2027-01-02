@@ -8,6 +8,10 @@ Var HookMode    ; " --update" when a newer version follows at once
 Var HookCode
 Var HookHistory
 
+; In the folder while files are missing or half copied. here.rs looks for it, so that the app does not turn on a recorder
+; that cannot run.
+!define HOOK_UNFINISHED "$INSTDIR\setup-not-finished"
+
 ; Hold this until the program ends. The app does not start while files are replaced, see is_under_way in setup.rs.
 !macro HOOK_BEGIN
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\${BUNDLEID}.setup") p .s'
@@ -30,24 +34,58 @@ Var HookHistory
   ${EndIf}
 !macroend
 
+; Stop before anything was changed, and say why.
+!macro HOOK_REFUSE text
+  ${If} $HookQuiet == ""
+    MessageBox MB_OK|MB_ICONEXCLAMATION "${text}"
+  ${EndIf}
+  Abort "${text}"
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro HOOK_BEGIN
+  ; A second folder would leave the first one behind, without an entry to uninstall it.
+  ReadRegStr $HookHistory HKCU "${MANUPRODUCTKEY}" ""
+  ${If} $HookHistory != ""
+  ${AndIf} $HookHistory != $INSTDIR
+  ${AndIf} ${FileExists} "$HookHistory\${MAINBINARYNAME}.exe"
+    !insertmacro HOOK_REFUSE "${PRODUCTNAME} is installed in another folder: $HookHistory. Install it there, or uninstall it first."
+  ${EndIf}
+  ; The next version deletes these three folders, so they must not be somebody else's from the beginning.
+  ${IfNot} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${AndIfNot} ${FileExists} "$INSTDIR\app\install.json"
+    ${If} ${FileExists} "$INSTDIR\python\*.*"
+    ${OrIf} ${FileExists} "$INSTDIR\app\*.*"
+    ${OrIf} ${FileExists} "$INSTDIR\licenses\*.*"
+      !insertmacro HOOK_REFUSE "This folder already has a folder named python, app or licenses: $INSTDIR. Choose an empty one."
+    ${EndIf}
+  ${EndIf}
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     !insertmacro HOOK_RUN "before-update$HookQuiet"
     ${If} $HookCode <> 0
       Abort "${PRODUCTNAME} is still running, so nothing was changed."
     ${EndIf}
   ${EndIf}
-  ; Files that the new version does not have would stay for ever. Only this app writes install.json, so the folder
-  ; beside it is not the Python of somebody else.
-  ${If} ${FileExists} "$INSTDIR\app\install.json"
-    RMDir /r "$INSTDIR\python"
-    RMDir /r "$INSTDIR\licenses"
-    RMDir /r "$INSTDIR\app"
+  ; What still has the name of the app runs from another folder, such as a build of its source. Tauri's next step would end
+  ; it. Setup ends no program, so it stops here, while every file is still in place.
+  nsis_tauri_utils::FindProcessCurrentUser "${MAINBINARYNAME}.exe"
+  Pop $HookCode
+  ${If} $HookCode = 0
+    ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+      !insertmacro HOOK_RUN "setup --silent"
+    ${EndIf}
+    !insertmacro HOOK_REFUSE "Another copy of ${PRODUCTNAME} is running. Choose Exit in the menu of its icon, and start setup again."
   ${EndIf}
+  FileOpen $HookCode "${HOOK_UNFINISHED}" w
+  FileClose $HookCode
+  ; Files that the new version does not have would stay for ever. What is here is this app's own, see the check above.
+  RMDir /r "$INSTDIR\python"
+  RMDir /r "$INSTDIR\licenses"
+  RMDir /r "$INSTDIR\app"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  Delete "${HOOK_UNFINISHED}"
   !insertmacro HOOK_RUN "setup$HookQuiet"
 !macroend
 
@@ -68,6 +106,10 @@ Var HookHistory
   ${If} $UpdateMode <> 1
     SetShellVarContext current
     RMDir /r "$LOCALAPPDATA\${BUNDLEID}"  ; what the engine of the window kept
+    Delete "${HOOK_UNFINISHED}"
+    RMDir "$INSTDIR"
+    DeleteRegKey HKCU "${MANUPRODUCTKEY}"  ; where it was installed. Tauri keeps it unless the box is ticked
+    DeleteRegKey /ifempty HKCU "${MANUKEY}"
 
     ; The only place that deletes recorded history.
     StrCpy $HookHistory ""
@@ -86,6 +128,10 @@ Var HookHistory
     ${If} $HookHistory != ""
       ${If} $DeleteAppDataCheckboxState = 1
         RMDir /r "$HookHistory"
+        ${If} $HookQuiet == ""
+        ${AndIf} ${FileExists} "$HookHistory\*.*"
+          MessageBox MB_OK|MB_ICONEXCLAMATION "Not all of your recorded history could be deleted, because another program uses it. The rest is in this folder:$\n$\n$HookHistory"
+        ${EndIf}
       ${ElseIf} $HookQuiet == ""
       ${AndIf} ${FileExists} "$HookHistory\*.*"
         MessageBox MB_OK|MB_ICONINFORMATION "Your recorded history was kept. It is in this folder:$\n$\n$HookHistory$\n$\nA new installation goes on with it."

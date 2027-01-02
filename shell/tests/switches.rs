@@ -26,6 +26,7 @@ struct Pretend {
     app_until: Cell<u64>,
     python_until: Cell<u64>,
     setup: bool,
+    unfinished: bool,
     now: Cell<u64>,
     answer: bool,
     fails: Option<&'static str>,
@@ -45,6 +46,7 @@ impl Default for Pretend {
             app_until: Cell::default(),
             python_until: Cell::default(),
             setup: false,
+            unfinished: false,
             now: Cell::new(NOW),
             answer: false,
             fails: None,
@@ -60,7 +62,7 @@ impl Pretend {
     }
 
     fn note(self, recording: bool, startup: bool, age: u64) -> Self {
-        *self.note.borrow_mut() = Some(Note { recording, startup, at_ms: NOW - age });
+        *self.note.borrow_mut() = Some(Note { recording, startup, left_off: false, at_ms: NOW - age });
         self
     }
 
@@ -152,6 +154,9 @@ impl World for Pretend {
     fn setup_runs(&self) -> bool {
         self.setup
     }
+    fn is_complete(&self) -> bool {
+        !self.unfinished
+    }
     fn python_runs(&self) -> bool {
         self.now.get() < self.python_until.get()
     }
@@ -202,7 +207,7 @@ fn states() -> Vec<Seen> {
                         recording: whose != Whose::Nobody && bits & 1 > 0,
                         startup: bits & 2 > 0,
                         shortcut: bits & 4 > 0,
-                        note: note.map(|(recording, startup)| Note { recording, startup, at_ms: NOW - age }),
+                        note: note.map(|(recording, startup)| Note { recording, startup, left_off: startup && !recording, at_ms: NOW - age }),
                         now: NOW,
                     });
                 }
@@ -239,7 +244,7 @@ fn a_fresh_note_is_used_without_a_question_and_an_old_one_is_not_used() {
             }
         }
     }
-    let note = Note { recording: true, startup: true, at_ms: NOW };
+    let note = Note { recording: true, startup: true, left_off: false, at_ms: NOW };
     assert!(!is_fresh(&note, NOW - 1), "the clock went back, so its age is not known");
 }
 
@@ -386,6 +391,61 @@ fn the_app_repairs_an_interrupted_update_and_says_so() {
     pretend.did.borrow_mut().clear();
     setup::start(&pretend).unwrap();
     assert_eq!(pretend.did(), Vec::<String>::new(), "only once");
+}
+
+#[test]
+fn recording_that_was_left_off_is_told_also_after_another_update() {
+    for uninstalls in [true, false] {
+        for task in [Some((OURS, false)), None] {
+            let pretend = Pretend::with(task).note(true, false, 2 * FRESH_MS);
+            if uninstalls { drop(setup::before_uninstall(&pretend, false, false)) } else { setup::before_update(&pretend).unwrap() }
+            setup::before_update(&pretend).unwrap(); // and that one was interrupted as well
+            setup::setup(&pretend, false).unwrap();
+            assert!(!pretend.now_runs().is_some_and(|(_, on)| on), "nothing is turned on without a person");
+            assert!(pretend.did().last().unwrap().starts_with("told: An update of this app was interrupted some time ago"), "{:?}", pretend.did());
+            assert_eq!(*pretend.note.borrow(), None);
+        }
+    }
+    let on_since = Pretend::with(Some((OURS, true))).note(true, false, 2 * FRESH_MS);
+    setup::before_update(&on_since).unwrap();
+    setup::setup(&on_since, false).unwrap();
+    assert!(quiet(&on_since) && on_since.now_runs().unwrap().1, "a person turned it on again: {:?}", on_since.did());
+
+    let between = Pretend::with(Some((OURS, false))).note(true, false, 2 * FRESH_MS);
+    setup::before_update(&between).unwrap();
+    setup::record(&between, true).unwrap(); // in the menu, after that update was interrupted
+    for way in [setup::start as fn(&dyn World) -> _, |world| setup::setup(world, false)] {
+        between.did.borrow_mut().clear();
+        *between.note.borrow_mut() = Some(Note { recording: false, startup: false, left_off: true, at_ms: NOW });
+        way(&between).unwrap();
+        assert!(!between.did().iter().any(|what| what.contains("nothing was recorded")), "{:?}", between.did());
+    }
+}
+
+#[test]
+fn an_uninstall_that_was_called_off_late_is_noticed_by_the_app() {
+    for age in [0, 2 * FRESH_MS] {
+        let pretend = Pretend { startup: Cell::new(true), ..Pretend::with(Some((OURS, true))) };
+        assert!(setup::before_uninstall(&pretend, false, false).unwrap());
+        pretend.now.set(pretend.now.get() + age);
+        setup::start(&pretend).unwrap(); // its files are still there
+        assert_eq!((pretend.now_runs().is_some(), pretend.startup.get()), (age == 0, age == 0));
+        assert!(pretend.did().last().unwrap().starts_with("told: An update of this app was interrupted"), "{:?}", pretend.did());
+    }
+    let later = Pretend::default().note(true, true, 9 * FRESH_MS);
+    setup::setup(&later, false).unwrap();
+    assert!(later.did().iter().all(|what| !what.starts_with("told")), "a new installation after an old uninstall: {:?}", later.did());
+}
+
+#[test]
+fn an_app_with_missing_files_turns_nothing_on_and_says_so() {
+    let pretend = Pretend { unfinished: true, ..Pretend::with(Some((OURS, false))).note(true, true, 0) };
+    setup::start(&pretend).unwrap();
+    assert_eq!((pretend.now_runs(), pretend.startup.get()), (Some((OURS.into(), false)), false));
+    assert!(pretend.did().len() == 1 && pretend.did()[0].contains("some of its files are missing"), "{:?}", pretend.did());
+    let pretend = Pretend { unfinished: false, ..pretend };
+    setup::setup(&pretend, true).unwrap(); // the setup file, once more
+    assert_eq!((pretend.now_runs(), pretend.startup.get()), (Some((OURS.into(), true)), true));
 }
 
 #[test]

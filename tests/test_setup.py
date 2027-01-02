@@ -73,7 +73,26 @@ class Hooks(unittest.TestCase):
         asked = lines.index('!insertmacro HOOK_RUN "before-update$HookQuiet"')
         self.assertEqual(lines[asked + 1], "${If} $HookCode <> 0")
         self.assertRegex(lines[asked + 2], "^Abort ")
-        self.assertLess(asked, min(i for i, line in enumerate(lines) if line.startswith("RMDir")), "no file goes before that")
+        changes = [i for i, line in enumerate(lines) if line.startswith(("RMDir", "Delete", "File"))]
+        refusals = [i for i, line in enumerate(lines) if line.startswith(("Abort", "!insertmacro HOOK_REFUSE"))]
+        self.assertEqual(len(refusals), 4)
+        self.assertLess(max(refusals), min(changes), "it stops before the first change")
+        self.assertRegex(" ".join(macro("HOOK_REFUSE")), r'^\$\{If\} \$HookQuiet == "" MessageBox .* \$\{EndIf\} Abort ')
+
+    def test_setup_ends_no_program_of_its_name(self):
+        lines = macro("NSIS_HOOK_PREINSTALL")
+        looks = lines.index('nsis_tauri_utils::FindProcessCurrentUser "${MAINBINARYNAME}.exe"')
+        self.assertEqual(lines[looks + 1:looks + 5], ["Pop $HookCode", "${If} $HookCode = 0", '${If} ${FileExists} "$INSTDIR\\${MAINBINARYNAME}.exe"',
+                                                      '!insertmacro HOOK_RUN "setup --silent"'], "the switches go back before it stops")
+        self.assertNotIn("KillProcess", (SHELL / "windows" / "hooks.nsh").read_text("utf-8"))
+
+    def test_an_unfinished_setup_leaves_a_mark(self):
+        text = (SHELL / "windows" / "hooks.nsh").read_text("utf-8")
+        name, = re.findall(r'!define HOOK_UNFINISHED "\$INSTDIR\\(.+)"', text)
+        self.assertIn('join("%s")' % name, (SHELL / "src" / "here.rs").read_text("utf-8"))
+        before = macro("NSIS_HOOK_PREINSTALL")
+        self.assertLess(before.index('FileOpen $HookCode "${HOOK_UNFINISHED}" w'), before.index('RMDir /r "$INSTDIR\\python"'))
+        self.assertEqual(macro("NSIS_HOOK_POSTINSTALL")[0], 'Delete "${HOOK_UNFINISHED}"')
 
     def test_an_uninstaller_goes_on_unless_a_person_called_it_off(self):
         lines = macro("NSIS_HOOK_PREUNINSTALL")
@@ -98,24 +117,31 @@ class Hooks(unittest.TestCase):
         deletes = [i for i, line in enumerate(lines) if "HookHistory" in line and line.startswith(("RMDir", "Delete"))]
         self.assertEqual(len(deletes), 1)
         self.assertEqual(lines[deletes[0] - 2:deletes[0] + 1], ['${If} $HookHistory != ""', "${If} $DeleteAppDataCheckboxState = 1", 'RMDir /r "$HookHistory"'])
-        for name in ("PREINSTALL", "POSTINSTALL", "PREUNINSTALL"):
-            self.assertNotIn("HookHistory", " ".join(macro("NSIS_HOOK_" + name)))
         ticked = [i for i, line in enumerate(lines) if line.startswith("StrCpy $DeleteAppDataCheckboxState")]
         self.assertEqual(len(ticked), 1)
         self.assertEqual(lines[ticked[0] - 3:ticked[0]], ["ClearErrors", '${GetOptions} $CMDLINE "/HISTORY" $HookCode', "${IfNot} ${Errors}"])
 
     def test_a_person_is_told_where_the_history_is(self):
         lines = macro("NSIS_HOOK_POSTUNINSTALL")
-        said, = [i for i, line in enumerate(lines) if line.startswith("MessageBox")]
+        rest, said = [i for i, line in enumerate(lines) if line.startswith("MessageBox")]
+        self.assertEqual(lines[rest - 3:rest], ['RMDir /r "$HookHistory"', '${If} $HookQuiet == ""', '${AndIf} ${FileExists} "$HookHistory\\*.*"'])
         self.assertIn("$HookHistory", lines[said])
         self.assertEqual(lines[said - 2:said], ['${ElseIf} $HookQuiet == ""', '${AndIf} ${FileExists} "$HookHistory\\*.*"'])
 
     def test_only_folders_of_this_app_are_removed(self):
-        removed = [line for name in self.hooks for line in macro("NSIS_HOOK_" + name) if line.startswith(("RMDir", "Delete"))]
-        self.assertEqual(removed, ['RMDir /r "$INSTDIR\\python"', 'RMDir /r "$INSTDIR\\licenses"', 'RMDir /r "$INSTDIR\\app"',
-                                   'RMDir /r "$LOCALAPPDATA\\${BUNDLEID}"', 'RMDir /r "$HookHistory"'])
-        lines = macro("NSIS_HOOK_PREINSTALL")
-        self.assertEqual(lines[lines.index(removed[0]) - 1], '${If} ${FileExists} "$INSTDIR\\app\\install.json"')
+        removed = [line for name in self.hooks for line in macro("NSIS_HOOK_" + name) if line.startswith("RMDir /r")]
+        self.assertEqual(removed, ['RMDir /r "$INSTDIR\\%s"' % part for part in ("python", "licenses", "app")]
+                         + ['RMDir /r "$LOCALAPPDATA\\${BUNDLEID}"', 'RMDir /r "$HookHistory"'])
+        # Folders of these names that are not this app's stop the first installation.
+        text = " ".join(macro("NSIS_HOOK_PREINSTALL"))
+        self.assertIn('${IfNot} ${FileExists} "$INSTDIR\\${MAINBINARYNAME}.exe" ${AndIfNot} ${FileExists} "$INSTDIR\\app\\install.json" '
+                      '${If} ${FileExists} "$INSTDIR\\python\\*.*" ${OrIf} ${FileExists} "$INSTDIR\\app\\*.*" ${OrIf} ${FileExists} "$INSTDIR\\licenses\\*.*" '
+                      '!insertmacro HOOK_REFUSE', text)
+
+    def test_one_folder_at_a_time(self):
+        text = " ".join(macro("NSIS_HOOK_PREINSTALL"))
+        self.assertIn('ReadRegStr $HookHistory HKCU "${MANUPRODUCTKEY}" "" ${If} $HookHistory != "" ${AndIf} $HookHistory != $INSTDIR '
+                      '${AndIf} ${FileExists} "$HookHistory\\${MAINBINARYNAME}.exe" !insertmacro HOOK_REFUSE', text)
 
 
 if __name__ == "__main__":

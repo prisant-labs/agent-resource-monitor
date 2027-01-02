@@ -50,6 +50,9 @@ pub fn may_leave(to: &Url) -> bool {
     to.scheme() == "https" && to.host_str() == Some("github.com") && to.port().is_none() && to.username().is_empty() && to.password().is_none() && project
 }
 
+/// How large the window is at first, before the scale of the screen.
+const SIZE: (f64, f64) = (1360.0, 860.0);
+
 /// Where the window was and how large, in points of the screen, and whether it filled the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
@@ -73,11 +76,27 @@ impl Frame {
         json!({"x": self.x, "y": self.y, "width": self.width, "height": self.height, "full": self.full}).to_string()
     }
 
-    /// Whether a person could still take the window by its title on one of these screens: (x, y, width, height).
-    pub fn is_seen(&self, screens: &[(i32, i32, u32, u32)]) -> bool {
+    /// The same place on one of these screens, (x, y, width, height), or none when a person could not take the window by
+    /// the middle of its title there. It gets no larger than the screen, because that one can be another than last time.
+    pub fn on(&self, screens: &[(i32, i32, u32, u32)]) -> Option<Self> {
         let (x, y) = (i64::from(self.x) + i64::from(self.width) / 2, i64::from(self.y) + 15);
         let inside = |at: i64, from: i32, length: u32| (i64::from(from)..i64::from(from) + i64::from(length)).contains(&at);
-        screens.iter().any(|&(left, top, width, height)| inside(x, left, width) && inside(y, top, height))
+        let &(left, top, width, height) = screens.iter().find(|&&(left, top, width, height)| inside(x, left, width) && inside(y, top, height))?;
+        let mut frame = *self;
+        if frame.width > width {
+            (frame.x, frame.width) = (left, width);
+        }
+        if frame.height > height {
+            (frame.y, frame.height) = (top, height);
+        }
+        Some(frame)
+    }
+
+    /// The usual size in the middle of a screen, for a window that was full from the beginning.
+    pub fn usual(screen: (i32, i32, u32, u32), scale: f64) -> Self {
+        let size = |points: f64, most: u32| ((points * scale) as u32).min(most);
+        let (width, height) = (size(SIZE.0, screen.2), size(SIZE.1, screen.3));
+        Self { x: screen.0 + (screen.2 - width) as i32 / 2, y: screen.1 + (screen.3 - height) as i32 / 2, width, height, full: false }
     }
 }
 
@@ -95,8 +114,16 @@ pub fn remember(window: &Window) {
         return;
     }
     let (Ok(at), Ok(size), Ok(full)) = (window.outer_position(), window.inner_size(), window.is_maximized()) else { return };
-    let now = Frame { x: at.x, y: at.y, width: size.width, height: size.height, full };
-    let frame = if full { Frame { full, ..last().unwrap_or(now) } } else { now };
+    let usual = || {
+        let screen = window.current_monitor().ok()??;
+        Some(Frame::usual((screen.position().x, screen.position().y, screen.size().width, screen.size().height), screen.scale_factor()))
+    };
+    let frame = if full {
+        let Some(before) = last().or_else(usual) else { return };
+        Frame { full, ..before }
+    } else {
+        Frame { x: at.x, y: at.y, width: size.width, height: size.height, full }
+    };
     if let Some(file) = kept() {
         let _ = std::fs::write(file, frame.text()); // without it, the window opens in the middle next time
     }
@@ -104,7 +131,7 @@ pub fn remember(window: &Window) {
 
 fn put_back(app: &AppHandle, window: &WebviewWindow, frame: Frame) -> tauri::Result<()> {
     let screens: Vec<_> = app.available_monitors()?.iter().map(|s| (s.position().x, s.position().y, s.size().width, s.size().height)).collect();
-    if frame.is_seen(&screens) {
+    if let Some(frame) = frame.on(&screens) {
         window.set_position(PhysicalPosition::new(frame.x, frame.y))?; // first, because another screen can have another scale
         window.set_size(PhysicalSize::new(frame.width, frame.height))?;
     }
@@ -143,7 +170,7 @@ pub fn show(app: &AppHandle, address: &str) -> Result<(), String> {
     }
     let mut window = WebviewWindowBuilder::new(app, next_name(), WebviewUrl::External(address))
         .title(app.config().product_name.clone().unwrap_or_default())
-        .inner_size(1360.0, 860.0)
+        .inner_size(SIZE.0, SIZE.1)
         .incognito(true) // the address holds the token, so no history may keep it
         .additional_browser_args(&names::engine())
         .on_navigation(may_go)

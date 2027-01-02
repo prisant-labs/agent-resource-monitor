@@ -141,7 +141,7 @@ def main(folder):
         run("before-update", "--silent")
         assert shell.wait(5) == 0, "it exits by itself"
         stands("ours", False, True)
-        assert set(json.loads(note.read_text())) == {"recording", "startup", "at_ms"}
+        assert set(json.loads(note.read_text())) == {"recording", "startup", "left_off", "at_ms"}
         run("setup", "--silent")
         stands("ours", True, True)
         assert not note.exists()

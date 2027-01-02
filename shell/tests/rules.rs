@@ -288,10 +288,21 @@ fn the_window_comes_back_where_it_was_if_that_place_is_still_there() {
         assert_eq!(window::Frame::read(broken), None, "{broken}");
     }
     let (main, left) = ((0, 0, 2560, 1440), (-1920, 0, 1920, 1080));
-    assert!(frame.is_seen(&[main, left]));
-    assert!(!frame.is_seen(&[main]), "the second screen is gone");
-    assert!(!window::Frame { x: 100, y: -500, ..frame }.is_seen(&[main]), "its title would be above the screen");
-    assert!(!frame.is_seen(&[]));
+    assert_eq!(frame.on(&[main, left]), Some(frame));
+    assert_eq!(frame.on(&[main]), None, "the second screen is gone");
+    assert_eq!(window::Frame { x: 100, y: -500, ..frame }.on(&[main]), None, "its title would be above the screen");
+    assert_eq!(frame.on(&[]), None);
+}
+
+#[test]
+fn the_window_is_never_larger_than_its_screen() {
+    let large = window::Frame { x: 0, y: 5, width: 3800, height: 2100, full: false };
+    assert_eq!(large.on(&[(0, 0, 1920, 1080)]), Some(window::Frame { x: 0, y: 0, width: 1920, height: 1080, full: false }));
+    assert_eq!(large.on(&[(0, 0, 3840, 2160)]), Some(large));
+    let usual = window::Frame::usual((1920, 0, 2560, 1440), 1.0);
+    assert_eq!(usual, window::Frame { x: 2520, y: 290, width: 1360, height: 860, full: false });
+    let small = window::Frame::usual((0, 0, 1280, 720), 1.5);
+    assert_eq!((small.x, small.y, small.width, small.height), (0, 0, 1280, 720));
 }
 
 #[test]

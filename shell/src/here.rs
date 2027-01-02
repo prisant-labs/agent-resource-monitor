@@ -55,6 +55,12 @@ impl Here {
         self.home.join("switches.json")
     }
 
+    /// A task that starts nothing would look like one that records.
+    fn has_python(&self) -> Done {
+        let program = self.ours();
+        if Path::new(&program).is_file() { Ok(()) } else { Err(format!("This copy is not complete. {program} is missing. Start the setup file again.")) }
+    }
+
     /// What every command of this copy begins with.
     fn words(&self) -> Vec<String> {
         let mut words: Vec<String> = ["-B", "-m", "agent_resource_monitor"].map(String::from).into();
@@ -71,15 +77,13 @@ impl World for Here {
     }
 
     fn turn(&self, on: bool) -> Done {
+        if on { self.has_python()? }
         recorder::turn(on)
     }
 
     fn put_task(&self, on: bool) -> Done {
-        let program = self.ours();
-        if !Path::new(&program).is_file() {
-            return Err(format!("This copy is not complete. {program} is missing."));
-        }
-        recorder::put(&recorder::written(&program, &arguments(&self.words()), &text(&self.folder), &recorder::clock(), on))
+        self.has_python()?;
+        recorder::put(&recorder::written(&self.ours(), &arguments(&self.words()), &text(&self.folder), &recorder::clock(), on))
     }
 
     fn save_task(&self) -> Result<String, String> {
@@ -123,11 +127,11 @@ impl World for Here {
     fn note(&self) -> Option<Note> {
         let note: Value = serde_json::from_slice(&fs::read(self.switches()).ok()?).ok()?;
         let on = |word: &str| note.get(word)?.as_bool();
-        Some(Note { recording: on("recording")?, startup: on("startup")?, at_ms: note.get("at_ms")?.as_u64()? })
+        Some(Note { recording: on("recording")?, startup: on("startup")?, left_off: on("left_off").unwrap_or(false), at_ms: note.get("at_ms")?.as_u64()? })
     }
 
     fn keep_note(&self, note: &Note) -> Done {
-        let words = json!({"recording": note.recording, "startup": note.startup, "at_ms": note.at_ms}).to_string();
+        let words = json!({"recording": note.recording, "startup": note.startup, "left_off": note.left_off, "at_ms": note.at_ms}).to_string();
         let part = self.home.join("switches.json.part");
         fs::create_dir_all(&self.home)
             .and_then(|()| fs::write(&part, words))
@@ -178,6 +182,11 @@ impl World for Here {
     fn setup_runs(&self) -> bool {
         // SAFETY: the name lives until the call is over, and the handle is closed once.
         unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(names::SETUP)).map(|signal| CloseHandle(signal)) }.is_ok()
+    }
+
+    fn is_complete(&self) -> bool {
+        // shell/windows/hooks.nsh writes this file before the first file goes, and deletes it after the last one came.
+        self.has_python().is_ok() && !self.folder.join("setup-not-finished").exists()
     }
 
     fn python_runs(&self) -> bool {
