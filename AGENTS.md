@@ -138,6 +138,7 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - A new check of the gate belongs into `verdict` in `scripts/measure-app.py`, with a test that it fails when it is missing. Until 2027-01-01, a right that the page should not have was written down and did not fail the gate.
 - In `shell/src/decide.rs`, a step that asks may never come out of a silent setup. The tests try every state.
 - The note of the switches, `switches.json`, is merged with one that is still fresh and never simply replaced. An interrupted update has already turned the task off.
+- Never open the tray's menu from the handler of its events. The menu then runs inside Tauri's event loop, and the app does nothing else until it closes. The switches are read when the right button goes down.
 - The app starts the default browser through File Explorer. Below the app, a browser that the tool does not know would count as the monitor.
 - To measure the app, its window has to be seen. The engine treats a covered window as hidden, and the page then stops reading.
 - `collect()` shows no notification unless it is given `notify`. Keep it that way, so that tests stay silent.

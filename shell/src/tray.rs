@@ -73,14 +73,13 @@ pub fn make(app: &App, tell: Sender<Event>) -> tauri::Result<()> {
             TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
                 let _ = clicked.send(Event::Open(Place::Window));
             }
-            // The menu opens here and not by itself, because its switches have to be read before.
-            TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Up, .. } => {
-                refresh(icon.app_handle());
-                let _ = icon.with_inner_tray_icon(|icon| icon.show_menu());
-            }
+            // The menu opens by itself when the button comes up, so its switches are read when it goes down. Opened
+            // from here it would keep the event loop busy, and nothing else of the app would go on.
+            TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Down, .. } => refresh(icon.app_handle()),
+            // Not the switches: this thread can be late, and would undo a click before it is read.
             TrayIconEvent::Enter { .. } => {
                 let app = icon.app_handle().clone();
-                thread::spawn(move || refresh(&app));
+                thread::spawn(move || show(&app, recording()));
             }
             _ => {}
         });
@@ -88,18 +87,28 @@ pub fn make(app: &App, tell: Sender<Event>) -> tauri::Result<()> {
         icon = icon.icon(on.clone());
     }
     app.manage(Parts { record, startup, icons });
-    icon.build(app)?.with_inner_tray_icon(|icon| icon.set_show_menu_on_right_click(false))?;
+    icon.build(app)?;
     refresh(app.handle());
     Ok(())
 }
 
-/// Show what Windows says now. What cannot be read counts as off, and a click then says why.
+/// Whether the recorder's task is on now. What cannot be read counts as off, and a click then says why.
+fn recording() -> bool {
+    recorder::read().is_ok_and(|task| task.is_some_and(|task| task.on))
+}
+
+/// Show what Windows says now, in the menu and on the icon.
 pub fn refresh(app: &AppHandle) {
-    let recording = recorder::read().is_ok_and(|task| task.is_some_and(|task| task.on));
+    let recording = recording();
     let startup = std::env::current_exe().is_ok_and(|this| startup::is_on(&this.to_string_lossy()).unwrap_or_default());
     let parts = app.state::<Parts>();
     let _ = parts.record.set_checked(recording);
     let _ = parts.startup.set_checked(startup);
+    show(app, recording);
+}
+
+fn show(app: &AppHandle, recording: bool) {
+    let parts = app.state::<Parts>();
     if let Some(icon) = app.tray_by_id(ICON) {
         if let Some([on, off]) = &parts.icons {
             let _ = icon.set_icon(Some(if recording { on.clone() } else { off.clone() }));
@@ -114,11 +123,13 @@ pub fn change(app: &AppHandle, what: impl FnOnce(&dyn World) -> Result<(), Strin
     let app = app.clone();
     thread::spawn(move || {
         if !BUSY.swap(true, Ordering::SeqCst) {
-            if let Err(why) = Here::new().and_then(|here| what(&here)) {
+            if let Err(why) = Here::in_the_app().and_then(|here| what(&here)) {
                 log::write(&format!("a switch: {why}"));
                 ask::complain(&format!("This could not be changed. {why}"));
             }
             BUSY.store(false, Ordering::SeqCst);
+        } else {
+            ask::complain("A question of this app is still open. Answer it first.");
         }
         refresh(&app);
     });

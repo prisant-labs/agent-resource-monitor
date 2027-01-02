@@ -4,8 +4,10 @@
 
 use crate::decide::{self, Click, History, Move, Note, Seen, Step, Task, Whose};
 
-/// How long the running app may take to exit. Its page's server can wait 90 seconds for a stop that is under way.
-pub const EXIT_MS: u64 = 100_000;
+/// How long the running app may take to exit. It waits 100 seconds itself for its page's server, see lib.rs.
+pub const EXIT_MS: u64 = 115_000;
+/// How often it is told. An app that is just starting does not hear it yet.
+const AGAIN_MS: u64 = 5_000;
 /// How long a run of the recorder may take. Windows ends one after two minutes.
 pub const RUN_MS: u64 = 150_000;
 
@@ -42,6 +44,8 @@ pub trait World {
     /// Tell the running app to exit. Does nothing when none runs.
     fn tell_to_exit(&self) -> Done;
     fn app_runs(&self) -> bool;
+    /// Whether a setup file or an uninstaller of this app runs.
+    fn setup_runs(&self) -> bool;
     /// Whether a program runs from the Python folder of this copy.
     fn python_runs(&self) -> bool;
     fn now(&self) -> u64;
@@ -73,6 +77,13 @@ pub fn setup(world: &dyn World, silent: bool) -> Done {
     follow(world, task.as_ref(), decide::at_setup(&seen, silent))
 }
 
+/// Whether files are being replaced right now. The app then must not start: it would turn the recorder on too early.
+///
+/// The signal of setup alone would not do, because its last page can start the app when everything is in place.
+pub fn is_under_way(world: &dyn World) -> bool {
+    world.note().is_some_and(|note| decide::is_fresh(&note, world.now())) && world.setup_runs()
+}
+
 /// When the app starts. Reads the note first, because there nearly always is none.
 pub fn start(world: &dyn World) -> Done {
     if world.note().is_none() {
@@ -82,44 +93,58 @@ pub fn start(world: &dyn World) -> Done {
     follow(world, task.as_ref(), decide::at_start(&seen))
 }
 
+/// Take every step, also after one that failed, because the switches do not depend on each other. Returns the first error.
 fn follow(world: &dyn World, task: Option<&Task>, steps: Vec<Step>) -> Done {
+    let mut all = Ok(());
     for step in steps {
-        match step {
-            Step::TurnRecordingOn => world.turn(true)?,
-            Step::CreateTask => world.put_task(true)?,
-            Step::StartWithWindows => drop(world.set_startup(true)?),
-            Step::DropNote => world.drop_note()?,
-            Step::SayItIsBack => world.tell(
-                "An update of this app was interrupted. Recording and the start with Windows are set again as they were before it.",
-            ),
-            Step::AskToRecord => {
-                let question = "Record which sessions and programs use this PC?\n\nA task of Windows then takes a sample every few \
-                                minutes. The samples stay on this PC. \"Record history\" in the menu of the icon changes this at any time.";
-                if world.yes(question) {
-                    world.put_task(true)?;
-                }
+        if all.is_err() && matches!(step, Step::DropNote | Step::SayItIsBack) {
+            continue; // the next start tries again, and needs the note for it
+        }
+        all = all.and(take(world, task, step));
+    }
+    all
+}
+
+fn take(world: &dyn World, task: Option<&Task>, step: Step) -> Done {
+    match step {
+        Step::TurnRecordingOn => world.turn(true)?,
+        Step::CreateTask => world.put_task(true)?,
+        Step::StartWithWindows => drop(world.set_startup(true)?),
+        Step::DropNote => world.drop_note()?,
+        Step::SayItIsBack => world.tell(
+            "An update of this app was interrupted. Recording and the start with Windows are set again as they were before it.",
+        ),
+        Step::SayItIsOff => world.tell(
+            "An update of this app was interrupted some time ago, and nothing was recorded since. \"Record history\" in the menu of the \
+             icon turns recording on again.",
+        ),
+        Step::AskToRecord => {
+            let question = "Record which sessions and programs use this PC?\n\nA task of Windows then takes a sample every few \
+                            minutes. The samples stay on this PC. \"Record history\" in the menu of the icon changes this at any time.";
+            if world.yes(question) {
+                world.put_task(true)?;
             }
-            Step::AskToMove => {
-                if let Some(task) = task {
-                    move_here(world, task, task.on)?;
-                }
+        }
+        Step::AskToMove => {
+            if let Some(task) = task {
+                move_here(world, task, task.on)?;
             }
-            Step::AskToStartWithWindows => {
-                let question = "Show the icon of this app each time you sign in to Windows?\n\n\"Start with Windows\" in its menu changes this \
-                                at any time. Recording does not need it.";
-                if world.yes(question) {
-                    set_startup(world, true)?;
-                }
+        }
+        Step::AskToStartWithWindows => {
+            let question = "Show the icon of this app each time you sign in to Windows?\n\n\"Start with Windows\" in its menu changes this \
+                            at any time. Recording does not need it.";
+            if world.yes(question) {
+                set_startup(world, true)?;
             }
-            Step::AskAboutTheShortcut => {
-                if let Some(place) = world.shortcut() {
-                    let question = format!(
-                        "The older tray program of this tool also starts with Windows, through this shortcut:\n{place}\n\nDelete the \
-                         shortcut? The program itself stays."
-                    );
-                    if world.yes(&question) {
-                        world.remove_shortcut()?;
-                    }
+        }
+        Step::AskAboutTheShortcut => {
+            if let Some(place) = world.shortcut() {
+                let question = format!(
+                    "The older tray program of this tool also starts with Windows, through this shortcut:\n{place}\n\nDelete the \
+                     shortcut? The program itself stays."
+                );
+                if world.yes(&question) {
+                    world.remove_shortcut()?;
                 }
             }
         }
@@ -201,8 +226,16 @@ pub fn before_update(world: &dyn World) -> Done {
 }
 
 fn clear(world: &dyn World, recording: bool) -> Done {
-    world.tell_to_exit()?;
-    let exited = ends(world, EXIT_MS, |world| world.app_runs());
+    let began = world.now();
+    let exited = loop {
+        world.tell_to_exit()?;
+        if ends(world, AGAIN_MS, |world| world.app_runs()) {
+            break true;
+        }
+        if world.now().saturating_sub(began) >= EXIT_MS {
+            break false;
+        }
+    };
     if recording {
         world.turn(false)?; // also when the app still runs, because an uninstaller goes on
     }
@@ -229,19 +262,27 @@ fn ends(world: &dyn World, patience: u64, runs: fn(&dyn World) -> bool) -> bool 
 
 /// Before files are removed. Unless it is part of an update, what this copy registered in Windows goes too.
 ///
-/// Setup goes on after an error, so that a broken copy can still be removed. Every step is therefore tried, and the
-/// note stays: a newer setup file may have started this, and then puts the switches back.
-pub fn before_uninstall(world: &dyn World, update: bool) -> Done {
+/// Returns whether to go on. A person can stop here when something still runs, and then nothing has changed.
+///
+/// The uninstaller also goes on after an error, so that a broken copy can still be removed. Every step is therefore
+/// tried, and the note stays: a newer setup file may have started this, and then puts the switches back.
+pub fn before_uninstall(world: &dyn World, update: bool, silent: bool) -> Result<bool, String> {
     let noted = note_switches(world);
     let cleared = clear(world, matches!(noted, Ok(true)));
+    if let (Err(why), false) = (&cleared, silent) {
+        if !world.yes(&format!("{why}\n\nUninstall it anyway?")) {
+            setup(world, true)?;
+            return Ok(false);
+        }
+    }
     let noted = noted.map(|_| ());
     if update {
-        return noted.and(cleared);
+        return noted.and(cleared).map(|()| true);
     }
     let task = world.task().and_then(|task| match decide::whose(task.as_ref(), &world.ours()) {
         Whose::Ours => world.remove_task(),
         Whose::Nobody | Whose::Other(_) => Ok(()),
     });
     let startup = world.set_startup(false).map(|_| ());
-    noted.and(cleared).and(task).and(startup)
+    noted.and(cleared).and(task).and(startup).map(|()| true)
 }

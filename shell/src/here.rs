@@ -7,13 +7,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fs, thread};
 
 use serde_json::{json, Value};
-use windows::core::PWSTR;
+use windows::core::{HSTRING, PWSTR};
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{
+    OpenMutexW, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZATION_SYNCHRONIZE,
+};
 use windows::Win32::UI::Shell::{FOLDERID_Startup, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 
 use crate::decide::{same_file, History, Note, Task};
@@ -28,6 +30,8 @@ pub struct Here {
     /// Its folder, which also holds its Python.
     folder: PathBuf,
     home: PathBuf,
+    /// Whether a message holds up what comes after it.
+    waits: bool,
 }
 
 fn text(path: &Path) -> String {
@@ -35,10 +39,16 @@ fn text(path: &Path) -> String {
 }
 
 impl Here {
+    /// For a command of the setup file, which ends when it is done. Its messages wait to be read.
     pub fn new() -> Result<Self, String> {
         let app = std::env::current_exe().map_err(|e| e.to_string())?;
         let folder = app.parent().ok_or("This program is in no folder.")?.to_path_buf();
-        Ok(Self { app, folder, home: names::home().ok_or("The folder of the user is not known.")? })
+        Ok(Self { app, folder, home: names::home().ok_or("The folder of the user is not known.")?, waits: true })
+    }
+
+    /// For the running app. An unread message must not keep its switches from working.
+    pub fn in_the_app() -> Result<Self, String> {
+        Ok(Self { waits: false, ..Self::new()? })
     }
 
     fn switches(&self) -> PathBuf {
@@ -165,6 +175,11 @@ impl World for Here {
         running().iter().any(|(number, program)| *number != std::process::id() && same_file(program, &app))
     }
 
+    fn setup_runs(&self) -> bool {
+        // SAFETY: the name lives until the call is over, and the handle is closed once.
+        unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(names::SETUP)).map(|signal| CloseHandle(signal)) }.is_ok()
+    }
+
     fn python_runs(&self) -> bool {
         let folder = format!("{}\\", real(&self.folder.join("python")).to_lowercase());
         running().iter().any(|(_, program)| program.to_lowercase().starts_with(&folder))
@@ -183,7 +198,7 @@ impl World for Here {
     }
 
     fn tell(&self, text: &str) {
-        ask::tell(text);
+        if self.waits { ask::tell(text) } else { ask::complain(text) }
     }
 }
 

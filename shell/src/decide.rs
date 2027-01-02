@@ -83,6 +83,8 @@ pub enum Step {
     DropNote,
     /// Say that a setup was interrupted, and that the switches are back.
     SayItIsBack,
+    /// Say that a setup was interrupted some time ago, and that recording is off since then.
+    SayItIsOff,
     AskToRecord,
     AskToMove,
     AskToStartWithWindows,
@@ -94,6 +96,11 @@ impl Step {
     pub fn asks(self) -> bool {
         matches!(self, Step::AskToRecord | Step::AskToMove | Step::AskToStartWithWindows | Step::AskAboutTheShortcut)
     }
+}
+
+/// Whether an old note explains why recording is off. Nobody turned it off then, so somebody should know.
+fn left_off(seen: &Seen, note: &Note) -> bool {
+    note.recording && seen.whose == Whose::Ours && !seen.recording
 }
 
 /// The steps that put both switches back. The note goes last, so that a step that fails is tried again.
@@ -120,6 +127,9 @@ pub fn at_setup(seen: &Seen, silent: bool) -> Vec<Step> {
             return put_back(seen, note);
         }
         steps.push(Step::DropNote);
+        if !silent && left_off(seen, note) {
+            steps.push(Step::SayItIsOff);
+        }
     }
     if silent {
         return steps;
@@ -146,6 +156,7 @@ pub fn at_start(seen: &Seen) -> Vec<Step> {
             steps.push(Step::SayItIsBack);
             steps
         }
+        Some(note) if left_off(seen, note) => vec![Step::DropNote, Step::SayItIsOff],
         Some(_) => vec![Step::DropNote],
         None => vec![],
     }

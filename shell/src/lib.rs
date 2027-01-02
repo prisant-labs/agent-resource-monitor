@@ -27,7 +27,7 @@ use life::{Act, Life, Place};
 use tauri::{AppHandle, RunEvent, WindowEvent};
 
 /// How long to wait for the server, to start or to end. It may wait 90 seconds for a stop that is under way.
-const PATIENCE: Duration = Duration::from_secs(100);
+pub const PATIENCE: Duration = Duration::from_secs(100);
 
 /// What happened. One thread hears all of it, one after the other.
 pub enum Event {
@@ -49,6 +49,10 @@ pub fn run() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     if let Some(command) = commands::named(&arguments, cfg!(feature = "test-copy")) {
         exit(commands::run(command));
+    }
+    if !has(&arguments, "--exit") && here::Here::new().is_ok_and(|here| setup::is_under_way(&here)) {
+        log::write("not started, because a setup is under way");
+        exit(0);
     }
     // A thread that failed would leave an icon that answers nothing. The server sees the end of its input and closes.
     std::panic::set_hook(Box::new(|what| {

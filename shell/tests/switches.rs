@@ -25,6 +25,7 @@ struct Pretend {
     /// Until when the app and its Python run.
     app_until: Cell<u64>,
     python_until: Cell<u64>,
+    setup: bool,
     now: Cell<u64>,
     answer: bool,
     fails: Option<&'static str>,
@@ -43,6 +44,7 @@ impl Default for Pretend {
             home: None,
             app_until: Cell::default(),
             python_until: Cell::default(),
+            setup: false,
             now: Cell::new(NOW),
             answer: false,
             fails: None,
@@ -147,6 +149,9 @@ impl World for Pretend {
     fn app_runs(&self) -> bool {
         self.now.get() < self.app_until.get()
     }
+    fn setup_runs(&self) -> bool {
+        self.setup
+    }
     fn python_runs(&self) -> bool {
         self.now.get() < self.python_until.get()
     }
@@ -211,7 +216,7 @@ fn states() -> Vec<Seen> {
 fn a_silent_setup_never_asks_and_never_moves() {
     for seen in states() {
         for step in at_setup(&seen, true) {
-            assert!(!step.asks() && step != Step::SayItIsBack, "{step:?} for {seen:?}");
+            assert!(!step.asks() && step != Step::SayItIsBack && step != Step::SayItIsOff, "{step:?} for {seen:?}");
         }
         if let Whose::Other(_) = seen.whose {
             let steps = at_setup(&seen, true);
@@ -341,7 +346,7 @@ fn an_update_puts_both_switches_back() {
             for uninstalls in [true, false] {
                 let pretend = Pretend { startup: Cell::new(startup), ..Pretend::with(Some((OURS, recording))) };
                 if uninstalls {
-                    setup::before_uninstall(&pretend, false).unwrap(); // "Uninstall before installing"
+                    assert!(setup::before_uninstall(&pretend, false, false).unwrap()); // "Uninstall before installing"
                     assert_eq!((pretend.now_runs(), pretend.startup.get()), (None, false));
                 } else {
                     setup::before_update(&pretend).unwrap();
@@ -363,7 +368,7 @@ fn an_update_after_an_interrupted_one_still_knows_how_the_switches_stood() {
         let pretend = Pretend { startup: Cell::new(true), ..Pretend::with(Some((OURS, true))) };
         for _ in 0..3 {
             pretend.now.set(pretend.now.get() + FRESH_MS / 2); // each attempt counts from its own start
-            if uninstalls { setup::before_uninstall(&pretend, false).unwrap() } else { setup::before_update(&pretend).unwrap() }
+            if uninstalls { drop(setup::before_uninstall(&pretend, false, false)) } else { setup::before_update(&pretend).unwrap() }
         }
         setup::setup(&pretend, true).unwrap();
         assert_eq!((pretend.now_runs(), pretend.startup.get()), (Some((OURS.into(), true)), true));
@@ -385,10 +390,39 @@ fn the_app_repairs_an_interrupted_update_and_says_so() {
 
 #[test]
 fn a_note_of_two_hours_changes_nothing() {
-    let pretend = Pretend::with(Some((OURS, false))).note(true, true, 2 * FRESH_MS);
-    setup::start(&pretend).unwrap();
-    assert_eq!(pretend.did(), ["note gone"]);
-    assert_eq!((pretend.now_runs(), pretend.startup.get()), (Some((OURS.into(), false)), false));
+    for way in [setup::start as fn(&dyn World) -> _, |world| setup::setup(world, false)] {
+        let pretend = Pretend::with(Some((OURS, false))).note(true, true, 2 * FRESH_MS);
+        way(&pretend).unwrap();
+        assert_eq!((pretend.now_runs(), pretend.startup.get()), (Some((OURS.into(), false)), false));
+        let did = pretend.did();
+        assert_eq!((did.len(), did[0].as_str()), (2, "note gone"));
+        assert!(did[1].starts_with("told: An update of this app was interrupted some time ago"), "nobody turned recording off: {did:?}");
+    }
+    let off = Pretend::with(Some((OURS, false))).note(false, true, 2 * FRESH_MS);
+    setup::start(&off).unwrap();
+    assert_eq!(off.did(), ["note gone"], "it was off before");
+}
+
+#[test]
+fn one_switch_that_fails_does_not_keep_the_other_from_coming_back() {
+    for (fails, task, startup) in [("put", None, true), ("startup on", Some((OURS.to_string(), true)), false)] {
+        let pretend = Pretend { fails: Some(fails), ..Pretend::default().note(true, true, 0) };
+        assert_eq!(setup::setup(&pretend, true), Err(format!("{fails} failed")));
+        assert_eq!((pretend.now_runs(), pretend.startup.get()), (task, startup));
+        assert!(pretend.note.borrow().is_some(), "the next start tries again");
+    }
+}
+
+#[test]
+fn the_app_does_not_start_while_files_are_replaced() {
+    let setup = |runs, note: Option<u64>| {
+        let pretend = Pretend { setup: runs, ..Pretend::default() };
+        setup::is_under_way(&if let Some(age) = note { pretend.note(true, true, age) } else { pretend })
+    };
+    assert!(setup(true, Some(0)));
+    assert!(!setup(false, Some(0)), "it was interrupted, and the app repairs it");
+    assert!(!setup(true, None), "the last page of setup starts the app");
+    assert!(!setup(true, Some(2 * FRESH_MS)));
 }
 
 #[test]
@@ -409,7 +443,10 @@ fn a_note_does_not_take_the_recorder_from_another_copy() {
 fn an_update_waits_for_what_runs() {
     let pretend = Pretend { app_until: Cell::new(NOW + 90_000), python_until: Cell::new(NOW + 200_000), ..Pretend::with(Some((OURS, true))) };
     setup::before_update(&pretend).unwrap();
-    assert_eq!(pretend.did(), ["note", "exit", "off"]);
+    let mut did = pretend.did();
+    assert!(did.iter().filter(|what| *what == "exit").count() > 10, "an app that is just starting does not hear it the first time");
+    did.dedup();
+    assert_eq!(did, ["note", "exit", "off"]);
     assert!(pretend.now.get() >= NOW + 200_000);
 }
 
@@ -421,15 +458,20 @@ fn an_update_that_cannot_go_on_changes_nothing() {
         *stuck.task.borrow_mut() = Some(Task { program: OURS.into(), arguments: String::new(), on: true });
         stuck.startup.set(true);
         assert!(setup::before_update(&stuck).unwrap_err().starts_with(word));
-        assert!(stuck.now.get() - NOW <= setup::EXIT_MS + setup::RUN_MS + 1000, "it does not wait for ever");
+        assert!(stuck.now.get() - NOW <= setup::EXIT_MS + setup::RUN_MS + 6000, "it does not wait for ever");
         assert_eq!((stuck.now_runs(), stuck.startup.get()), (Some((OURS.into(), true)), true));
         assert_eq!(*stuck.note.borrow(), None);
     }
 }
 
 #[test]
+fn setup_waits_longer_for_the_app_than_the_app_for_its_server() {
+    assert!(u128::from(setup::EXIT_MS) >= shell::PATIENCE.as_millis() + 10_000);
+}
+
+#[test]
 fn another_copy_keeps_its_recorder_during_an_update_and_an_uninstall() {
-    for way in [setup::before_update as fn(&dyn World) -> _, |world| setup::before_uninstall(world, true), |world| setup::before_uninstall(world, false)] {
+    for way in [setup::before_update as fn(&dyn World) -> _, |world| setup::before_uninstall(world, true, true).map(drop), |world| setup::before_uninstall(world, false, true).map(drop)] {
         let pretend = Pretend::with(Some((THEIRS, true)));
         way(&pretend).unwrap();
         assert_eq!(pretend.now_runs(), Some((THEIRS.into(), true)));
@@ -442,27 +484,40 @@ fn another_copy_keeps_its_recorder_during_an_update_and_an_uninstall() {
 #[test]
 fn uninstalling_removes_what_this_copy_registered() {
     let pretend = Pretend { startup: Cell::new(true), ..Pretend::with(Some((OURS, true))) };
-    setup::before_uninstall(&pretend, false).unwrap();
+    assert_eq!(setup::before_uninstall(&pretend, false, false), Ok(true));
     assert_eq!((pretend.now_runs(), pretend.startup.get()), (None, false));
     assert!(quiet(&pretend));
 }
 
 #[test]
 fn a_broken_copy_can_still_be_uninstalled() {
-    let hangs = Pretend { app_until: Cell::new(u64::MAX), startup: Cell::new(true), ..Pretend::with(Some((OURS, true))) };
-    assert!(setup::before_uninstall(&hangs, false).is_err());
-    assert_eq!((hangs.now_runs(), hangs.startup.get()), (None, false));
-    assert!(hangs.note.borrow().as_ref().unwrap().recording, "a newer setup file can have started this");
+    for (silent, answer) in [(true, false), (false, true)] {
+        let hangs = Pretend { app_until: Cell::new(u64::MAX), startup: Cell::new(true), answer, ..Pretend::with(Some((OURS, true))) };
+        assert!(setup::before_uninstall(&hangs, false, silent).is_err());
+        assert_eq!((hangs.now_runs(), hangs.startup.get()), (None, false));
+        assert!(hangs.note.borrow().as_ref().unwrap().recording, "a newer setup file can have started this");
+        assert_eq!(quiet(&hangs), silent);
+    }
 
     let unread = Pretend { fails: Some("read"), startup: Cell::new(true), ..Pretend::default() };
-    assert!(setup::before_uninstall(&unread, false).is_err());
+    assert!(setup::before_uninstall(&unread, false, true).is_err());
     assert!(!unread.startup.get());
+}
+
+#[test]
+fn an_uninstall_that_a_person_calls_off_changes_nothing() {
+    for update in [true, false] {
+        let hangs = Pretend { app_until: Cell::new(u64::MAX), startup: Cell::new(true), ..Pretend::with(Some((OURS, true))) };
+        assert_eq!(setup::before_uninstall(&hangs, update, false), Ok(false));
+        assert_eq!((hangs.now_runs(), hangs.startup.get()), (Some((OURS.into(), true)), true));
+        assert_eq!(*hangs.note.borrow(), None);
+    }
 }
 
 #[test]
 fn an_uninstall_that_is_part_of_an_update_keeps_both_entries() {
     let pretend = Pretend { startup: Cell::new(true), ..Pretend::with(Some((OURS, true))) };
-    setup::before_uninstall(&pretend, true).unwrap();
+    assert_eq!(setup::before_uninstall(&pretend, true, true), Ok(true));
     assert_eq!((pretend.now_runs(), pretend.startup.get()), (Some((OURS.into(), false)), true));
 }
 
@@ -572,8 +627,8 @@ fn what_setup_can_start() {
     for test in [false, true] {
         assert_eq!(command("before-update", test), Some(Command::BeforeUpdate { silent: false }));
         assert_eq!(command("setup --silent", test), Some(Command::Setup { silent: true }));
-        assert_eq!(command("before-uninstall --update --silent", test), Some(Command::BeforeUninstall { update: true }));
-        assert_eq!(command("before-uninstall", test), Some(Command::BeforeUninstall { update: false }));
+        assert_eq!(command("before-uninstall --update --silent", test), Some(Command::BeforeUninstall { update: true, silent: true }));
+        assert_eq!(command("before-uninstall", test), Some(Command::BeforeUninstall { update: false, silent: false }));
         assert_eq!(command("quit", test), Some(Command::Quit));
         for none in ["", "--quiet", "--exit", "--quiet setup", "recorder", "recorder maybe"] {
             assert_eq!(command(none, test), None, "{none}");

@@ -6,6 +6,7 @@ FOLDER is what `scripts/bundle.py build FOLDER --copy test` built, with agent-re
 It registers things in Windows, so it runs on GitHub's PC only. Everything has the names of the test copy.
 """
 
+import ctypes
 import json
 import os
 import subprocess
@@ -18,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TASK, NAME, PROGRAM = "AgentResourceMonitor-Test", "Agent Resource Monitor Test", "agent-resource-monitor-test.exe"
+SETUP = r"Local\AgentResourceMonitor.Test.Setup"
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 ALLOWED = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
@@ -158,6 +160,16 @@ def main(folder):
         stands("ours", True, True)
         run("quit")
         assert shell.wait(30) == 0 and b"was interrupted" in shell.stderr.read()
+
+        print("The app during an update")
+        run("before-update", "--silent")
+        signal = ctypes.windll.kernel32.CreateMutexW(None, False, SETUP)
+        started = subprocess.run([str(app), "--quiet"], env={**os.environ, "AGENT_RESOURCE_MONITOR_HOME": str(home)}, timeout=30)
+        assert started.returncode == 0
+        stands("ours", False, True)
+        ctypes.windll.kernel32.CloseHandle(signal)
+        run("setup", "--silent")
+        stands("ours", True, True)
 
         print("A sample of the task")
         powershell("-Command", "Start-ScheduledTask -TaskName %s" % TASK)

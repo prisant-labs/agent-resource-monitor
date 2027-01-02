@@ -36,6 +36,9 @@ mod copy {
     /// The name of the product, as tauri.conf.json has it. The entry for the start at sign-in has it too.
     pub const NAME: &str = "Agent Resource Monitor";
 
+    /// What a setup file or an uninstaller of this copy holds while it runs. shell/windows/hooks.nsh makes it.
+    pub const SETUP: &str = r"Local\AgentResourceMonitor.Setup";
+
     /// How today's tray program starts with Windows, in the Startup folder. tray/Tray.cs makes it.
     pub const SHORTCUT: Option<&str> = Some("Agent Resource Monitor.lnk");
 
@@ -93,6 +96,7 @@ mod copy {
     use std::env::{var, var_os};
 
     pub const NAME: &str = "Agent Resource Monitor Test";
+    pub const SETUP: &str = r"Local\AgentResourceMonitor.Test.Setup";
     pub const SHORTCUT: Option<&str> = None;
     pub const TASK: &str = "AgentResourceMonitor-Test";
 

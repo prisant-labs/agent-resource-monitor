@@ -10,7 +10,7 @@ use crate::{ask, decide, log, recorder};
 pub enum Command {
     BeforeUpdate { silent: bool },
     Setup { silent: bool },
-    BeforeUninstall { update: bool },
+    BeforeUninstall { update: bool, silent: bool },
     Quit,
     /// The switches, for tests that cannot click. In the test copy only.
     Record(bool),
@@ -26,7 +26,7 @@ pub fn named(arguments: &[String], test: bool) -> Option<Command> {
     match (word(0)?, word(1)) {
         ("before-update", _) => Some(Command::BeforeUpdate { silent }),
         ("setup", _) => Some(Command::Setup { silent }),
-        ("before-uninstall", _) => Some(Command::BeforeUninstall { update: has("--update") }),
+        ("before-uninstall", _) => Some(Command::BeforeUninstall { update: has("--update"), silent }),
         ("quit", _) => Some(Command::Quit),
         ("recorder", Some(state @ ("on" | "off"))) if test => Some(Command::Record(state == "on")),
         ("startup", Some(state @ ("on" | "off"))) if test => Some(Command::Startup(state == "on")),
@@ -35,19 +35,23 @@ pub fn named(arguments: &[String], test: bool) -> Option<Command> {
     }
 }
 
+/// The exit code for the uninstaller when a person chose to keep this copy.
+pub const STAY: i32 = 3;
+
 /// Carry it out. Returns the exit code, which setup looks at.
 pub fn run(command: Command) -> i32 {
     let (name, quiet) = match command {
         Command::BeforeUpdate { silent } => ("before-update", silent),
         Command::Setup { silent } => ("setup", silent),
-        Command::BeforeUninstall { .. } => ("before-uninstall", true), // setup goes on, and asks about a running app itself
+        Command::BeforeUninstall { .. } => ("before-uninstall", true), // it has asked already, and the uninstaller goes on
         Command::Quit => ("quit", true),
         Command::Record(_) | Command::Startup(_) | Command::Status => ("test", true),
     };
+    let mut stays = false;
     let done = Here::new().and_then(|here| match command {
         Command::BeforeUpdate { .. } => setup::before_update(&here),
         Command::Setup { silent } => setup::setup(&here, silent),
-        Command::BeforeUninstall { update } => setup::before_uninstall(&here, update),
+        Command::BeforeUninstall { update, silent } => setup::before_uninstall(&here, update, silent).map(|go_on| stays = !go_on),
         Command::Quit => here.tell_to_exit(),
         Command::Record(on) => setup::record(&here, on),
         Command::Startup(on) => setup::set_startup(&here, on),
@@ -55,8 +59,8 @@ pub fn run(command: Command) -> i32 {
     });
     match done {
         Ok(()) => {
-            log::write(&format!("{name}: done"));
-            0
+            log::write(&format!("{name}: {}", if stays { "called off" } else { "done" }));
+            if stays { STAY } else { 0 }
         }
         Err(why) => {
             log::write(&format!("{name}: {why}"));
