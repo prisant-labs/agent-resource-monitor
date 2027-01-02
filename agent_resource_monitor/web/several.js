@@ -172,7 +172,8 @@ async function goSeveral() {
   if (!mine || mine.state !== "asked" || performance.now() - mine.at < TWICE_MS) return;
   Object.assign(mine, { state: "confirmed", answered: true });
   const ending = series = new AbortController();
-  buttons("", false);
+  buttons("Stop no more", false);
+  $("severalCancel").focus();
   say(el("p", {}, "Checking again, then stopping…"));
   let error = null;
   try {
@@ -181,10 +182,10 @@ async function goSeveral() {
     error = e;
   }
   if (series === ending) series = null;
-  if (mine.state === "confirmed" && !error?.closed && error && asking === mine) {  // nothing has begun, so the question is still there
+  if (mine.state === "confirmed" && error?.refused && asking === mine) {  // nothing has begun, so the question is still there
     Object.assign(mine, { state: "asked", answered: false, at: performance.now() });
     say(el("p", { class: "bad" }, error.message));
-    buttons("Cancel", true);
+    buttons(mine.off ? "Close" : "Cancel", mine.off ? null : true);  // the server keeps that it was called off
     $("severalCancel").focus();
     return;
   }
@@ -209,7 +210,8 @@ function heard(mine, line) {
     drawTicks();
     $("severalTitle").textContent = "Stopping " + many(mine.rows.length, "row");
     $("severalLead").hidden = true;
-    buttons("Stop no more", null);
+    if (mine.off) finishing();
+    else buttons("Stop no more", null);
     $("severalCancel").focus();
   }
   if ("end" in line) return;
@@ -224,6 +226,11 @@ function heard(mine, line) {
 // Let no further row begin. When the browser has no connection left for it, ending the series' own request does the same.
 function callOff(mine, ending) {
   api.callOff(mine.question, AbortSignal.timeout(CALL_OFF_MS)).catch(() => ending.abort());
+}
+
+function finishing() {
+  buttons("", null);
+  $("severalCancel").textContent = "Finishing the one under way…";
 }
 
 // What came of it, in words: for the whole, and for each row.
@@ -244,6 +251,9 @@ function resultOf(mine, error) {
     if (end.end) lines.push(end.text);
     if (!end.logged) lines.push("The rows that were not begun are missing in the activity log, because it could not be written.");
   }
+  // "stopped" says that what was told to end has ended. Something else of the row can have gone on, and its own line is easily missed in a long list.
+  const goesOn = stopped.filter((r) => { const got = said[rows.indexOf(r)]; return got.problems.length || got.still_there !== 0; });
+  if (goesOn.length) lines.push("Something of " + (goesOn.length === 1 ? "this one" : "these") + " may still run: " + goesOn.map((r) => r.label).join("; ") + ".");
   // One that ended by itself was not freed by this, although it carries a figure. Only the question knows what is estimated.
   const ended = rows.map((r, i) => ({ r, got: said[i] })).filter(({ got }) => got?.outcome === "stopped" && got.ended);
   const sums = { free: ended.reduce((sum, { got }) => sum + got.free_mb, 0), free_estimated: ended.some(({ r }) => r.free_estimated), commit: ended.reduce((sum, { got }) => sum + got.commit_mb, 0) };
@@ -273,9 +283,13 @@ function drawResult(mine, error) {
 // The one button that is there at every moment: Cancel, then Stop no more, then Close.
 function cancelSeveral() {
   const mine = asking;
-  if (mine?.state === "running") {
-    buttons("", null);
-    $("severalCancel").textContent = "Finishing the one under way…";
+  if (["confirmed", "running"].includes(mine?.state)) {
+    mine.off = true;
+    if (mine.state === "running") finishing();
+    else {
+      buttons("", false);
+      $("severalCancel").textContent = "Calling it off…";
+    }
     callOff(mine, series);
   } else if (mine?.state !== "over" || performance.now() - mine.at >= TWICE_MS) $("several").close();
 }
@@ -290,7 +304,8 @@ function closedSeveral() {
 }
 
 // While something is being stopped, no key closes the question. See the same lines for one target in page.js.
-const mustStay = () => asking?.several && ["confirmed", "running"].includes(asking.state);
+// A key that was meant for the series must not close its result unread either.
+const mustStay = () => asking?.several && (["confirmed", "running"].includes(asking.state) || (asking.state === "over" && performance.now() - asking.at < TWICE_MS));
 
 function startSeveral() {
   $("list").addEventListener("change", (e) => { if (e.target.dataset.tick) tickBox(e.target); });

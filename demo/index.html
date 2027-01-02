@@ -713,7 +713,7 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   </div>
   <div class="dlg-foot">
     <button class="btn" type="button" id="askCancel">Cancel</button>
-    <button class="btn danger" type="button" id="askGo"></button>
+    <button class="btn danger" type="button" id="askGo" data-confirm></button>
   </div>
 </dialog>
 
@@ -730,7 +730,7 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   </div>
   <div class="dlg-foot">
     <button class="btn" type="button" id="severalCancel">Cancel</button>
-    <button class="btn danger" type="button" id="severalGo"></button>
+    <button class="btn danger" type="button" id="severalGo" data-confirm></button>
   </div>
 </dialog>
 <script>
@@ -7757,10 +7757,14 @@ document.addEventListener("keydown", (e) => {
 // ---------- holding still ----------
 
 let pointer = null;       // where the mouse was last seen in the page, as [x, y]
-let aimed = "";           // the Stop button or checkbox that it last moved onto, by its name, or ""
+let aimed = "";           // the Stop button or checkbox that it last moved onto, by stopName, or ""
 let hinting = 0;          // the timer of the hint about a click that did not count
 
-const stopName = (node) => node?.closest?.("[data-stop], [data-tick]")?.dataset.focus || "";
+// Every question has the same button, so its name holds the number of the question, which is `wanted`.
+function stopName(node) {
+  const button = node?.closest?.("[data-stop], [data-tick], [data-confirm]");
+  return !button ? "" : "confirm" in button.dataset ? "confirm" + wanted : button.dataset.focus || "";
+}
 // Not :hover, which the browser brings up to date only some time after a drawing.
 const underPointer = () => pointer && document.elementFromPoint(...pointer);
 
@@ -7792,7 +7796,8 @@ function hold(box, name, was) {
 // That is a comfort and no protection. The protection is here: a click of the mouse on a Stop button counts only
 // when the mouse moved onto that button. Whatever brought another one under a resting pointer, such as a drawing,
 // a question that closed, a scroll or a change of the page, a click on it does nothing until the mouse moves.
-// The same holds for the checkboxes, because a tick says which row a later stop will end.
+// The same holds for the checkboxes, because a tick says which row a later stop will end, and for the button that
+// confirms a question, which can open right under a resting mouse.
 document.addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch") return;  // a finger does not rest anywhere
   if (pointer && pointer[0] === e.clientX && pointer[1] === e.clientY) return;  // a browser may say so when only the page moved
@@ -7805,8 +7810,10 @@ document.documentElement.addEventListener("pointerleave", (e) => {
   pointer = null;
   aimed = "";
 });
-// It lies over the page, so that it moves nothing.
+// It lies over the page, so that it moves nothing. An open question covers everything outside of it.
 function hint(text) {
+  const place = document.querySelector("dialog[open]") || document.body;
+  if ($("hint").parentNode !== place) place.append($("hint"));
   $("hint").textContent = text;
   clearTimeout(hinting);
   hinting = setTimeout(() => { $("hint").textContent = ""; }, 4000);
@@ -7819,7 +7826,8 @@ for (const type of ["mousedown", "click"]) {
     if (!name || !e.detail || (e.detail === 1 && name === aimed)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (type === "click" && e.detail === 1) hint(e.target.closest("[data-tick]") ? "Nothing was ticked. Move the mouse onto the box first." : "Nothing was asked. Move the mouse onto the button first.");
+    if (type === "click" && e.detail === 1) hint(e.target.closest("[data-tick]") ? "Nothing was ticked. Move the mouse onto the box first."
+      : (e.target.closest("[data-confirm]") ? "Nothing was stopped." : "Nothing was asked.") + " Move the mouse onto the button first.");
   }, true);
 }
 </script>
@@ -8104,7 +8112,8 @@ async function goSeveral() {
   if (!mine || mine.state !== "asked" || performance.now() - mine.at < TWICE_MS) return;
   Object.assign(mine, { state: "confirmed", answered: true });
   const ending = series = new AbortController();
-  buttons("", false);
+  buttons("Stop no more", false);
+  $("severalCancel").focus();
   say(el("p", {}, "Checking again, then stopping…"));
   let error = null;
   try {
@@ -8113,10 +8122,10 @@ async function goSeveral() {
     error = e;
   }
   if (series === ending) series = null;
-  if (mine.state === "confirmed" && !error?.closed && error && asking === mine) {  // nothing has begun, so the question is still there
+  if (mine.state === "confirmed" && error?.refused && asking === mine) {  // nothing has begun, so the question is still there
     Object.assign(mine, { state: "asked", answered: false, at: performance.now() });
     say(el("p", { class: "bad" }, error.message));
-    buttons("Cancel", true);
+    buttons(mine.off ? "Close" : "Cancel", mine.off ? null : true);  // the server keeps that it was called off
     $("severalCancel").focus();
     return;
   }
@@ -8141,7 +8150,8 @@ function heard(mine, line) {
     drawTicks();
     $("severalTitle").textContent = "Stopping " + many(mine.rows.length, "row");
     $("severalLead").hidden = true;
-    buttons("Stop no more", null);
+    if (mine.off) finishing();
+    else buttons("Stop no more", null);
     $("severalCancel").focus();
   }
   if ("end" in line) return;
@@ -8156,6 +8166,11 @@ function heard(mine, line) {
 // Let no further row begin. When the browser has no connection left for it, ending the series' own request does the same.
 function callOff(mine, ending) {
   api.callOff(mine.question, AbortSignal.timeout(CALL_OFF_MS)).catch(() => ending.abort());
+}
+
+function finishing() {
+  buttons("", null);
+  $("severalCancel").textContent = "Finishing the one under way…";
 }
 
 // What came of it, in words: for the whole, and for each row.
@@ -8176,6 +8191,9 @@ function resultOf(mine, error) {
     if (end.end) lines.push(end.text);
     if (!end.logged) lines.push("The rows that were not begun are missing in the activity log, because it could not be written.");
   }
+  // "stopped" says that what was told to end has ended. Something else of the row can have gone on, and its own line is easily missed in a long list.
+  const goesOn = stopped.filter((r) => { const got = said[rows.indexOf(r)]; return got.problems.length || got.still_there !== 0; });
+  if (goesOn.length) lines.push("Something of " + (goesOn.length === 1 ? "this one" : "these") + " may still run: " + goesOn.map((r) => r.label).join("; ") + ".");
   // One that ended by itself was not freed by this, although it carries a figure. Only the question knows what is estimated.
   const ended = rows.map((r, i) => ({ r, got: said[i] })).filter(({ got }) => got?.outcome === "stopped" && got.ended);
   const sums = { free: ended.reduce((sum, { got }) => sum + got.free_mb, 0), free_estimated: ended.some(({ r }) => r.free_estimated), commit: ended.reduce((sum, { got }) => sum + got.commit_mb, 0) };
@@ -8205,9 +8223,13 @@ function drawResult(mine, error) {
 // The one button that is there at every moment: Cancel, then Stop no more, then Close.
 function cancelSeveral() {
   const mine = asking;
-  if (mine?.state === "running") {
-    buttons("", null);
-    $("severalCancel").textContent = "Finishing the one under way…";
+  if (["confirmed", "running"].includes(mine?.state)) {
+    mine.off = true;
+    if (mine.state === "running") finishing();
+    else {
+      buttons("", false);
+      $("severalCancel").textContent = "Calling it off…";
+    }
     callOff(mine, series);
   } else if (mine?.state !== "over" || performance.now() - mine.at >= TWICE_MS) $("several").close();
 }
@@ -8222,7 +8244,8 @@ function closedSeveral() {
 }
 
 // While something is being stopped, no key closes the question. See the same lines for one target in page.js.
-const mustStay = () => asking?.several && ["confirmed", "running"].includes(asking.state);
+// A key that was meant for the series must not close its result unread either.
+const mustStay = () => asking?.several && (["confirmed", "running"].includes(asking.state) || (asking.state === "over" && performance.now() - asking.at < TWICE_MS));
 
 function startSeveral() {
   $("list").addEventListener("change", (e) => { if (e.target.dataset.tick) tickBox(e.target); });

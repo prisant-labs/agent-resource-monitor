@@ -1,6 +1,6 @@
 """Browser checks of stopping several rows at once. pictures.py --check runs them with its own.
 
-    python demo/several.py [name ...]    only these checks, or some of them by name: ticks, question, outcomes, listed, series
+    python demo/several.py [name ...]    only these checks, or some of them by name: ticks, question, rest, outcomes, listed, series
 
 Nothing real can be stopped. Most of it happens in the built demo. `series` uses the real server on the sample PC, where
 `only` holds invented numbers, and where ending a process only takes it out of the sample.
@@ -245,14 +245,28 @@ def check_question(browser, address):
     p.wait_for_function(CLOSE)
     need("A page that is too old", ("too old" in p.text_content("#severalSaid"), p.is_visible("#severalGo")), (True, False))
     p.click("#severalCancel")
-    p.evaluate("() => { api.askSeveral = realAsk; window.realStop = api.stopSeveral; api.stopSeveral = async () => { throw new Error('Another series of stops is still running.'); }; }")
+    p.evaluate("() => { api.askSeveral = realAsk; window.realStop = api.stopSeveral; api.stopSeveral = async () => { throw Object.assign(new Error('Another series of stops is still running.'), { refused: true }); }; }")
     p.wait_for_function("() => !asking && !busy")
     p.click("#tickStop")
     p.wait_for_function(READY)
     confirm(p)
     p.wait_for_function("() => document.getElementById('severalSaid').textContent.includes('Another series')")
     need("A confirmation that was refused can be given again", (p.evaluate("() => asking.state"), p.is_disabled("#severalGo"), len(p.evaluate(TICKED))), ("asked", False, 7))
+
+    # It was called off before the refusal came. The server keeps that, so this question can only be closed, and it says no.
+    p.evaluate("() => { said.length = 0; api.stopSeveral = () => new Promise((_, fail) => { window.refuse = () => fail(Object.assign(new Error('Another series of stops is still running.'), { refused: true })); }); }")
+    confirm(p)
+    p.click("#severalCancel")
+    need("Called off before anything began", (p.text_content("#severalCancel"), p.is_disabled("#severalCancel")), ("Calling it off…", True))
+    p.evaluate("() => refuse()")
+    p.wait_for_function(CLOSE)
+    need("It cannot be confirmed again", p.is_visible("#severalGo"), False)
+    p.click("#severalCancel")
+    p.wait_for_function("() => !asking && !busy")
+    need("It was said to the server", p.evaluate("() => said.length"), 1)
     p.evaluate("() => { api.stopSeveral = realStop; }")
+    p.click("#tickStop")
+    p.wait_for_function(READY)
 
     # The series of the demo, with a double click on Stop, and the details open behind it.
     p.keyboard.press("Escape")
@@ -306,6 +320,43 @@ def check_question(browser, address):
     done("the question", watch)
 
 
+# ---------- a mouse that rests ----------
+
+def check_rest(browser, address):
+    """A question that opens under a resting mouse is not confirmed by a click before the mouse moves. This holds for both questions."""
+    watch, p = fresh(browser, address)
+    p.evaluate("() => { window.stops = []; api.stopSeveral = () => { stops.push('several'); return new Promise(() => {}); }; api.stop = () => { stops.push('one'); return new Promise(() => {}); }; }")
+    p.click("[data-tick=all]")
+    for which, opens, stop_id in (("several", "#tickStop", "severalGo"), ("one", ".owners tr:has-text('Compare three print layouts') [data-stop]", "askGo")):
+        dialog = "#several" if which == "several" else "#ask"
+        opener = p.locator(opens).first
+        opener.click()
+        p.wait_for_function("(id) => !document.getElementById(id).disabled", arg=stop_id)
+        spot = p.locator("#" + stop_id).bounding_box()
+        x, y = spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2
+        p.mouse.move(x, y)  # onto the button of this question, which is not the next one
+        p.keyboard.press("Escape")
+        p.wait_for_function("() => !asking && !busy")
+        opener.focus()
+        p.keyboard.press("Enter")
+        p.wait_for_function("(id) => !document.getElementById(id).disabled", arg=stop_id)
+        p.wait_for_timeout(720)
+        need("The button is under the mouse", p.evaluate("([x, y]) => document.elementFromPoint(x, y).id", [x, y]), stop_id)
+        p.mouse.down()
+        p.mouse.up()
+        need("A click of a mouse that rests, " + which, (p.evaluate("() => stops.length"), p.is_visible(dialog), p.text_content("#hint"), p.is_visible("#hint")),
+             (0, True, "Nothing was stopped. Move the mouse onto the button first.", True))
+        need("The hint lies over the question", p.evaluate("() => document.getElementById('hint').parentNode.id"), dialog[1:])
+        p.wait_for_timeout(600)  # or the next click would be the second one of a double click
+        p.mouse.move(x + 2, y)
+        p.mouse.down()
+        p.mouse.up()
+        need("After the mouse moved, " + which, p.evaluate("() => stops.splice(0)"), [which])
+        p.evaluate("(id) => document.getElementById(id).close()", dialog[1:])
+        p.wait_for_function("() => !asking && !busy")
+    done("a resting mouse", watch)
+
+
 # ---------- every way in which a series can end ----------
 
 def check_outcomes(browser, address):
@@ -326,7 +377,10 @@ def check_outcomes(browser, address):
           else ends(lines);
         }""", [lines, error])
         p.wait_for_function(CLOSE)
-        out = {"facts": p.locator("#severalFacts dd").all_text_contents(), "said": p.text_content("#severalSaid"), "after": p.locator("#severalAfter p").all_text_contents(),
+        p.keyboard.press("Escape")
+        need("Escape right after the end does not close the result", p.is_visible("#several"), True)
+        out = {"green": p.locator("#severalSaid .good").count() > 0, "names": p.locator("#severalRows .title").all_text_contents(),
+               "facts": p.locator("#severalFacts dd").all_text_contents(), "said": p.text_content("#severalSaid"), "after": p.locator("#severalAfter p").all_text_contents(),
                "rows": [(r.locator(".state").text_content(), " ".join(r.locator(".lines p").all_text_contents())) for r in p.locator("#severalRows .one").all()]}
         p.wait_for_timeout(720)
         p.click("#severalCancel")
@@ -353,6 +407,18 @@ def check_outcomes(browser, address):
         need("Only the leftover was stopped", (len(got["after"]), got["after"][0].startswith(memory)), (1, True))
     got = run(begins(0), gone(0), begins(1), error="network error")
     need("An answer that was cut off", ([w for w, _ in got["rows"]], "cut off" in got["said"], "The next reading shows" in got["said"], "Activity" in got["said"]), (["Stopped", *["Not known"] * 6], True, True, False))
+    got = run(error="network error")
+    need("An answer that broke before its first line", ([w for w, _ in got["rows"]], "cut off" in got["said"], got["facts"][0]), (["Not known"] * 7, True, "0 of 7"))
+    p.click("#tickClear")  # nothing was heard of them, so the ticks stayed
+
+    # Every row was stopped, and something of two of them goes on. Nothing may look as if all went well.
+    fine = [x for n in range(7) for x in (begins(n), gone(n, **{2: {"still_there": 3}, 4: {"problems": ["2 of the processes in the question no longer belonged to it and went on."]}}.get(n, {})))]
+    got = run(*fine, {"end": None, "text": "", "left": [], "logged": True})
+    names = [r.split(" · ")[0] for r in got["names"]]
+    need("What may still run is named above the list", (got["green"], "Stopped 7 of 7." in got["said"], "Something of these may still run: %s; %s." % (names[2], names[4]) in got["said"]), (False, True, True))
+    got = run(*[x for n in range(7) for x in (begins(n), gone(n))], {"end": None, "text": "", "left": [], "logged": True})
+    need("All went well", (got["green"], got["said"]), (True, "Stopped 7 of 7."))
+
     got = run(error="closed")
     need("A monitor that is gone", ("closed before it answered" in got["said"], got["facts"][0]), (True, "0 of 7"))
     p.click("#tickClear")
@@ -364,6 +430,21 @@ def check_outcomes(browser, address):
     p.click("#severalCancel")
     p.wait_for_function("() => ending.signal.aborted")
     p.evaluate("() => fails(new DOMException('ended', 'AbortError'))")
+    p.wait_for_function(CLOSE)
+    p.wait_for_timeout(720)
+    p.click("#severalCancel")
+
+    # It is called off before its first row begins.
+    p.evaluate("() => { window.noAnswer = false; calls.length = 0; }")
+    p.wait_for_function("() => !asking && !busy")
+    ask(p)
+    confirm(p)
+    need("Before the first row begins", (p.text_content("#severalCancel"), p.is_disabled("#severalCancel"), p.evaluate("() => document.activeElement.id")), ("Stop no more", False, "severalCancel"))
+    p.click("#severalCancel")
+    need("The server hears of it", p.evaluate("() => calls.length"), 1)
+    p.evaluate("() => tell({ row: 0, begins: true })")
+    need("A row that began all the same is finished", (p.text_content("#severalCancel"), p.is_disabled("#severalCancel")), ("Finishing the one under way…", True))
+    p.evaluate("() => { tell({ end: 'called-off', text: 'The rest was called off.', left: [1, 2, 3, 4, 5], logged: true }); ends([]); }")
     p.wait_for_function(CLOSE)
     p.wait_for_timeout(720)
     p.click("#severalCancel")
@@ -516,7 +597,7 @@ def check_series(browser, _):
             server.server_close()
 
 
-CHECKS = {"ticks": check_ticks, "question": check_question, "outcomes": check_outcomes, "listed": check_several_listed, "series": check_series}
+CHECKS = {"ticks": check_ticks, "question": check_question, "rest": check_rest, "outcomes": check_outcomes, "listed": check_several_listed, "series": check_series}
 
 
 def main(names):

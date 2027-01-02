@@ -48,9 +48,10 @@ const api = (() => {
       try {
         answer = await fetch("/api/stop-several", options({ question, rows }, ending.signal));
       } catch {
-        throw Object.assign(new Error("closed"), { closed: true });
+        throw Object.assign(new Error("closed"), { closed: !ending.signal.aborted });
       }
-      if (!answer.ok) throw refusal(answer, await answer.json());
+      // Only after this answer is it certain that nothing has begun. After any other error, a stop may be under way.
+      if (!answer.ok) throw Object.assign(refusal(answer, await answer.json()), { refused: true });
       const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader(), lines = [];
       for (let rest = ""; ;) {
         const { done, value } = await reader.read();

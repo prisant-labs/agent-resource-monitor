@@ -66,11 +66,23 @@ const tests = {
   async "a refusal says why, and a monitor that is gone is told apart"() {
     serves(['{"error":"Another series is running."}'], { status: 400 });
     const refused = await run();
-    assert.deepEqual([refused.error.message, refused.error.closed, refused.ended], ["Another series is running.", undefined, true]);
+    assert.deepEqual([refused.error.message, refused.error.refused, refused.error.closed, refused.ended], ["Another series is running.", true, undefined, true]);
     serves(['{"error":"refused"}'], { status: 403 });
     assert.match((await run()).error.message, /no access/);
     globalThis.fetch = async () => { throw new TypeError("no connection"); };
-    assert.equal((await run()).error.closed, true);
+    const gone = (await run()).error;
+    assert.deepEqual([gone.closed, gone.refused], [true, undefined]);
+  },
+  async "an answer that breaks before its first line is no refusal, because a row may have begun"() {
+    globalThis.fetch = async () => new Response(new ReadableStream({ start(to) { to.error(new TypeError("network error")); } }), { status: 200 });
+    const { error } = await run();
+    assert.deepEqual([error.message, error.refused, error.closed], ["network error", undefined, undefined]);
+  },
+  async "ending it before the answer does not say that the monitor is gone"() {
+    globalThis.fetch = (path, { signal }) => new Promise((_, fail) => { signal.addEventListener("abort", () => fail(new DOMException("ended", "AbortError"))); });
+    const ending = new AbortController(), answer = api.stopSeveral("several-1", ROWS, null, ending);
+    ending.abort();
+    await assert.rejects(answer, (e) => e.closed === false && !e.refused);
   },
 };
 
