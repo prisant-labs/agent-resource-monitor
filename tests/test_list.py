@@ -19,6 +19,9 @@ class InNode(unittest.TestCase):
     def test_the_geometry_of_the_charts(self):
         self.run_file("charts_test.js")
 
+    def test_the_answer_of_a_series(self):
+        self.run_file("api_test.js")
+
     def run_file(self, name):
         done = subprocess.run([NODE, str(Path(__file__).with_name(name))], capture_output=True, text=True,
                               encoding="utf-8", timeout=30, creationflags=machine.NO_WINDOW)

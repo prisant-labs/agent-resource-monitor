@@ -16,6 +16,7 @@
 <script src="/places.js" defer></script>
 <script src="/details.js" defer></script>
 <script src="/overview.js" defer></script>
+<script src="/several.js" defer></script>
 <script src="/page.js" defer></script>
 </head>
 <body>
@@ -160,7 +161,21 @@
       <button class="btn small" type="button" id="collapse" hidden>Collapse all</button>
     </div>
     <div class="work" id="work">
-      <div class="scroll" id="list" role="region" aria-label="Everything that uses memory" tabindex="-1"></div>
+      <div class="listed">
+        <div class="scroll" id="list" role="region" aria-label="Everything that uses memory" tabindex="-1"></div>
+        <div class="ticked" id="ticked" role="region" aria-label="Ticked rows">
+          <div class="lost" id="tickLost"><div id="tickLostText" role="status"></div><button class="close" type="button" id="tickLostClose" aria-label="Close this message" hidden>✕</button></div>
+          <div class="tick-line" id="tickLine" hidden>
+            <b class="num" id="tickCount"></b>
+            <span>Would free <b class="num" id="tickFree"></b></span>
+            <span>Committed <b class="num" id="tickCommit"></b></span>
+            <span id="tickHidden" hidden><span id="tickHiddenText"></span> <button class="btn small" type="button" id="tickShow">Show them</button></span>
+            <span class="gap"></span>
+            <button class="btn small" type="button" id="tickClear">Clear ticks</button>
+            <button class="btn small stop main" type="button" id="tickStop" data-stop data-focus="stopseveral"></button>
+          </div>
+        </div>
+      </div>
       <aside class="details" id="details" aria-label="Details" tabindex="-1" hidden></aside>
     </div>
     <p class="note" id="rest"></p>
@@ -265,6 +280,23 @@
   <div class="dlg-foot">
     <button class="btn" type="button" id="askCancel">Cancel</button>
     <button class="btn danger" type="button" id="askGo"></button>
+  </div>
+</dialog>
+
+<dialog class="several" id="several" aria-labelledby="severalTitle" aria-describedby="severalFacts severalLead">
+  <div class="dlg">
+    <h2 id="severalTitle"></h2>
+    <dl class="facts" id="severalFacts"></dl>
+    <p id="severalLead"></p>
+    <div id="severalSaid" role="status"></div>
+  </div>
+  <div class="several-body" id="severalBody" role="region" aria-label="The rows" tabindex="0">
+    <div id="severalRows"></div>
+    <div id="severalAfter"></div>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn" type="button" id="severalCancel">Cancel</button>
+    <button class="btn danger" type="button" id="severalGo"></button>
   </div>
 </dialog>
 </body>

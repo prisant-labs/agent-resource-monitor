@@ -22,6 +22,7 @@
 
 * { box-sizing: border-box; }
 html { scroll-padding-top: 72px; }
+html.ticking { scroll-padding-bottom: 84px; }  /* so that the bar of the ticked rows covers no row with the focus */
 html, body { margin: 0; }
 body { background: var(--page); color: var(--ink); font: 15px/1.5 var(--text); }
 button { font: inherit; color: inherit; }
@@ -264,6 +265,20 @@ tr:hover > td > .stop, tr:focus-within > td > .stop, .chosen > td > .stop, .lane
 .owners > thead > tr > :last-child, .owners > tbody > tr:not(.group) > :last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
 .owners > thead > tr > :last-child { background: var(--surface-2); }
 
+.owners .tick { width: 34px; padding-left: 12px; padding-right: 6px; }
+.tick input { display: block; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.tick input:disabled { cursor: default; }
+/* Below the list and at the lower edge of the window, so that it moves no row when it comes. */
+.listed { min-width: 0; }
+.ticked { position: sticky; bottom: 0; z-index: 2; }
+.ticking .ticked { margin-top: 10px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--ink-2); border-radius: 10px 10px 0 0; box-shadow: 0 -4px 16px rgb(0 0 0 / 0.14); }
+.tick-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 14px; color: var(--ink-2); }
+.tick-line .gap { flex: 1; }
+.tick-line b { color: var(--ink); }
+.lost { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; font-size: 14px; color: var(--warn-ink); }
+#tickLostText { max-height: 90px; overflow-y: auto; overflow-wrap: anywhere; }
+.lost p { margin: 0 0 6px; }
+
 .work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .work.beside { grid-template-columns: minmax(0, 1fr) clamp(380px, 30vw, 520px); }
 .beside .why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -339,6 +354,28 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
 #askResult .good { color: var(--good-ink); }
 #askResult .bad { color: var(--critical-ink); }
 #askResult .more { margin-top: 4px; font-weight: 400; color: var(--ink); }
+/* Only the rows scroll, so the title, the sums and the buttons are always there. */
+.several { width: min(720px, calc(100vw - 32px)); }
+.several[open] { display: flex; flex-direction: column; }
+.several .dlg, .several .dlg-foot { flex: none; }
+.several .facts { margin-bottom: 8px; }
+.several .dlg p { margin: 0 0 8px; }
+#severalSaid { min-height: 23px; font-weight: 600; }
+#severalSaid .good { color: var(--good-ink); } #severalSaid .bad { color: var(--critical-ink); }
+#severalSaid .more { font-weight: 400; color: var(--ink); }
+.several-body { flex: 1 1 auto; min-height: 90px; overflow-y: auto; padding: 0 24px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.one { padding: 8px 0; }
+.one + .one { border-top: 1px solid var(--line-soft); }
+.one summary { color: var(--ink); overflow-wrap: anywhere; }
+.one summary .title { margin-right: 8px; }
+.one .figures-line { display: flex; flex-wrap: wrap; gap: 0 16px; padding-left: 16px; }
+.one .state { margin-left: auto; font-weight: 600; color: var(--ink); }
+.one .cautions { margin: 6px 0 2px; padding-top: 6px; padding-bottom: 6px; font-size: 14px; }
+.one .lines p { margin: 2px 0 0 16px; font-size: 14px; }
+#severalAfter { border-top: 1px solid var(--line); }
+#severalAfter:empty { border: 0; }
+#severalAfter p { margin: 10px 0; font-size: 14px; overflow-wrap: anywhere; }
+.away { visibility: hidden; }  /* it keeps its place, so that the button beside it does not come under a second click */
 .dlg-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 20px; }
 
 /* Only the icons. The names stay for a screen reader, and show when an icon is pointed at. */
@@ -363,12 +400,12 @@ dialog::backdrop { background: rgb(10 15 20 / 0.5); }
   html { scroll-padding-top: 0; }
 }
 /* Beside the details, the list leaves out what they show. */
-@media (max-width: 1699px) {
+@media (max-width: 1859px) {
   .beside .less { display: none; }
-  .beside .name { min-width: 150px; }
+  .beside .name { min-width: 140px; }
   .beside .why { max-width: 130px; margin-left: auto; }
 }
-@media (max-width: 1359px) {
+@media (max-width: 1399px) {
   .beside .later { display: none; }
   .beside .owners th, .beside .owners td { padding-left: 9px; padding-right: 9px; }
 }

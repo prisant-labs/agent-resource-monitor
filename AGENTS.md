@@ -24,7 +24,7 @@ On the owner's PC, add `--offline`, start it at low priority, and ask when a pac
 
 `python scripts/bundle.py build FOLDER --copy test` builds the Python folder of the app. It downloads three packages with fixed checksums into `build/parts`, and only once.
 
-The `python` you use needs `psutil` and `pywin32` (`python -m pip install psutil pywin32`). Without `psutil`, two of the live tests fail and the memory a stop would free is only estimated. The tests of `web/list.js` and `web/charts.js` need Node and are skipped without it.
+The `python` you use needs `psutil` and `pywin32` (`python -m pip install psutil pywin32`). Without `psutil`, two of the live tests fail and the memory a stop would free is only estimated. The tests of `web/list.js`, `web/charts.js` and `web/api.js` need Node and are skipped without it.
 
 Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** command during development. Otherwise the sample goes into the user's real history. If the schema changed, even `status` upgrades the real database, and the installed recorder then refuses it.
 
@@ -60,6 +60,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/web/details.js` | The details beside the list, the times of a row, and what keeps the page still under the pointer |
 | `agent_resource_monitor/web/places.js` | The buttons that open File Explorer, and what the programs of a row are |
 | `agent_resource_monitor/web/overview.js` | The three columns of the start page, by what a stop would need |
+| `agent_resource_monitor/web/several.js` | Several rows with one confirmation: the ticks, the bar, the question, the progress and the result |
 | `agent_resource_monitor/web/history.js`, `settings.js`, `ui.js`, `page.js` | The History page and the small charts, the Settings page, shared helpers, and the rest. `page.js` loads last and starts the others |
 | `tray/Tray.cs` | The tray program. It starts and stops the screen, and turns the recorder's task and its own start with Windows on and off. `scripts/build-tray.ps1` builds it, and `tests/test_tray.py` checks that it compiles |
 | `shell/` | The Windows app: a tray icon, and a window with the page of the screen. `life.rs` decides what comes next, `server.rs` starts the screen, `window.rs` holds the rules of the window, `names.rs` the names of both copies and the start options of the engine |
@@ -70,7 +71,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/collector.py` | One run, from reading to storing |
 | `demo/pc.py` | The sample PC: invented processes, sessions and history |
 | `demo/build.py`, `demo/api.js` | Build the demo, and answer its page in place of the server |
-| `demo/pictures.py`, `site/` | Pictures and browser checks of the demo, and the website. The README and the website share `docs/images` |
+| `demo/pictures.py`, `demo/several.py`, `site/` | Pictures and browser checks of the demo, the checks of stopping several rows, and the website. The README and the website share `docs/images` |
 | `tests/test_words.py`, `tests/test_demo.py` | Every word of the code is on its list, the sample PC has an example of each, and the demo is up to date |
 | `tests/run_all.py` | What CI runs. It fails when a test was skipped |
 | `tests/check_bundle.py` | Takes a sample with a folder that `scripts/bundle.py` built, and checks that it uses and writes nothing outside of its places |
@@ -110,7 +111,8 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - Every command but `history-form` opens the history and upgrades it. That one only reads, so that a setup file can ask first.
 - The app of an installed copy is known by the full path of its file, `paths.shell_exe`, never by its name. What is not surely the app is not the monitor: it then keeps its Stop button, and a stop closes a window. The other mistake would hide a program of the user. The recorder is not recognised, because a script of the user could run with the same Python.
 - `origins.py` never changes an owner, its label or its processes. A stop, the never-stop list and the history hang on them.
-- Everything with a Stop button is drawn in `drawList`, before `listed` is set. A click of the mouse on one counts only when the mouse moved onto it, see the end of `details.js`. Do not work around that.
+- Everything with a Stop button is drawn in `drawList`, before `listed` is set. A click of the mouse on one counts only when the mouse moved onto it, see the end of `details.js`. Do not work around that. The checkboxes follow the same rule. The button **Stop 14…** of the bar is the one exception to being drawn there: it stands in `page.html` and names no row. It reads `listed` and `listedRows` when it is pressed, which `drawList` sets together.
+- The question about several rows reads `listedRows`, never `page.rows`, which is newer after a drawing that failed. An answer of the server counts only while `asking` is still the question that it belongs to.
 - `Monitor.series` is only tried, and never waited for except in `serve`. A series takes `Monitor.lock` anew for each row, compares with its own copy of the identities in `Monitor.several`, accepts no risk, and draws no page. `/api/call-off` must wait for no lock and no database.
 - `capture.py` never takes `Monitor.lock` and never opens the database, so that neither a reading nor a stop waits for a recording.
 - A path never comes from the page. `Monitor.open` and `Monitor.describe` take it from `Monitor.shown`, which holds what a drawn page showed. Never add a request that holds a path.

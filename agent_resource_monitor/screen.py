@@ -33,7 +33,7 @@ RECENT = 12
 JOBS_SHOWN = 8            # of each server of the Codex plugin
 FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
          **{"/" + name: (name, "text/javascript") for name in (
-             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "record.js", "settings.js", "places.js", "details.js", "overview.js", "page.js")}}
+             "api.js", "ui.js", "list.js", "charts.js", "history.js", "combined.js", "record.js", "settings.js", "places.js", "details.js", "overview.js", "several.js", "page.js")}}
 # What a request to open something holds, by what it wants. Anything else in it, such as a path, makes it a bad request.
 OPENS = {"folder": {"what": str, "page": str, "kind": str, "key": str}, "program": {"what": str, "page": str, "pid": int}, "data": {"what": str}}
 DESCRIBE = {"page": str, "kind": str, "key": str}
@@ -49,6 +49,7 @@ SERIES_ENDS = {
     "failed": "It failed. See collector.log.",
 }
 TOO_OLD = "This page is too old. Refresh it and try again."
+RISKY_ROWS = "Only idle sessions and leftovers without a risk can be stopped together."
 OTHER_ROWS = "The page confirmed other rows than it had asked about, so nothing was stopped. Refresh it and try again."
 SEVERAL = "several-"  # how the number of a question about several rows begins, so that nothing else passes for one
 HEADERS = {
@@ -312,7 +313,7 @@ class Monitor:
         if not targets or len(set(targets)) != len(targets):
             raise store.Refused("A row is missing or named twice.")
         if any(t[0] not in ("session", "leftover") or shown[t]["risks"] for t in targets):
-            raise store.Refused("Only idle sessions and leftovers without a risk can be stopped together.")
+            raise store.Refused(RISKY_ROWS)
         question = SEVERAL + self.new_id()
         self.offs[question] = threading.Event()
         self.several[question] = {t: shown[t] for t in targets}

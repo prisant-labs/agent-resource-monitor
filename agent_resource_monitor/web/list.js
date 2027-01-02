@@ -169,6 +169,55 @@ const list = (() => {
   // The server decided it. A row that can never be stopped comes without risks.
   const laneOf = (r) => (r.problems.length ? "never" : r.risks.length ? "two" : "one");
 
+  // ---------- several rows at once ----------
+
+  // Idle sessions and leftovers without a risk can be stopped together. The server checks the same again.
+  const canTick = (r) => (r.kind === "session" || r.kind === "leftover") && laneOf(r) === "one";
+
+  // What a tick remembers of its row, to notice later that it is not the same any more.
+  const tickOf = (r) => ({ name: r.label, kind: r.kind, pid: r.tree[0].pid, status_at_ms: r.status_at_ms });
+
+  // The rows that the box above the list ticks. One with a warning needs a tick of its own, and one in a
+  // closed group is not on the screen.
+  const plainRows = (groups, closed) => groups.filter((g) => !closed(g)).flatMap((g) => g.items.map((item) => item.row)).filter((r) => canTick(r) && !r.cautions.length);
+
+  function lostWhy(was, r) {
+    if (!r) return was.kind === "leftover" ? "It is gone, or is in use again." : "It has ended.";
+    if (r.tree[0].pid !== was.pid) return "It was restarted.";
+    if (r.problems.length) return r.problems[0];
+    if (r.risks.some((risk) => risk.code === "working")) return "It is at work, or waits for an answer.";
+    if (r.risks.length) return "Stopping it could lose work now, so it has to be stopped by itself.";
+    return r.status_at_ms !== was.status_at_ms ? "It has worked since." : "";
+  }
+
+  // The ticks that are still right for these rows, and why the others are not. No tick is ever added.
+  function keepTicks(ticks, rows) {
+    const now = new Map(rows.map((r) => [id(r), r])), kept = new Map(), lost = [];
+    for (const [key, was] of ticks) {
+      const why = lostWhy(was, now.get(key));
+      if (why) lost.push({ name: was.name, why });
+      else kept.set(key, was);
+    }
+    return { kept, lost };
+  }
+
+  // What the ticked rows come to. `shown` holds the IDs of the rows that stand in the list now.
+  function tickSums(ticks, rows, shown) {
+    const some = rows.filter((r) => ticks.has(id(r)));
+    return { count: some.length, free: some.reduce((sum, r) => sum + (r.free || 0), 0), free_estimated: some.some((r) => r.free_estimated),
+      commit: some.reduce((sum, r) => sum + r.commit, 0), hidden: some.filter((r) => !shown.has(id(r))).length };
+  }
+
+  // A warning must not drown among many rows, so those with one come first.
+  const askOrder = (rows) => [...rows.filter((r) => r.cautions.length), ...rows.filter((r) => !r.cautions.length)];
+
+  // What tells a row apart from the others of the list that read the same, or "".
+  function told(r, rows) {
+    const same = rows.filter((o) => o.kind === r.kind && o.label === r.label && (o.folder || "") === (r.folder || "")).length > 1;
+    if (r.kind === "session") return same || UNNAMED.includes(r.label) ? "session " + r.key.slice(0, 8) : "";
+    return same ? "number " + r.tree[0].pid : "";
+  }
+
   // A row adds up its processes, and comes to 0 when no figure of any of them is known.
   const cpuUnknown = (r) => r.cpu === null || r.tree.every((p) => p.cpu === null);
 
@@ -204,7 +253,8 @@ const list = (() => {
   // Where each row stands now, to keep it there.
   const placed = (groups) => groups.flatMap((g) => g.items.map((item) => ({ id: id(item.row), group: [g.key, g.name, g.path] })));
 
-  return { APPS, KIND, id, folderName, state, active, folders, arrange, placed, laneOf, lanes, lanesPlaced, cpuUnknown, mostly, branch, UNNAMED };
+  return { APPS, KIND, id, folderName, state, active, folders, arrange, placed, laneOf, lanes, lanesPlaced, cpuUnknown, mostly, branch, UNNAMED,
+    canTick, tickOf, plainRows, keepTicks, tickSums, askOrder, told };
 })();
 
 if (typeof module !== "undefined") module.exports = list;

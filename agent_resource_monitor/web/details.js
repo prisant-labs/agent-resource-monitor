@@ -127,17 +127,17 @@ $("list").addEventListener("keydown", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || e.repeat || $("ask").open || !chosen || view.tab !== "processes" || e.target.matches("input, select")) return;
+  if (e.key !== "Escape" || e.repeat || asking || !chosen || view.tab !== "processes" || e.target.matches("input:not([type=checkbox]), select")) return;
   unselect();
 });
 
 // ---------- holding still ----------
 
 let pointer = null;       // where the mouse was last seen in the page, as [x, y]
-let aimed = "";           // the Stop button that it last moved onto, by its name, or ""
+let aimed = "";           // the Stop button or checkbox that it last moved onto, by its name, or ""
 let hinting = 0;          // the timer of the hint about a click that did not count
 
-const stopName = (node) => node?.closest?.("[data-stop]")?.dataset.focus || "";
+const stopName = (node) => node?.closest?.("[data-stop], [data-tick]")?.dataset.focus || "";
 // Not :hover, which the browser brings up to date only some time after a drawing.
 const underPointer = () => pointer && document.elementFromPoint(...pointer);
 
@@ -169,6 +169,7 @@ function hold(box, name, was) {
 // That is a comfort and no protection. The protection is here: a click of the mouse on a Stop button counts only
 // when the mouse moved onto that button. Whatever brought another one under a resting pointer, such as a drawing,
 // a question that closed, a scroll or a change of the page, a click on it does nothing until the mouse moves.
+// The same holds for the checkboxes, because a tick says which row a later stop will end.
 document.addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch") return;  // a finger does not rest anywhere
   if (pointer && pointer[0] === e.clientX && pointer[1] === e.clientY) return;  // a browser may say so when only the page moved
@@ -195,6 +196,6 @@ for (const type of ["mousedown", "click"]) {
     if (!name || !e.detail || (e.detail === 1 && name === aimed)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (type === "click" && e.detail === 1) hint("Nothing was asked. Move the mouse onto the button first.");
+    if (type === "click" && e.detail === 1) hint(e.target.closest("[data-tick]") ? "Nothing was ticked. Move the mouse onto the box first." : "Nothing was asked. Move the mouse onto the button first.");
   }, true);
 }

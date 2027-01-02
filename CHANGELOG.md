@@ -6,7 +6,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Stop several at once:** the list on Processes has checkboxes for idle sessions and leftovers that need no second yes. The box above them ticks every row shown that has no warning.
+- A bar below the list shows how many rows are ticked, what stopping them would free, and how many of them a search or filter hides. A tick goes when its row changes, and the bar says why.
+- One question names every row, with the ones that have a warning first. While they are stopped, the page shows how far it is, and **Stop no more** calls off the rest. So does closing the page or the monitor.
+- Each row is a stop of its own, with every check right before it. One that is refused does not prevent the others. The result names the outcome of each, and the activity log has one row for each.
 - **A copy before the history changes its form:** a new version that changes the database first copies it to a file beside it, such as `monitor-before-form-4.db`. If that is not possible, for example on a full disk, nothing is changed and the tool says why. The daily clean-up deletes the copy after 30 days, because it holds session titles. This version does not change the form, so it makes no copy for people who have version 0.7.0.
+
+### Fixed
+
+- Beside the details, the list was too wide for its place in windows of about 1700 pixels, and the Stop buttons lay over the figures.
 
 ## Unreleased, the Windows app
 

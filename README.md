@@ -12,7 +12,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-  <img src="docs/images/overview-light.png" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 44.6 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
+  <img src="docs/images/overview-light.png" alt="The page of the tool. A box says that the PC is slow since 02:24 PM, mainly because of browsers that one Claude session started. Below, 45.0 of 48 GB are committed, shown as a bar with a part for each app, and as one block for each session.">
 </picture>
 
 *All pictures show the invented PC of the demo.*
@@ -44,6 +44,7 @@ Each Claude session, Codex, every browser and every other program is one row, wi
 </picture>
 
 - **A second yes** is needed where work can be lost: for a session that is working or waiting for you, for an idle one that still runs certain commands in Git Bash, for Codex, and for browsers and other programs. They end at once, without being asked to save.
+- **Several at once:** tick idle sessions and leftovers in the list on **Processes**, and confirm one question that names them all. Whatever needs a second yes has no checkbox. Each one is checked again right before it ends. One that is refused does not prevent the others, and **Stop no more** calls off the rest.
 - **What was started from it goes on** if it has a row of its own. The question names it, because it may still close by itself.
 - **Never stopped** are the monitor itself, Windows' own programs, programs of other users, and whatever is on your never-stop list. Shells such as PowerShell can be stopped, and so can a Windows tool that a session started. A console window, `conhost.exe`, cannot be stopped by itself, because every program in it could end too. Stop the program in it instead.
 - **Everything is checked again** right before a stop, so a process number that Windows has given to another program can never be hit.
@@ -139,6 +140,7 @@ The pages are on the left. The time of the last reading and what this tool itsel
 **Processes** lists everything that uses memory. The page reads the PC again every 30 seconds and keeps your place.
 
 - **A click on a row** opens its details beside the list: its figures, its folder, 24 hours of memory and processor use, and every process. With the keyboard, the arrow keys go from row to row, Enter goes into the details, and Escape closes them. In a narrow window the details lie over the list.
+- **The checkboxes** are for stopping several idle sessions and leftovers together. The box above them ticks every row shown that has no warning, and the bar below the list adds up what is ticked. A tick goes when its row changes, and the page says why. Ticks are gone after a reload.
 - **Last active** is when a session last changed its status, or when anything else last used more than 0.05 percent of the processor, looking back 24 hours. An idle session that uses 1 percent or more counts as active now. "Not known" means that no sample can say. It never means that something is not needed.
 - **Open folder** in the details of a session shows its folder in File Explorer. It works for a folder on a drive of this PC, and not on the network. The page says why when it does not open one.
 - **What its programs are** lists each program of the row once, with its name, where its file is, and what the file says about itself. Any program can say anything there, so the page shows it beside the real name. **Show file** selects the file in File Explorer and starts nothing. Some programs of Windows do not say where they are, such as `msmpeng.exe`, and the page then says what a program of that name usually is.
@@ -201,7 +203,7 @@ Everything stays on your PC. The tool makes no network calls. Its page is served
 
 ### Upgrading from 0.2.0 or later
 
-Version 0.7.0 changes the database when it first opens it, and an older version cannot open it afterwards. The scheduled task runs every minute, so pause it before you get the new code.
+Version 0.7.0 changes the database when it first opens it, and an older version cannot open it afterwards. The scheduled task runs every minute, so pause it before you get the new code. Version 0.8.0 leaves the database of 0.7.0 as it is. From 0.7.0 to 0.8.0 you can therefore leave out step 3, and go back without a copy.
 
 1. Pause the recording: turn off **Record history** in the menu of the tray program, or run `Disable-ScheduledTask AgentResourceMonitor-Collector`.
 2. Close the screen. If you use the tray program, choose **Exit** in its menu.

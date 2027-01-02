@@ -131,6 +131,7 @@ def answers(m, con):
         "version": __version__, "page": {**page, "id": "demo"}, "settings": settings,
         "ask": {pid: {k: v for k, v in a.items() if k not in WORKED_OUT} for pid, a in asked.items()},
         "history": {days: m.history(days) for days in history.PERIODS}, "lines": m.lines(),
+        "several": {"ends": screen.SERIES_ENDS, "too_old": screen.TOO_OLD, "risky": screen.RISKY_ROWS},
         "limits": {"own": stop.LIMITS["never-stop"], "below": stop.LIMITS["never-stop-below"], "word": store.MAX_WORD,
                    "alone": [stop.LIMITS["monitor"], stop.LIMITS["session-itself"]]},
         "used": stop.USED.replace("%.0f%%", "{}%"), "apps": stop.APPS, "consoles": sorted(stop.CONSOLES),
@@ -207,7 +208,7 @@ def render(data):
         if "</script" in text:
             raise SystemExit("%s holds a closing script tag." % name)
         if name == "api.js":
-            text += "\nconst api = sample(%s, Date.now);\n" % _lines(data)
+            text += "\nconst api = sample(%s, Date.now, 400);\n" % _lines(data)
         code.append("<script>\n// ---------- %s\n%s</script>\n" % (name, text))
     put('<link rel="stylesheet" href="/page.css">\n', '<meta http-equiv="Content-Security-Policy" content="%s">\n<style>\n%s%s</style>\n' % (
         POLICY, _text(web / "page.css"), STYLE))

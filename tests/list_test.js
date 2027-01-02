@@ -173,6 +173,50 @@ const tests = {
     assert.equal(list.mostly([q("claude.exe", 5), q("node.exe", 3), q("node.exe", 4), q("cmd.exe", null)]), "node.exe");
     assert.equal(list.mostly([q("claude.exe", null)]), "claude.exe");
   },
+  "only an idle session or a leftover without a limit and without a risk can be ticked"() {
+    const ok = { problems: [], risks: [], cautions: [] };
+    const can = (kind, more) => list.canTick(row(kind, "x", "X", "other", 1, { ...ok, ...more }));
+    assert.deepEqual([can("session"), can("leftover"), can("session", { cautions: ["It may be in use."] })], [true, true, true], "a warning takes no box away");
+    for (const code of ["working", "unknown", "codex", "unsaved", "commands", "below"]) assert.equal(can("session", { risks: [{ code }] }), false, code);
+    for (const kind of ["session", "leftover"]) assert.equal(list.canTick(row(kind, "x", "X", "other", 1, { problems: ["It is on your never-stop list."] })), false);
+    for (const kind of ["program", "browser", "scripted-browser", "codex", "claude-desktop", "monitor"]) assert.equal(can(kind), false, kind);
+  },
+  "the box above ticks what is shown and has no warning"() {
+    const ok = { problems: [], risks: [], cautions: [] };
+    const rows = [session("a", "A", 5, ok), session("b", "B", 4, { ...ok, cautions: ["It used 4% of this PC's processor."] }), session("c", "C", 3, { ...ok, folder: "C:\\work\\beta" }),
+      session("d", "D", 2, { ...ok, risks: [{ code: "below" }] }), session("e", "Hidden", 1, ok)];
+    const { groups } = list.arrange(rows, { ...ALL, group: "folder" }, "work", { by: "commit", down: true }, 24);
+    const plain = (closed) => list.plainRows(groups, closed).map((r) => r.key);
+    assert.deepEqual([plain(() => false), plain((g) => g.name === "beta")], [["a", "e", "c"], ["a", "e"]]);
+    const found = list.arrange(rows, ALL, "beta", { by: "commit", down: true }, 24).groups;
+    assert.deepEqual(list.plainRows(found, () => false).map((r) => r.key), ["c"]);
+  },
+  "a tick goes when its row is not the same any more, and says why"() {
+    const ok = { problems: [], risks: [], cautions: [], status_at_ms: 100 };
+    const s = (more) => session("s", "Mine", 1, { ...ok, ...more }), left = row("leftover", "9-1", "node.exe", "leftovers", 1, ok);
+    const ticks = new Map([s(), left].map((r) => [list.id(r), list.tickOf(r)]));
+    const lost = (...rows) => list.keepTicks(ticks, rows).lost.map((l) => l.name + ": " + l.why);
+    assert.deepEqual([...list.keepTicks(ticks, [left, s(), session("new", "New", 1, ok)]).kept.keys()], ["session|s", "leftover|9-1"], "none is added");
+    assert.deepEqual(lost(s()), ["node.exe: It is gone, or is in use again."]);
+    for (const [now, why] of [[null, "It has ended."], [s({ tree: [p(77, "claude.exe")], problems: ["x"] }), "It was restarted."],
+      [s({ problems: ["It is on your never-stop list."], risks: undefined }), "It is on your never-stop list."],
+      [s({ risks: [{ code: "working" }], status_at_ms: 200 }), "It is at work, or waits for an answer."],
+      [s({ risks: [{ code: "commands" }], status_at_ms: 200 }), "Stopping it could lose work now, so it has to be stopped by itself."],
+      [s({ status_at_ms: 200 }), "It has worked since."]]) assert.deepEqual(lost(left, ...(now ? [now] : [])), ["Mine: " + why]);
+  },
+  "what the ticked rows come to, and how many of them are not shown"() {
+    const rows = [session("a", "A", 100), session("b", "B", 50, { free: 7, free_estimated: true }), session("c", "C", 9), session("d", "D", 3, { free: undefined })];
+    const ticks = new Map(rows.filter((r) => r.key !== "c").map((r) => [list.id(r), list.tickOf(r)]));
+    assert.deepEqual(list.tickSums(ticks, rows, new Set(["session|a", "session|c"])), { count: 3, free: 12, free_estimated: true, commit: 153, hidden: 2 });
+    assert.deepEqual(list.tickSums(new Map(), rows, new Set()), { count: 0, free: 0, free_estimated: false, commit: 0, hidden: 0 });
+  },
+  "the question has the rows with a warning first, and tells apart what reads the same"() {
+    const r = (key, label, cautions, more) => session(key, label, 1, { cautions, ...more });
+    assert.deepEqual(list.askOrder([r("1", "A", []), r("2", "B", ["x"]), r("3", "C", []), r("4", "D", ["y"])]).map((x) => x.key), ["2", "4", "1", "3"]);
+    const rows = [r("11112222-a", "Same", []), r("33334444-b", "Same", []), r("55556666-c", "Same", [], { folder: "D:\\" }), r("77778888-d", "Untitled session", []),
+      row("leftover", "5-1", "node.exe  x", "leftovers", 1, { tree: [p(5, "node.exe")] }), row("leftover", "6-1", "node.exe  x", "leftovers", 1, { tree: [p(6, "node.exe")] }), row("leftover", "7-1", "node.exe  y", "leftovers", 1)];
+    assert.deepEqual(rows.map((x) => list.told(x, rows)), ["session 11112222", "session 33334444", "", "session 77778888", "number 5", "number 6", ""]);
+  },
   "nothing it was given is changed"() {
     const before = JSON.stringify(ROWS);
     look({ group: "folder" }, "firefox", { by: "cpu", down: false });

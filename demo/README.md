@@ -8,6 +8,7 @@
 | `build.py` | Builds `index.html` from the page in `agent_resource_monitor/web` and the sample PC |
 | `api.js` | Answers the page in the demo, in place of the tool's server |
 | `pictures.py` | Takes the pictures in `docs/images`, and checks the demo and the website in a browser |
+| `several.py` | The browser checks of stopping several rows at once. `pictures.py --check` runs them too |
 | `index.html` | The built demo. Never edit it by hand |
 
 ## Commands
