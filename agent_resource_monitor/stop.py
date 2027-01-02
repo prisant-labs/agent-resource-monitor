@@ -50,6 +50,7 @@ ALSO_HOLDS = "It also contains %s, which would close."
 SCRIPT_USES_IT = "A running script or session may still be using it."
 USED = "It used %.0f%% of this PC's processor since the last sample."
 GROWS = {"working", "unknown", "codex", "unsaved"}  # with one of these, new processes are to be expected
+UNFINISHED = "The activity log could not be completed."  # a stop that ended, whose row still says "started"
 WAIT_S = 5  # how long to wait for ended processes to disappear
 # What helper servers are made of. Build tools are left out, because below a helper they are work.
 _PLUMBING = owners.SHELLS | owners.CHROMIUM | {
@@ -449,7 +450,7 @@ def run(con, key, then, look, status_now, me, accept=(), only=None, hold=machine
                         (outcome, json.dumps(list(checks)), "; ".join(detail) or None, row))
             return []
         except sqlite3.Error:
-            return ["The activity log could not be completed."]
+            return [UNFINISHED]
 
     try:
         now = Now(*look())
