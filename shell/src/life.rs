@@ -101,7 +101,7 @@ impl Life {
     }
 
     /// It took too long. Nothing here ends a process, so the server is left alone: its input is closed, and it ends
-    /// when it sees that. Whatever it still says is for nobody.
+    /// by itself when it sees that, also while it still starts. Whatever it still says is for nobody.
     pub fn late(&mut self) -> Act {
         if self.leaving {
             return Act::Exit;

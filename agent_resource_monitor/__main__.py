@@ -7,8 +7,10 @@ import contextlib
 import json
 import logging
 import logging.handlers
+import os
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from . import __version__, collector, machine, paths, screen, store
@@ -141,9 +143,31 @@ def cmd_forget_titles(con, args):
                            "or the disk is nearly full. The next daily clean-up tries again")
 
 
+def _leave_when_left_alone():
+    """End this program when its input closes before the page is served. Returns the event that says it is served.
+
+    Opening the history can wait for a long time, and whoever started this may have given up meanwhile. No stop can be
+    under way by then, so there is nothing to wait for. Afterwards `screen.serve` watches the input by itself.
+    """
+    served = threading.Event()
+
+    def watch():
+        with contextlib.suppress(OSError):
+            while os.read(0, 1024):
+                pass
+        if not served.is_set():
+            os._exit(0)
+    threading.Thread(target=watch, daemon=True).start()
+    return served
+
+
 def cmd_screen(con, args):
     con.close()  # the server opens the database for each request
-    screen.serve(say, lambda text: _logger().error("%s", text), browser=not args.no_browser,
+
+    def tell(text):
+        args.served.set()  # the first thing it says is where the page is
+        say(text)
+    screen.serve(tell, lambda text: _logger().error("%s", text), browser=not args.no_browser,
                  until_input_closes=args.until_input_closes)
 
 
@@ -174,6 +198,7 @@ def main(argv=None):
     if sys.stdout is not None:
         with contextlib.suppress(AttributeError):
             sys.stdout.reconfigure(errors="replace")  # titles can hold characters the console lacks
+    args.served = _leave_when_left_alone() if getattr(args, "until_input_closes", False) else threading.Event()
     try:
         with contextlib.closing(store.connect()) as con:
             {"collect": cmd_collect, "status": cmd_status, "settings": cmd_settings, "screen": cmd_screen,
