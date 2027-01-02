@@ -83,7 +83,7 @@ class Folder(unittest.TestCase):
             self.to = self.to.parent / copy
             self.build(copy=copy)
             place = str(self.to / "app" / "agent_resource_monitor")
-            self.assertEqual(paths.shell_exe(place), str(self.to / program).lower())
+            self.assertEqual(paths.shell_exe(place), os.path.realpath(self.to / program).lower())
             words = paths.installed(place)
             self.assertEqual(([words["task"]], words["version"]), (task(copy), __version__))
 
