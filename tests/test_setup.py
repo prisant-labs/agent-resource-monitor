@@ -73,7 +73,7 @@ class Hooks(unittest.TestCase):
         asked = lines.index('!insertmacro HOOK_RUN "before-update$HookQuiet"')
         self.assertEqual(lines[asked + 1], "${If} $HookCode <> 0")
         self.assertRegex(lines[asked + 2], "^Abort ")
-        changes = [i for i, line in enumerate(lines) if line.startswith(("RMDir", "Delete", "File"))]
+        changes = [i for i, line in enumerate(lines) if line.startswith(("RMDir", "Delete", "File", "!insertmacro HOOK_CLEAR"))]
         refusals = [i for i, line in enumerate(lines) if line.startswith(("Abort", "!insertmacro HOOK_REFUSE"))]
         self.assertEqual(len(refusals), 4)
         self.assertLess(max(refusals), min(changes), "it stops before the first change")
@@ -91,7 +91,7 @@ class Hooks(unittest.TestCase):
         name, = re.findall(r'!define HOOK_UNFINISHED "\$INSTDIR\\(.+)"', text)
         self.assertIn('join("%s")' % name, (SHELL / "src" / "here.rs").read_text("utf-8"))
         before = macro("NSIS_HOOK_PREINSTALL")
-        self.assertLess(before.index('FileOpen $HookCode "${HOOK_UNFINISHED}" w'), before.index('RMDir /r "$INSTDIR\\python"'))
+        self.assertLess(before.index('FileOpen $HookCode "${HOOK_UNFINISHED}" w'), before.index("!insertmacro HOOK_CLEAR"))
         self.assertEqual(macro("NSIS_HOOK_POSTINSTALL")[0], 'Delete "${HOOK_UNFINISHED}"')
 
     def test_an_uninstaller_goes_on_unless_a_person_called_it_off(self):
@@ -102,6 +102,7 @@ class Hooks(unittest.TestCase):
         lines = macro("NSIS_HOOK_PREUNINSTALL")
         self.assertEqual(lines[lines.index("${If} $UpdateMode = 1") + 1], 'StrCpy $HookMode " --update"')
         lines = macro("NSIS_HOOK_POSTUNINSTALL")
+        self.assertEqual(lines.pop(0), "!insertmacro HOOK_CLEAR", "or a remnant stops the next setup")
         self.assertEqual((lines[0], lines[-1]), ("${If} $UpdateMode <> 1", "${EndIf}"))
         depth = 0
         for i, line in enumerate(lines):
@@ -129,7 +130,7 @@ class Hooks(unittest.TestCase):
         self.assertEqual(lines[said - 2:said], ['${ElseIf} $HookQuiet == ""', '${AndIf} ${FileExists} "$HookHistory\\*.*"'])
 
     def test_only_folders_of_this_app_are_removed(self):
-        removed = [line for name in self.hooks for line in macro("NSIS_HOOK_" + name) if line.startswith("RMDir /r")]
+        removed = [line for name in ("HOOK_CLEAR", *("NSIS_HOOK_" + hook for hook in self.hooks)) for line in macro(name) if line.startswith("RMDir /r")]
         self.assertEqual(removed, ['RMDir /r "$INSTDIR\\%s"' % part for part in ("python", "licenses", "app")]
                          + ['RMDir /r "$LOCALAPPDATA\\${BUNDLEID}"', 'RMDir /r "$HookHistory"'])
         # Folders of these names that are not this app's stop the first installation.

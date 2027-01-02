@@ -202,6 +202,7 @@ def main(setup, newer, folder):
     print("Uninstalling the older copy first, as the setup file offers it", flush=True)
     count, entry_before = len(samples()), entry(RUN)
     install(setup)
+    (python.parent / "a remnant.txt").write_text("Tauri does not know this file, as it would not delete one that was in use")
     uninstall()
     assert entry(RUN) is None and not PLACE.exists(), left()
     install(newer)

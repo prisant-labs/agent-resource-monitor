@@ -34,6 +34,13 @@ Var HookHistory
   ${EndIf}
 !macroend
 
+; The three folders of the app. The first installation refuses a folder that has one of them already.
+!macro HOOK_CLEAR
+  RMDir /r "$INSTDIR\python"
+  RMDir /r "$INSTDIR\licenses"
+  RMDir /r "$INSTDIR\app"
+!macroend
+
 ; Stop before anything was changed, and say why.
 !macro HOOK_REFUSE text
   ${If} $HookQuiet == ""
@@ -79,9 +86,7 @@ Var HookHistory
   FileOpen $HookCode "${HOOK_UNFINISHED}" w
   FileClose $HookCode
   ; Files that the new version does not have would stay for ever. What is here is this app's own, see the check above.
-  RMDir /r "$INSTDIR\python"
-  RMDir /r "$INSTDIR\licenses"
-  RMDir /r "$INSTDIR\app"
+  !insertmacro HOOK_CLEAR
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -103,6 +108,9 @@ Var HookHistory
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  ; Tauri deletes file by file. One that another program held for a moment is still here, and the next setup would take
+  ; its folder for somebody else's.
+  !insertmacro HOOK_CLEAR
   ${If} $UpdateMode <> 1
     SetShellVarContext current
     RMDir /r "$LOCALAPPDATA\${BUNDLEID}"  ; what the engine of the window kept
