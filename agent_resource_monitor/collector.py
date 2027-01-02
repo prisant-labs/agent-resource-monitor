@@ -395,6 +395,7 @@ def _clean_up_daily(con, ts, prev, settings):
         return
     if 0 <= ts - store.note(con, "rolled_up_ms", 0) < store.DAY_MS:
         return
+    store.drop_old_copies(con, ts)  # first, because it makes room for the rest
     store.roll_up(con, ts, settings["retention_days"])
     if settings["title_days"]:
         store.forget_titles(con, store.titles_before(settings["title_days"], ts))

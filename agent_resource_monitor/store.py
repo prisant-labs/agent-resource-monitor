@@ -3,6 +3,8 @@
 import contextlib
 import hashlib
 import json
+import os
+import re
 import sqlite3
 import time
 
@@ -129,6 +131,11 @@ ACTIVITIES = ("stop", "setting", "forget-titles")
 # What brings a database of each older version up to the next one.
 MIGRATIONS = {1: HELPER_SAMPLE, 2: SLOWDOWN, 3: ORIGINS}
 
+# The copy that is made before such a step, named after the old version. It holds session titles, so it is not kept
+# for good. The pattern also fits a copy that was cut short, and the files that SQLite puts beside one.
+COPY_DAYS = 30
+_COPY = re.compile(r"monitor-before-form-[0-9]+(-newer)?\.db(\.part)?(-journal|-wal|-shm)?")
+
 
 class SchemaError(Exception):
     pass
@@ -158,17 +165,82 @@ def _run_all(con, sql):
             con.execute(statement)
 
 
-def _upgrade(con):
-    """Create the tables, or bring an older database up to date, all in one transaction."""
+def _upgrade(con, path):
+    """Create the tables, or bring an older database up to date, all in one transaction.
+
+    An older database is copied first. Without a copy nothing is changed.
+    """
     with transaction(con):
         version = _version(con)  # read again: another run may have done it while this one waited
         if version == 0:
             _run_all(con, SCHEMA)
             version = SCHEMA_VERSION
+        if version < SCHEMA_VERSION:
+            _copy_first(path, version)
         while version < SCHEMA_VERSION:
             _run_all(con, MIGRATIONS[version])
             version += 1
         con.execute("PRAGMA user_version = %d" % version)
+
+
+def _copy_first(path, version):
+    """Copy the database beside itself. Call this with the write lock held, so that the copy is what will be changed.
+
+    It gets its name when it is complete, so a run that is cut short never leaves half a copy under that name. An
+    earlier copy stays as it is, because it may be the only one of its time. The new one then gets a second name.
+    """
+    target = path.with_name("monitor-before-form-%d.db" % version)
+    if target.exists():
+        target = path.with_name("monitor-before-form-%d-newer.db" % version)
+    part = target.with_name(target.name + ".part")
+    try:
+        _drop(part)  # a journal left beside it would be taken for the journal of the new file
+        # Not through the connection that holds the lock: SQLite then reports "busy" for ever.
+        with contextlib.closing(sqlite3.connect(path, timeout=BUSY_TIMEOUT_S)) as source, \
+                contextlib.closing(sqlite3.connect(part)) as copy:
+            source.backup(copy, progress=_Patience(BUSY_TIMEOUT_S))
+            if _version(copy) != version:
+                raise sqlite3.DatabaseError("the copy is not complete")
+        os.replace(part, target)
+    except (sqlite3.Error, OSError) as e:
+        raise SchemaError("This version changes the form of the history and makes a copy first. The copy could not be "
+                          "made, so the history was not changed: %s" % e) from e
+    finally:
+        with contextlib.suppress(OSError):
+            _drop(part)
+
+
+class _Patience:
+    """Ends a backup that stays busy. By itself it would try again without end, and keep everyone else locked out."""
+
+    def __init__(self, seconds):
+        self.until = time.monotonic() + seconds
+
+    def __call__(self, status, left, total):
+        if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) and time.monotonic() > self.until:
+            raise sqlite3.OperationalError("the database stayed locked")
+
+
+def _drop(part):
+    for end in ("", "-journal", "-wal", "-shm"):
+        part.with_name(part.name + end).unlink(missing_ok=True)
+
+
+def drop_old_copies(con, now):
+    """Delete the copies made before a change of form that are older than COPY_DAYS. Every other file stays.
+
+    The folder is that of the open database, so that a test can never reach the real one.
+    """
+    file = con.execute("SELECT file FROM pragma_database_list WHERE name = 'main'").fetchone()[0]
+    if not file:
+        return
+    with contextlib.suppress(OSError), os.scandir(os.path.dirname(file)) as entries:
+        for entry in entries:
+            # One that is in use stays until the next day.
+            with contextlib.suppress(OSError):
+                if _COPY.fullmatch(entry.name) and entry.is_file(follow_symlinks=False) \
+                        and now - entry.stat(follow_symlinks=False).st_mtime * 1000 > COPY_DAYS * DAY_MS:
+                    os.unlink(entry.path)
 
 
 def connect(path=None):
@@ -180,7 +252,7 @@ def connect(path=None):
         _use_wal(con)
         con.execute("PRAGMA synchronous = NORMAL")
         if 0 <= _version(con) < SCHEMA_VERSION:
-            _upgrade(con)
+            _upgrade(con, path)
         if _version(con) != SCHEMA_VERSION:
             raise SchemaError("%s has schema version %d, but this version of the tool needs %d" % (
                 path, _version(con), SCHEMA_VERSION))
