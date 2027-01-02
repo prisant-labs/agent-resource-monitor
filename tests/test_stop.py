@@ -13,7 +13,7 @@ from unittest import mock
 
 from agent_resource_monitor import machine, owners, screen, stop, store
 
-from .helpers import EXPLORER, HEADLESS, MCP, NOW, database, proc, session, table
+from .helpers import EXPLORER, HEADLESS, MCP, NOW, SHELL_EXE, app, database, proc, session, table
 from .test_records import one
 
 ME = proc(900, 100, "python.exe", 1)
@@ -1077,6 +1077,44 @@ class Hold(unittest.TestCase):
             held.end()
         self.api.WaitForSingleObject.return_value = 0
         held.end()
+
+
+class TheInstalledApp(unittest.TestCase):
+    """Nothing of the app can be stopped, as a row or as one process, and nothing else gains that protection."""
+
+    OTHER = (proc(700, 100, "widgets.exe", exe=PAGE), proc(701, 700, "msedgewebview2.exe", exe=PAGE))
+
+    def now(self, *rows, shell=SHELL_EXE):
+        procs = table(*rows)
+        return stop.Now(procs, owners.assign(procs, [], NOW, monitor_pid=801, shell=shell)[0])
+
+    def test_it_can_never_be_stopped(self):
+        now = self.now(*app(), *self.OTHER)
+        for pid in range(800, 809):
+            for target in (now.of[pid], now.part(pid)):
+                self.assertEqual(stop.problems(target, now, [], 801), [stop.LIMITS["monitor"]], pid)
+        for pid in (700, 701):
+            for target in (now.of[pid], now.part(pid)):
+                self.assertEqual(stop.problems(target, now, [], 801), [], pid)
+
+    def stop(self, drawn, then, key, accept=("unsaved",)):
+        """Draw one table, confirm one target of it, and find another table at the moment of the stop."""
+        target = drawn.part(key[1]) if key[0] == "process" else next(o for o in drawn.owned if stop.ident(o) == key)
+        fake = Fake()
+        with database() as con:
+            result = stop.run(con, stop.ident(target), stop.identity(target, drawn), lambda: (then.procs, then.owned), lambda root: (None, None), 801,
+                              accept, hold=fake.hold, uss_of=lambda row: (row["ws"], False))
+        return result, fake.ended
+
+    def test_an_engine_that_is_known_as_the_app_only_at_the_stop_goes_on(self):
+        # Windows did not give the path of the app when the page was drawn. Its engine was in the row by name then.
+        hidden = self.now({**app()[0], "exe": ""}, *app()[1:], *self.OTHER)
+        seen, both = self.now(*app(), *self.OTHER), self.now(*app())
+        by_name = ("program", "msedgewebview2.exe")
+        self.assertEqual(self.stop(hidden, seen, by_name)[1], [701], "only the engine of the other program")
+        for key, then in ((by_name, both), (("process", 803), seen), (("process", 800), seen), (("program", "agent-resource-monitor.exe"), seen)):
+            result, ended = self.stop(hidden, then, key)
+            self.assertEqual((result["outcome"], ended), ("refused", []), key)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ from agent_resource_monitor import __main__ as cli
 from agent_resource_monitor import collector as C
 from agent_resource_monitor import machine, sessions, store
 
-from .helpers import NOW, SECOND, database, proc, reading, session, table, totals
+from .helpers import NOW, SECOND, SHELL_EXE, app, database, proc, reading, session, table, totals
 
 HOUR = store.HOUR_MS
 TREE = [proc(301, 100, "claude.exe", priv=300), proc(302, 301, "node.exe", priv=100)]
@@ -308,6 +308,16 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(self.run_cli(d, "status"), 1)
             self.assertEqual(Path(d, "monitor.db").read_bytes(), b"not a database" * 100)
             self.assertIn("status failed", Path(d, "collector.log").read_text(encoding="utf-8"))
+
+
+class TheInstalledApp(unittest.TestCase):
+
+    def test_the_recorder_counts_the_app_to_the_monitor(self):
+        for shell, procs in ((SHELL_EXE, 9), (None, None)):
+            with database() as con, mock.patch.object(C.paths, "shell_exe", lambda: shell):
+                take(con, reading(table(*app())))
+                row = one(con, "SELECT procs FROM owner_sample JOIN owner ON id = owner_id WHERE kind = 'monitor'")
+                self.assertEqual(row and row[0], procs)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ from unittest import mock
 from agent_resource_monitor import origins, stop
 from agent_resource_monitor import owners as O
 
-from .helpers import HEADLESS, HOUR, MCP, NOW, SECOND, SESSION_CMD, proc, session, table
+from .helpers import HEADLESS, HOUR, INSTALLED, MCP, NOW, SECOND, SESSION_CMD, SHELL_EXE, app, proc, session, table
 
 APP = proc(200, 100, "claude.exe", 9, exe="C:\\Program Files\\WindowsApps\\Claude_1\\claude.exe")
 
@@ -515,6 +515,117 @@ class Apps(unittest.TestCase):
                                ("leftover", "1-2", "leftovers"), ("program", "msedgewebview2.exe", "other"), ("monitor", "", "other"), ("program", "not-codex.exe", "other")):
             self.assertEqual(O.app_of(kind, key), app, (kind, key))
             self.assertIn(app, O.APPS)
+
+
+class TheInstalledApp(unittest.TestCase):
+    """Which processes are the app of this installed copy, and so "This monitor". The numbers are those of the plan of the app."""
+
+    APP = set(range(800, 809))  # everything of `app()`
+    PYTHON = INSTALLED + "python\\python.exe"
+
+    def rows(self, *rows, files=(), monitor_pid=801, shell=SHELL_EXE):
+        found, _ = O.assign(table(*rows), list(files), NOW, monitor_pid=monitor_pid, shell=shell)
+        keys = [(o["kind"], o["key"]) for o in found]
+        self.assertEqual(len(set(keys)), len(keys), "there is one row of each kind and key")
+        return {k: set(o["pids"]) for k, o in zip(keys, found)}
+
+    def test_1_the_app_with_its_window(self):
+        self.assertEqual(self.rows(*app()), {("monitor", ""): self.APP, ("program", "explorer.exe"): {100}, ("program", "system"): {4}})
+
+    def test_2_the_app_alone(self):
+        self.assertEqual(self.rows(app()[0])["monitor", ""], {800})
+
+    def test_3_the_recorder_counts_itself_and_the_app_in_one_row(self):
+        recorder = [proc(900, 7, "pythonw.exe", 0.001), proc(901, 900, "powershell.exe", 0.001)]
+        self.assertEqual(self.rows(*app(), *recorder, monitor_pid=900)["monitor", ""], self.APP | {900, 901})
+
+    def test_3b_the_page_shows_the_recorder_by_its_name(self):
+        rows = self.rows(*app(), proc(900, 7, "pythonw.exe", 0.001, exe=INSTALLED + "python\\pythonw.exe"))
+        self.assertEqual((rows["monitor", ""], rows["program", "pythonw.exe"]), (self.APP, {900}))
+
+    def test_4_the_recorder_alone(self):
+        self.assertEqual(self.rows(proc(900, 7, "pythonw.exe", 0.001), monitor_pid=900)["monitor", ""], {900})
+
+    def test_5_and_6_a_screen_in_the_terminal_of_a_session(self):
+        root = proc(301, 100, "claude.exe", cmd=SESSION_CMD)
+        for shell, exe in ((None, "C:\\Python312\\python.exe"), (SHELL_EXE, self.PYTHON)):  # from a project folder, and the installed one
+            rows = self.rows(root, proc(302, 301, "bash.exe"), proc(900, 302, "python.exe", 1, exe=exe), proc(901, 900, "powershell.exe", 0.001),
+                             files=[session(root)], monitor_pid=900, shell=shell)
+            self.assertEqual((rows["monitor", ""], rows["session", "s1"]), ({900, 901}, {301, 302}), exe)
+
+    def test_6b_such_a_screen_beside_the_app(self):
+        root = proc(301, 100, "claude.exe", cmd=SESSION_CMD)
+        rows = self.rows(*app(), root, proc(302, 301, "bash.exe"), proc(900, 302, "python.exe", 1, exe=self.PYTHON), files=[session(root)], monitor_pid=900)
+        self.assertEqual((rows["monitor", ""], rows["session", "s1"]), (self.APP | {900}, {301, 302}))
+
+    def test_7_the_engine_of_another_program(self):
+        other = [proc(700, 100, "widgets.exe"), proc(701, 700, "msedgewebview2.exe", cmd="msedgewebview2.exe --embedded-browser-webview=1"),
+                 proc(702, 701, "msedgewebview2.exe", cmd="msedgewebview2.exe --type=renderer")]
+        rows = self.rows(*app(), *other)
+        self.assertEqual((rows["monitor", ""], rows["program", "msedgewebview2.exe"]), (self.APP, {701, 702}))
+
+    def test_8_the_same_file_name_in_another_folder(self):
+        for folder in ("C:\\Downloads\\", INSTALLED + "app\\", INSTALLED[:-1] + " 2\\"):
+            rows = self.rows(*app(), proc(700, 100, "agent-resource-monitor.exe", exe=folder + "agent-resource-monitor.exe"))
+            self.assertEqual((rows["monitor", ""], rows["program", "agent-resource-monitor.exe"]), (self.APP, {700}), folder)
+
+    def test_9_the_test_copy(self):
+        rows = self.rows(*app(), proc(700, 100, "agent-resource-monitor-test.exe", exe=INSTALLED + "agent-resource-monitor-test.exe"))
+        self.assertEqual((rows["monitor", ""], rows["program", "agent-resource-monitor-test.exe"]), (self.APP, {700}))
+
+    def test_10_and_11_the_browser_that_the_app_or_its_server_opened(self):
+        for parent in (800, 801, 803):
+            browser = [proc(700, parent, "chrome.exe", 1, "chrome.exe http://127.0.0.1"), proc(701, 700, "chrome.exe", 1, "chrome.exe --type=renderer")]
+            rows = self.rows(*app(), *browser)
+            self.assertEqual((rows["monitor", ""], rows["browser", "chrome.exe"]), (self.APP, {700, 701}), parent)
+
+    def test_12_file_explorer_of_the_server(self):
+        self.assertEqual(self.rows(*app(), proc(810, 801, "explorer.exe", 1))["monitor", ""], self.APP | {810})
+
+    def test_what_a_person_works_with_is_never_the_monitor(self):
+        for top in (800, 801):
+            for between in ("explorer.exe", "cmd.exe"):
+                root = proc(820, 812, "claude.exe", 1, cmd=SESSION_CMD)
+                below = [proc(810, top, between, 1), proc(812, 810, "windowsterminal.exe", 1), root, proc(821, 820, "node.exe", 1), proc(822, 810, "editor.exe", 1)]
+                for files in ([session(root)], []):
+                    for me in (801, 900):  # the page, and the recorder
+                        rows = self.rows(*app(), *below, files=files, monitor_pid=me)
+                        self.assertIn({820, 821}, rows.values(), (top, between, me))
+                        inside = {810} if between == "explorer.exe" else {810, 812, 822}
+                        self.assertEqual(rows["monitor", ""], self.APP | inside)
+
+    def test_a_session_file_cannot_take_a_part_of_the_app(self):
+        rows = {r["pid"]: r for r in app()}
+        for pid in self.APP:
+            for me in (801, 900):
+                self.assertEqual(self.rows(*app(), files=[session(rows[pid], status="busy")], monitor_pid=me)["monitor", ""], self.APP, (pid, me))
+
+    def test_13_the_letter_case_of_the_path(self):
+        for shell in (SHELL_EXE, SHELL_EXE.upper(), INSTALLED + "agent-resource-monitor.exe"):
+            self.assertEqual(self.rows(app()[0], monitor_pid=-1, shell=shell)["monitor", ""], {800}, shell)
+
+    def test_14_an_unknown_path_is_not_the_app(self):
+        hidden = [{**app()[0], "exe": ""}, *app()[1:]]
+        for shell in (SHELL_EXE, "", None):
+            rows = self.rows(*hidden, shell=shell)
+            self.assertEqual((rows["monitor", ""], rows["program", "agent-resource-monitor.exe"]), ({801, 802}, {800}), shell)
+            self.assertEqual(rows["program", "msedgewebview2.exe"], set(range(803, 809)))
+            self.assertNotIn(("monitor", ""), self.rows(*hidden, monitor_pid=-1, shell=shell), "many programs have no path")
+
+    def test_15_a_second_start_that_is_about_to_end(self):
+        second = proc(700, 100, "agent-resource-monitor.exe", 0.001, exe=INSTALLED + "agent-resource-monitor.exe")
+        self.assertEqual(self.rows(*app(), second)["monitor", ""], self.APP | {700})
+        self.assertEqual(self.rows(*app(), {**second, "ppid": 800})["monitor", ""], self.APP | {700})
+
+    def test_every_process_has_one_owner_on_random_tables_with_the_app(self):
+        names, rng = ["claude.exe", "codex.exe", "node.exe", "msedge.exe", "bash.exe", "msedgewebview2.exe", "python.exe"], random.Random(11)
+        for _ in range(200):
+            rows = [proc(p, rng.randint(1, 40), rng.choice(names), rng.uniform(0, 9), rng.choice(["", SESSION_CMD, HEADLESS, MCP]),
+                         exe=rng.choice(["", "", "C:\\x\\y.exe", SHELL_EXE])) for p in range(5, 35)]
+            t, me = table(*rows), rng.randint(5, 40)
+            found = self.rows(*rows, files=[session(r, "s%d" % r["pid"]) for r in rng.sample(rows, 3)], monitor_pid=me)
+            self.assertEqual(sorted(p for pids in found.values() for p in pids), sorted(set(t) - {0}))
+            self.assertLessEqual({p for p, r in t.items() if r["exe"] == SHELL_EXE} | {me} & set(t), found.get(("monitor", ""), set()))
 
 
 if __name__ == "__main__":

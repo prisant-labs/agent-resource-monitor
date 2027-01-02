@@ -64,9 +64,10 @@ class Monitor:
 
     def __init__(self, connect=store.connect, read=machine.read, read_sessions=sessions.read, me=None, only=None,
                  log=lambda text: None, uss_of=None, new_id=lambda: secrets.token_hex(8), read_jobs=codex_jobs.read,
-                 files=None, own_files=paths.own_files):
+                 files=None, own_files=paths.own_files, shell=paths.shell_exe):
         self.connect, self.read, self.read_sessions = connect, read, read_sessions
         self.me = os.getpid() if me is None else me
+        self.shell = shell()  # the app that this copy was installed with, which can never be stopped either
         self.log, self.new_id, self.read_jobs = log, new_id, read_jobs
         self.uss_of = uss_of or (lambda row: machine.uss_mb(row))
         self.only = only  # for tests: nothing but these processes and what is below them may ever be stopped
@@ -94,7 +95,7 @@ class Monitor:
         reading = self.read()
         found, _, _ = self.read_sessions()
         found = found + collector.remembered_sessions(con, reading.procs, found)
-        return reading, owners.assign(reading.procs, found, reading.wall_ft, monitor_pid=self.me)[0]
+        return reading, owners.assign(reading.procs, found, reading.wall_ft, monitor_pid=self.me, shell=self.shell)[0]
 
     def page(self, fresh=False):
         """Everything the page shows."""
