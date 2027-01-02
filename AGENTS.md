@@ -20,7 +20,7 @@ cargo test --release --locked -j 4                                              
 cargo build --release --locked -j 4 --features test-copy --bin agent-resource-monitor-test  # the copy that tests may start
 ```
 
-On the owner's PC, add `--offline`, start it at low priority, and ask when a package is missing. `python scripts/measure-app.py gate` measures the test copy. It opens windows for some minutes, so say so before.
+On the owner's PC, add `--offline`, start it at low priority, and ask when a package is missing. `python scripts/measure-app.py gate --exe EXE --work DIR` measures the test copy, and ends with an error when a limit or a check of the gate does not hold, or was not measured. It opens windows for some minutes, so say so before.
 
 `python scripts/bundle.py build FOLDER --copy test` builds the Python folder of the app. It downloads three packages with fixed checksums into `build/parts`, and only once.
 
@@ -63,7 +63,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/web/history.js`, `settings.js`, `ui.js`, `page.js` | The History page and the small charts, the Settings page, shared helpers, and the rest. `page.js` loads last and starts the others |
 | `tray/Tray.cs` | The tray program. It starts and stops the screen, and turns the recorder's task and its own start with Windows on and off. `scripts/build-tray.ps1` builds it, and `tests/test_tray.py` checks that it compiles |
 | `shell/` | The Windows app: a tray icon, and a window with the page of the screen. `life.rs` decides what comes next, `server.rs` starts the screen, `window.rs` holds the rules of the window, `names.rs` the names of both copies and the start options of the engine |
-| `scripts/measure-app.py` | Measures the app: memory with the window open and closed, connections, and the start options of the engine |
+| `scripts/measure-app.py` | Measures the app: memory with the window open and closed, connections, and the start options of the engine. `tests/test_measure.py` tests its rules without a window |
 | `scripts/bundle.py`, `scripts/bundle-parts.json` | Build the folder that the installed app brings, with a Python of its own. The second file has the addresses and checksums of the packages |
 | `agent_resource_monitor/history.py` | The figures behind the charts, from raw samples and hours together |
 | `agent_resource_monitor/store.py` | SQLite schema, settings and the hourly roll-up |
@@ -132,5 +132,6 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - The app gets no capability of Tauri. Without one, the page in its window can call nothing. `tests/test_shell.py` checks it.
 - The engine of the app's window takes only the last `--disable-features=`. Every feature to turn off belongs into the one list in `names.rs`, with Tauri's own three.
 - Start only the test copy of the app, `agent-resource-monitor-test.exe`, never the other one. It needs a history folder of its own.
+- A new check of the gate belongs into `verdict` in `scripts/measure-app.py`, with a test that it fails when it is missing. Until 2027-01-01, a right that the page should not have was written down and did not fail the gate.
 - To measure the app, its window has to be seen. The engine treats a covered window as hidden, and the page then stops reading.
 - `collect()` shows no notification unless it is given `notify`. Keep it that way, so that tests stay silent.
