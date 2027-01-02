@@ -10,6 +10,7 @@ Not in any release yet. Nothing changes for people who run the tool from its fol
 
 - The source of an app with a tray icon and a window of its own that shows the page, and a script that measures how much memory it uses.
 - The app counts as the monitor itself, with its window and everything below it, and can never be stopped. It is known by the place of its file and not by its name.
+- The measuring script fails when one of its checks fails or is missing, and starts the test copy of the app only.
 
 ## [0.7.0] - 2026-12-31
 
