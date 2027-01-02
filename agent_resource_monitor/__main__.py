@@ -1,5 +1,5 @@
-"""Command line: python -m agent_resource_monitor collect | status | screen | settings |
-forget-titles | test-warning
+"""Command line: python -m agent_resource_monitor [--home FOLDER] collect | status | screen | settings |
+forget-titles | test-warning | history-form
 """
 
 import argparse
@@ -7,6 +7,8 @@ import contextlib
 import json
 import logging
 import logging.handlers
+import os
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -152,9 +154,19 @@ def cmd_test_warning(con, args):
     say("Sent a test notification. If none appeared, check Do not disturb in Windows.")
 
 
+def cmd_history_form(args):
+    """Say which form the history has, and which one this version knows. Every other command would upgrade it."""
+    path, form = paths.db_path(), None
+    if path.exists():
+        with contextlib.closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=store.BUSY_TIMEOUT_S)) as con:
+            form = con.execute("PRAGMA user_version").fetchone()[0]
+    say(json.dumps({"history": form, "known": store.SCHEMA_VERSION}))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="agent_resource_monitor", description="Records who is using this PC.")
     ap.add_argument("--version", action="version", version=__version__)
+    ap.add_argument("--home", metavar="FOLDER", help="keep the history in this folder. For a scheduled task, which has no environment of its own")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("collect", help="take and store one sample")
     c.add_argument("--if-due", action="store_true", help="do nothing until the sampling interval has passed")
@@ -170,11 +182,19 @@ def main(argv=None):
     f.add_argument("days", type=_days, help="sessions not seen for this many days. 0 means all of them")
     f.add_argument("--yes", action="store_true", help="delete them. Without this, only count them")
     sub.add_parser("test-warning", help="show a test notification")
+    sub.add_parser("history-form", help="show the form of the history file, without changing it. null means that there is none")
     args = ap.parse_args(argv)
+    if args.home is not None:
+        if not args.home.strip():
+            ap.error("--home needs a folder")
+        os.environ[paths.ENV_HOME] = os.path.abspath(args.home)  # before anything asks where the history is
     if sys.stdout is not None:
         with contextlib.suppress(AttributeError):
             sys.stdout.reconfigure(errors="replace")  # titles can hold characters the console lacks
     try:
+        if args.cmd == "history-form":
+            cmd_history_form(args)
+            return 0
         with contextlib.closing(store.connect()) as con:
             {"collect": cmd_collect, "status": cmd_status, "settings": cmd_settings, "screen": cmd_screen,
              "forget-titles": cmd_forget_titles, "test-warning": cmd_test_warning}[args.cmd](con, args)
