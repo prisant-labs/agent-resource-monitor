@@ -5,12 +5,13 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_resource_monitor import machine, owners, stop, store
+from agent_resource_monitor import machine, owners, screen, stop, store
 
 from .helpers import EXPLORER, HEADLESS, MCP, NOW, SHELL_EXE, app, database, proc, session, table
 from .test_records import one
@@ -890,6 +891,22 @@ class RealProcesses(unittest.TestCase):
             result = stop.run(con, ("session", "s1"), stop.identity(owner, stop.Now(procs, owned)), look, lambda sid: ("idle", 1), me=-1, only={root.pid})
             self.assertEqual((result["outcome"], result["problems"]), ("stopped", []))
             self.assertEqual({p.is_running() for p in tree}, {False})
+            self.assertEqual({p.is_running() for p in neighbour}, {True})
+
+    def test_a_series_ends_its_trees_and_no_other(self):
+        with family() as (first, one_tree), family() as (second, other_tree), family() as (_, neighbour), tempfile.TemporaryDirectory() as folder:
+            procs = machine.read_processes()[0]
+            files = [{**session(procs[p.pid], sid), "status_at_ms": 1} for p, sid in ((first, "s1"), (second, "s2"))]
+            monitor = screen.Monitor(connect=lambda: store.connect(Path(folder) / "monitor.db"), read_sessions=lambda: (files, 0, set()),
+                                     me=-1, only={first.pid, second.pid})
+            rows, lines = [{"kind": "session", "key": sid} for sid in ("s1", "s2")], []
+            page = monitor.page()
+            self.assertEqual([set(p["pid"] for p in r["tree"]) for r in sorted(page["rows"], key=lambda r: r["key"]) if r["kind"] == "session" and r["key"] in ("s1", "s2")],
+                             [{p.pid for p in tree} for tree in (one_tree, other_tree)])
+            monitor.stop_several(monitor.ask_several(page["id"], rows)["question"], rows, lines.append, lambda: False)
+            self.assertEqual([(x["outcome"], x["problems"], x["ended"], x["still_there"]) for x in lines if "outcome" in x],
+                             [("stopped", [], len(tree), 0) for tree in (one_tree, other_tree)])
+            self.assertEqual({p.is_running() for p in one_tree + other_tree}, {False})
             self.assertEqual({p.is_running() for p in neighbour}, {True})
 
     @unittest.skipUnless(BASH.is_file(), "needs Git for Windows")

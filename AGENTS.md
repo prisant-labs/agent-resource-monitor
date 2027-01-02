@@ -111,6 +111,7 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - The app of an installed copy is known by the full path of its file, `paths.shell_exe`, never by its name. What is not surely the app is not the monitor: it then keeps its Stop button, and a stop closes a window. The other mistake would hide a program of the user. The recorder is not recognised, because a script of the user could run with the same Python.
 - `origins.py` never changes an owner, its label or its processes. A stop, the never-stop list and the history hang on them.
 - Everything with a Stop button is drawn in `drawList`, before `listed` is set. A click of the mouse on one counts only when the mouse moved onto it, see the end of `details.js`. Do not work around that.
+- `Monitor.series` is only tried, and never waited for except in `serve`. A series takes `Monitor.lock` anew for each row, compares with its own copy of the identities in `Monitor.several`, accepts no risk, and draws no page. `/api/call-off` must wait for no lock and no database.
 - `capture.py` never takes `Monitor.lock` and never opens the database, so that neither a reading nor a stop waits for a recording.
 - A path never comes from the page. `Monitor.open` and `Monitor.describe` take it from `Monitor.shown`, which holds what a drawn page showed. Never add a request that holds a path.
 - Every path passes all checks of `places.check` before anything asks Windows about it. Even `os.path.exists` on a network path can sign in to another computer.

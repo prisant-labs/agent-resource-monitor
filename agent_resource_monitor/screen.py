@@ -12,8 +12,11 @@ import http.server
 import json
 import os
 import secrets
+import select
 import socket
+import sqlite3
 import threading
+import time
 import webbrowser
 from importlib import resources
 
@@ -34,6 +37,20 @@ FILES = {"/": ("page.html", "text/html"), "/page.css": ("page.css", "text/css"),
 # What a request to open something holds, by what it wants. Anything else in it, such as a path, makes it a bad request.
 OPENS = {"folder": {"what": str, "page": str, "kind": str, "key": str}, "program": {"what": str, "page": str, "pid": int}, "data": {"what": str}}
 DESCRIBE = {"page": str, "kind": str, "key": str}
+ROW, QUESTION = {"kind": str, "key": str}, {"question": str}
+SEVERAL_ROWS = {"/api/ask-several": {"page": str, "rows": list}, "/api/stop-several": {"question": str, "rows": list}}
+# Why a series ended before its last row had its turn.
+SERIES_ENDS = {
+    "called-off": "The rest was called off.",
+    "page-closed": "The page that confirmed it was closed.",
+    "monitor-closing": "The monitor is closing.",
+    "unreadable": "This PC could not be read, so nothing further was stopped.",
+    "unlogged": "The activity log could not be written, so nothing further was stopped.",
+    "failed": "It failed. See collector.log.",
+}
+TOO_OLD = "This page is too old. Refresh it and try again."
+OTHER_ROWS = "The page confirmed other rows than it had asked about, so nothing was stopped. Refresh it and try again."
+SEVERAL = "several-"  # how the number of a question about several rows begins, so that nothing else passes for one
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -58,6 +75,11 @@ class Monitor:
         self.lock = threading.Lock()  # one reading or stop at a time
         self.last = None  # (awake clock, page)
         self.asked = collections.OrderedDict()  # {question id: {(kind, key): identity}}
+        self.several = collections.OrderedDict()  # {question about several rows: {(kind, key): identity}}, until it is confirmed
+        self.offs = {}  # {question about several rows: the event that calls off what is left}
+        self.series = threading.Lock()  # one series at a time. It is tried and never waited for, except when closing
+        self.waiting = collections.deque()  # the rows of the present series that have not had their turn
+        self.closing = threading.Event()
         self.dropped = collections.OrderedDict()  # {id of a page or question that is gone: {(kind, key): name}}
         self.starts = {}  # {page id: {pid: start}}, for questions about one process
         self.shown = {}  # {page id: ({(kind, key): (folder, [pid])}, {pid: (name, path)})}, for File Explorer and descriptions
@@ -244,23 +266,166 @@ class Monitor:
                 if name:
                     stop.log(con, target, "refused", name=name, problems=why)
                 return {"outcome": "refused", "problems": why}
-            seen = {}
-
-            def look():
-                seen["reading"], owned = self._look(con)
-                return seen["reading"].procs, owned
-            result = stop.run(con, target, then, look, self._status_now, self.me, accept, self.only)
-            self.last = None
-            before, seen = result.pop("pids", None), result.pop("seen", None)
-            if before:  # look again, both to refresh the page and to see what is left
-                result["still_there"] = None  # not known, until the PC has been read
+            result, after, _ = self._stop_row(con, target, then, accept)
+            if after:
                 try:
-                    reading, owned = self._look(con)
-                    result["still_there"] = stop.still_there(before, seen, reading.procs)
-                    self._draw(con, reading, owned)
+                    self._draw(con, *after)
                 except Exception as e:  # the stop is over, and what it did must reach the page
                     self.log("screen, after a stop: %s: %s" % (type(e).__name__, e))
             return result
+
+    def _stop_row(self, con, target, then, accept=()):
+        """One stop with everything around it but the drawing. Under `self.lock`.
+
+        Gives the result for the page, the reading after it or None, and why nothing further may be stopped, from SERIES_ENDS, or None.
+        """
+        seen, failed = {}, False
+
+        def look():
+            nonlocal failed
+            try:
+                seen["reading"], owned = self._look(con)
+            except machine.ReadError:
+                failed = True
+                raise
+            return seen["reading"].procs, owned
+        result = stop.run(con, target, then, look, self._status_now, self.me, accept, self.only)
+        self.last = after = None
+        before, seen = result.pop("pids", None), result.pop("seen", None)
+        if before:  # look again, both to refresh the page and to see what is left
+            result["still_there"] = None  # not known, until the PC has been read
+            try:
+                after = self._look(con)
+                result["still_there"] = stop.still_there(before, seen, after[0].procs)
+            except Exception as e:  # the stop is over, and what it did must reach the page
+                self.log("screen, after a stop: %s: %s" % (type(e).__name__, e))
+                after, failed = None, True
+        return result, after, "unlogged" if stop.UNFINISHED in result["problems"] else "unreadable" if failed else None
+
+    # ---------- several rows with one confirmation ----------
+
+    def ask_several(self, page, rows):
+        """Keep what a drawn page showed of these rows, under a number of its own. Takes no lock."""
+        shown, targets = self.drawn.get(page), [(r["kind"], r["key"]) for r in rows]
+        if shown is None or any(t not in shown for t in targets):
+            raise store.Refused(TOO_OLD)
+        if not targets or len(set(targets)) != len(targets):
+            raise store.Refused("A row is missing or named twice.")
+        if any(t[0] not in ("session", "leftover") or shown[t]["risks"] for t in targets):
+            raise store.Refused("Only idle sessions and leftovers without a risk can be stopped together.")
+        question = SEVERAL + self.new_id()
+        self.offs[question] = threading.Event()
+        self.several[question] = {t: shown[t] for t in targets}
+        while len(self.several) > KEPT:
+            self.offs.pop(self._drop(self.several), None)
+        return {"question": question}
+
+    def cancel_several(self, question):
+        """Record that a person opened the question and said no."""
+        terms = self.several.pop(question, None)
+        if terms:  # one that is running keeps its event, or nothing could call it off any more
+            self.offs.pop(question, None)
+        names = {t: then["name"] for t, then in terms.items()} if terms else self._forgotten(question)
+        with contextlib.closing(self.connect()) as con:
+            self._log_all(con, names, "cancelled")
+        return {}
+
+    def _forgotten(self, question):
+        """The names in a question about several rows that newer ones have replaced. Each only once."""
+        return self.dropped.pop(question, {}) if question.startswith(SEVERAL) else {}
+
+    def call_off(self, question):
+        """Let no further row begin. Waits for nothing, neither for a lock nor for the database."""
+        off = self.offs.get(question)
+        if off:
+            off.set()
+        return {}
+
+    def stop_several(self, question, rows, say, gone):
+        """Stop the rows of a confirmed question, one after the other, and say what happens."""
+        if not self.series.acquire(blocking=False):  # the question stays, so that it can be confirmed again
+            raise store.Refused("Another series of stops is still running. Wait for its end and try again.")
+        try:
+            if self.closing.is_set():
+                raise store.Refused(SERIES_ENDS["monitor-closing"])
+            with contextlib.closing(self.connect()) as con:  # an error here leaves the question as it is
+                terms = self.several.pop(question, None)  # whoever takes it out is the only one who can begin it
+                if terms is None:
+                    self._log_all(con, self._forgotten(question), "refused", problems=[TOO_OLD])
+                    raise store.Refused(TOO_OLD)
+                try:
+                    if list(terms) != [(r["kind"], r["key"]) for r in rows]:  # the page has mixed up two questions
+                        self._log_all(con, {t: then["name"] for t, then in terms.items()}, "refused", problems=[OTHER_ROWS])
+                        raise store.Refused(OTHER_ROWS)
+                    self._series(con, terms, self.offs[question], say, gone)
+                finally:
+                    self.offs.pop(question, None)
+        finally:
+            self.series.release()
+
+    def _series(self, con, terms, off, say, gone):
+        rows, done, told, end = list(terms), 0, 0, None  # how many rows have had their turn, and of how many the page knows the outcome
+        self.waiting.clear()  # write_off leaves nothing here. Should it ever, the rows are not those of this series
+        self.waiting.extend((t, terms[t]["name"]) for t in rows)
+        try:
+            for n, target in enumerate(rows):
+                with self.lock:
+                    end = ("monitor-closing" if self.closing.is_set() else "page-closed" if gone()
+                           else "called-off" if off.is_set() else None)
+                    if end:
+                        break
+                    say({"row": n, "begins": True})
+                    self.waiting.popleft()
+                    done, before = n + 1, con.total_changes
+                    try:
+                        result, _, halt = self._stop_row(con, target, terms[target])
+                    except Exception as e:
+                        self.log("screen, a series: %s" % type(e).__name__)
+                        if con.total_changes == before:  # a stop is logged before anything ends, so nothing has ended
+                            self.waiting.appendleft((target, terms[target]["name"]))
+                            done = n
+                        end = "unlogged" if isinstance(e, sqlite3.Error) else "failed"
+                        break
+                say({"row": n, **result})
+                told = n + 1
+                if halt:
+                    end = halt
+                    break
+                time.sleep(0.05)  # so that another window can have its turn
+        except OSError:  # of `say`, because an error of a row does not get this far: the page is gone
+            end = "page-closed"
+        except Exception as e:
+            self.log("screen, a series: %s" % type(e).__name__)
+            end = "failed"
+        logged = self.write_off(con)
+        if told == len(rows):
+            end = None
+        with contextlib.suppress(OSError):
+            say({"end": end, "text": SERIES_ENDS[end] if end else "", "left": list(range(done, len(rows))), "logged": logged})
+
+    def write_off(self, con=None):
+        """Log every row that has not had its turn. Each one once, whoever comes first."""
+        names = {}
+        with contextlib.suppress(IndexError):
+            while True:
+                target, name = self.waiting.popleft()
+                names[target] = name
+        if not names:
+            return True
+        try:
+            with contextlib.closing(self.connect()) if con is None else contextlib.nullcontext(con) as con:
+                self._log_all(con, names, "cancelled")
+            return True
+        except sqlite3.Error as e:
+            self.log("screen, a series: %s" % type(e).__name__)
+            return False
+
+    @staticmethod
+    def _log_all(con, names, outcome, **more):
+        if names:
+            with store.transaction(con):
+                for target, name in names.items():
+                    stop.log(con, target, outcome, name=name, **more)
 
     def _confirmed(self, page_id, target):
         """What a person saw of a target, on a drawn page or in a question about one process."""
@@ -439,7 +604,7 @@ class Server(http.server.ThreadingHTTPServer):
         def watch():
             while not done.wait(every_s):
                 self.monitor.recording.expire()
-                if machine.awake_clock() - self.asked > QUIET_MIN * usage.MINUTE and not self.monitor.lock.locked():
+                if machine.awake_clock() - self.asked > QUIET_MIN * usage.MINUTE and not self.monitor.lock.locked() and not self.monitor.series.locked():
                     self.shutdown()
                     return
         threading.Thread(target=watch, daemon=True).start()
@@ -495,6 +660,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
         finally:
             self.server.asked = machine.awake_clock()
 
+    def _gone(self):
+        """Whether the page has closed its connection. It sends nothing more, so anything to read is its end."""
+        try:
+            return bool(select.select([self.connection], [], [], 0)[0]) and not self.connection.recv(1, socket.MSG_PEEK)
+        except OSError:
+            return True
+
+    def _stream(self, question, rows):
+        """One line of JSON for each thing that happens. The end of the connection ends the answer."""
+        self.server.asked, begun = machine.awake_clock(), False
+
+        def say(line):
+            nonlocal begun
+            self.server.asked = machine.awake_clock()
+            if not begun:
+                begun = True
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                for name, value in HEADERS.items():
+                    self.send_header(name, value)
+                self.end_headers()
+            self.wfile.write(json.dumps(line).encode("utf-8") + b"\n")
+        try:
+            self.server.monitor.stop_several(question, rows, say, self._gone)
+            return
+        except store.Refused as e:
+            code, why = 400, str(e)
+        except Exception as e:
+            self.server.log("screen: %s: %s" % (type(e).__name__, e))
+            code, why = 500, "It failed. See collector.log."
+        if not begun:  # later no other answer can be given, and the page sees that the end is missing
+            with contextlib.suppress(OSError):  # the page was closed meanwhile
+                self._json(code, {"error": why})
+
     def do_GET(self):
         if self.path in FILES:  # the page itself holds nothing private
             if self.headers.get_all("Host") != [self.server.host]:
@@ -523,11 +722,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         work = {"/api/stop": monitor.stop, "/api/ask": monitor.ask, "/api/cancel": monitor.cancel, "/api/view": monitor.keep_view,
                 "/api/setting": monitor.change_setting, "/api/never-stop": monitor.change_never_stop,
                 "/api/record": monitor.record,
+                "/api/ask-several": lambda data: monitor.ask_several(**data), "/api/cancel-several": lambda data: monitor.cancel_several(**data),
+                "/api/call-off": lambda data: monitor.call_off(**data), "/api/stop-several": lambda data: self._stream(**data),
                 "/api/open": lambda data: monitor.open(**data), "/api/describe": lambda data: monitor.describe(**data)}.get(self.path)
         if work is None:
             return self._json(404, {"error": "not found"})
         try:
-            if size > MAX_BODY:
+            if size > (16 * MAX_BODY if self.path in SEVERAL_ROWS else MAX_BODY):
                 raise ValueError
             data = json.loads(body)
             if self.path == "/api/view":
@@ -537,6 +738,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/open":
                 args = [data]
                 if not _fits(data, OPENS.get(data["what"])):
+                    raise ValueError
+            elif self.path in SEVERAL_ROWS:
+                args = [data]
+                if not _fits(data, SEVERAL_ROWS[self.path]) or not all(type(r) is dict and _fits(r, ROW) for r in data["rows"]):
+                    raise ValueError
+            elif self.path in ("/api/cancel-several", "/api/call-off"):
+                args = [data]
+                if not _fits(data, QUESTION):
                     raise ValueError
             elif self.path == "/api/describe":
                 args = [data]
@@ -567,7 +776,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     args.append(accept)
         except (ValueError, KeyError, TypeError, RecursionError):
             return self._json(400, {"error": "bad request"})
-        if self.path not in ("/api/stop", "/api/cancel"):  # these can wait for the database, and a stop must not wait for them
+        if self.path == "/api/stop-several":  # it writes its own answer, line by line
+            return work(*args)
+        if self.path not in ("/api/stop", "/api/cancel", "/api/cancel-several"):  # these can wait for the database, and a stop must not wait for them
             return self._answer(lambda: work(*args))
         with self.server.answering:
             return self._answer(lambda: work(*args))
@@ -601,4 +812,8 @@ def serve(say, log, browser=True, monitor=None, until_input_closes=False):
             done.set()
             server.monitor.recording.cancel()
             # Let a stop that is under way finish and reach the page, and let no other begin.
+            server.monitor.closing.set()
+            until = time.monotonic() + CLOSING_S
             server.answering.acquire(timeout=CLOSING_S)
+            if not server.monitor.series.acquire(timeout=max(0, until - time.monotonic())):
+                server.monitor.write_off()  # the row under way hangs, and the rest will not have a turn

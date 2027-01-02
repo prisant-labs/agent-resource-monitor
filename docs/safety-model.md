@@ -108,7 +108,7 @@ A parent from Git Bash's list counts only where Windows names no parent that is 
 - **It refuses other websites.** The `Host` and `Origin` of a request must be its own, and a stop or a changed setting must be a `POST` with JSON.
 - **The page loads nothing from the internet,** and treats titles as plain text. **About** has links to this tool on GitHub. The browser opens one only when you click it, and GitHub does not learn the address of this page.
 - **It closes by itself** 10 minutes after the page was closed.
-- **The tray program** starts the same command and opens the same address, in the default browser or in one chosen from its menu. When it starts, it reads from the Windows registry which of the four browsers in its menu are installed, and where. It never ends a process, not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. The screen also closes if the tray program is gone.
+- **The tray program** starts the same command and opens the same address, in the default browser or in one chosen from its menu. When it starts, it reads from the Windows registry which of the four browsers in its menu are installed, and where. It never ends a process, not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. It calls off the rest of a series. The screen also closes if the tray program is gone.
 - **The tray program changes two things in Windows,** each only when you click its switch. **Record history** turns the recorder's scheduled task on or off, and creates it when there is none. It never changes what an existing task runs. **Start with Windows** adds or removes one shortcut in your Startup folder. Neither deletes history.
 - **The app** starts the same command and shows the same address in a window of its own. The window is drawn by WebView2, the engine of Edge that is part of Windows 11. The page has no more rights there than in a browser: it cannot call the app, and the window refuses every other address. The window keeps no history, so the address with the token is not stored. The app can also open the page in the default browser, or in one of four browsers from its menu. It does not do so yet, and the links to GitHub do nothing in its window for now.
 - **The app never ends a process,** not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. The screen also closes if the app is gone.
@@ -190,7 +190,7 @@ The screen can stop any row of its list, or one process of a row, one at a time.
 5. **A stop never leaves its row.** For one process, it ends that process and what is below it in the same row. What was started from it but belongs to another row is named in the question and goes on. Ending a launcher therefore does not close the programs that it opened. A program may still close by itself when the one that started it is gone. The commands of a session belong to its row and end with it. The exceptions are a browser that a person uses and the Claude app. When only Git Bash's list ties them to the session, they keep their own row and go on.
 6. A row that gathers processes by name, such as `python.exe`, ends only the processes that were on the page, and what these have started under the same name since.
 7. Children end first, so that nothing is orphaned when a stop fails half-way. With an accepted risk the parents end first, because a program at work would start its children again.
-8. Every stop, refusal and cancellation goes into the activity log, which is never deleted. A stop is written down before it begins. Accepted risks are logged as fixed words. A request that names something the screen never showed is refused without a row. So is an answer to a page or question that more than 200 newer ones have replaced.
+8. Every stop, refusal and cancellation goes into the activity log, which is never deleted. A stop is written down before it begins. Accepted risks are logged as fixed words. A request that names something the screen never showed is refused without a row. So is an answer to a page or question that more than 200 newer ones have replaced. A row of a series that was called off, or that never had its turn, is logged as cancelled. A confirmation that is refused because another series runs, or because the monitor is closing, is refused without a row.
 9. The page can add a word to the never-stop list at once. Taking one off makes something stoppable again, so the page asks first, and the server refuses a removal that was not confirmed. Each change is logged as one word added or removed.
 
 ### Whose browser it is
@@ -238,7 +238,7 @@ The question names each of these risks, and **Stop** works only after a box is t
 
 ### What must not have changed
 
-Each question about one process has a number of its own. What another window asks about the same process does not change the terms that a person confirmed.
+Each question about one process has a number of its own. What another window asks about the same process does not change the terms that a person confirmed. A question about several rows has a number too, and keeps what the page showed of each row when it was opened.
 
 - A target that was restarted is refused.
 - A session that was idle in the question must still be idle, with the same time of its last change, whatever else was accepted. This is read once more after the stop is written down, right before the first process ends.
@@ -249,6 +249,18 @@ Each question about one process has a number of its own. What another window ask
 - A process that was in the question and no longer belongs to the target goes on. This happens when Git Bash's list cannot be read the second time. The result says how many go on.
 
 An idle session can still have background work under it. The question names whatever is not a known helper server, and says so when a leftover may still be in use.
+
+### Stopping several at once
+
+The server can stop several rows after one confirmation. The page does not offer this yet.
+
+1. Only idle sessions and leftovers without a risk can be in such a question. The server refuses a question that holds anything else.
+2. One question names every row. Each row is compared with what the page showed when that question was opened, and never with a later drawing.
+3. Each row is a stop of its own, with every check above. Its reading of the PC begins after the stop of the previous row has ended. No risk can be accepted, so a row that has one by then is refused.
+4. A row that is refused or fails does not prevent the others. When the PC cannot be read, or the activity log cannot be written or completed, nothing further is stopped.
+5. The rest can be called off at any time. Closing or reloading the page that confirmed, or closing the monitor, calls it off too. A stop whose checks have begun is finished. If the reading for it hangs, the monitor closes after 90 seconds without it, and this one row may be missing in the log.
+6. One series runs at a time in each monitor. A single stop from another window can run between two of its rows.
+7. Each question can be confirmed once. The confirmation names the rows again, and the server stops nothing when they differ from the question.
 
 ## When something goes wrong
 

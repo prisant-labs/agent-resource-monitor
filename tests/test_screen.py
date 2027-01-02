@@ -96,7 +96,7 @@ class Defences(Case):
     def test_a_stop_needs_all_of_it_and_json(self):
         page = self.ask("GET", "/api/page")[1]["id"]
         body = {"page": page, "kind": "session", "key": "s1"}
-        for path in ("/api/stop", "/api/cancel", "/api/ask"):
+        for path in ("/api/stop", "/api/cancel", "/api/ask", "/api/ask-several", "/api/stop-several", "/api/cancel-several", "/api/call-off"):
             for bad in ({"X_Monitor_Token": None}, {"Host": "evil.example"}, {"Origin": None}, {"Origin": "https://evil.example"},
                         {"Content_Type": "text/plain"}, {"Content_Type": None}):
                 self.assertEqual(self.ask("POST", path, body, **bad)[0], 403, bad)
@@ -817,7 +817,409 @@ class Stopping(Case):
             self.assertEqual(self.draw()["activity"][0]["name"], store.FORGOTTEN)
 
 
-class Closing(Case):
+class SeriesCase(Case):
+    """Sessions that can be stopped together. Every process is invented, and ends only in `self.fake`."""
+
+    def many(self, count, children=()):
+        """Draw a page with so many idle sessions, s0 and on, as if nothing had ended before."""
+        roots = [proc(1000 + 10 * n, 1, "claude.exe", 9000 + n) for n in range(count)]
+        self.rows, self.files = [*roots, *children], [session(r, "s%d" % n, title="Secret %d" % n) for n, r in enumerate(roots)]
+        self.monitor.only, self.fake, self.lines = {r["pid"] for r in roots}, Fake(), []
+        self.monitor.log = self.server.log = self.lines.append
+        self.readings, self.fails, self.at_the_end = [], {}, lambda row: None  # what had ended when each reading began
+
+        def read():
+            self.readings.append(len(self.fake.ended))
+            if len(self.readings) in self.fails:
+                raise self.fails[len(self.readings)]
+            self.rows = [r for r in self.rows if r["pid"] not in self.fake.ended]
+            return self.read()
+
+        def uss_of(row):  # the last thing that is asked before a stop is logged
+            self.at_the_end(row)
+            return 1.0, False
+        self.monitor.read = read
+        patch = mock.patch.object(screen.stop.run, "__defaults__", (None, lambda row: self.fake.hold(row), uss_of))
+        patch.start()
+        self.addCleanup(patch.stop)
+        page = self.ask("GET", "/api/page?fresh")[1]
+        self.readings.clear()
+        self.before = len(self.activity())
+        return page
+
+    @staticmethod
+    def named(names):
+        return [{"kind": "session", "key": k} for k in names]
+
+    def question(self, page, names):
+        status, answer, _ = self.ask("POST", "/api/ask-several", {"page": page["id"], "rows": self.named(names)})
+        self.assertEqual(status, 200, answer)
+        return answer["question"]
+
+    def confirm(self, question, names):
+        """Every line of the series, or why it did not begin."""
+        status, text, answer = self.ask("POST", "/api/stop-several", {"question": question, "rows": self.named(names)})
+        if status != 200:
+            return text["error"]
+        self.assertEqual((answer.getheader("Content-Type"), answer.getheader("Cache-Control")), ("application/x-ndjson; charset=utf-8", "no-store"))
+        return [json.loads(line) for line in text.splitlines()]
+
+    def in_background(self, question, names):
+        out = []
+        t = threading.Thread(target=lambda: out.append(self.confirm(question, names)))
+        t.start()
+        self.addCleanup(t.join, 10)
+        return t, out
+
+    def by_hand(self, question, names):
+        """Confirm on a connection that the test can close."""
+        con = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
+        con.request("POST", "/api/stop-several", json.dumps({"question": question, "rows": self.named(names)}), {
+            "X-Monitor-Token": self.server.token, "Origin": self.server.origin, "Content-Type": "application/json"})
+        return con
+
+    def slow(self):
+        """Let the next row wait at its first process, until the test says so."""
+        begun, finish, hold = threading.Event(), threading.Event(), self.fake.hold
+
+        def wait(row):
+            begun.set()
+            finish.wait(10)
+            return hold(row)
+        self.fake.hold = wait
+        self.addCleanup(finish.set)
+        return begun, finish
+
+    def is_over(self):
+        for _ in range(200):
+            if not self.monitor.series.locked():
+                return
+            time.sleep(0.05)
+        self.fail("the series goes on")
+
+    def logged(self):
+        """The rows of the log since the page was drawn: {session: outcome}. One for each session, or the test fails."""
+        rows = self.activity()[self.before:]
+        self.assertEqual(len({key for _, _, key in rows}), len(rows), rows)
+        return {key: outcome for outcome, _, key in rows}
+
+    @staticmethod
+    def outcomes(lines):
+        return [x["outcome"] for x in lines if "outcome" in x]
+
+
+class Several(SeriesCase):
+
+    def test_each_row_is_read_after_the_one_before(self):
+        page = self.many(3)
+        drawn, names = list(self.monitor.drawn), ["s0", "s1", "s2"]
+        lines = self.confirm(self.question(page, names), names)
+        self.assertEqual([x["row"] for x in lines if x.get("begins")], [0, 1, 2])
+        self.assertEqual(self.outcomes(lines), ["stopped"] * 3)
+        self.assertEqual(self.readings, [0, 1, 1, 2, 2, 3], "two for each row, the first one after the row before has ended")
+        self.assertEqual(lines[-1], {"end": None, "text": "", "left": [], "logged": True})
+        self.assertEqual(lines[1], {"row": 0, "outcome": "stopped", "problems": [], "ended": 1, "free_mb": 1.0, "commit_mb": 10.0, "still_there": 0})
+        self.assertEqual(list(self.monitor.drawn), drawn, "no page is drawn")
+        self.assertEqual(self.logged(), dict.fromkeys(names, "stopped"))
+
+    def test_a_row_that_changed_since_the_question(self):
+        window = "chrome.exe --remote-debugging-pipe --user-data-dir=C:\\Users\\x\\.gemini\\cli-browser-profile"
+        page = self.many(8, [proc(1061, 1060, "chrome.exe", 5, window + " --headless")])
+        names = ["s%d" % n for n in range(8)]
+        question = self.question(page, names)
+        self.files[1] = dict(self.files[1], status_at_ms=2)  # it has worked, and is idle again
+        self.rows.append(proc(1021, 1020, "node.exe", 0.001))
+        again = self.rows[3] = proc(1030, 1, "claude.exe", 1)
+        self.files[3] = dict(self.files[3], start=again["start"])
+        self.files[4] = dict(self.files[4], status="busy")
+        self.files[5] = dict(self.files[5], title="Secret keepme")
+        self.assertEqual(self.ask("POST", "/api/never-stop", {"add": True, "word": "keepme"})[0], 200)
+        self.rows = [dict(r, cmd=window) if r["pid"] == 1061 else r for r in self.rows]
+        self.monitor.page(fresh=True)  # another window draws what is there now
+        self.before = len(self.activity())
+        lines = self.confirm(question, names)
+        for n, why in ((1, "status changed"), (2, "started something"), (3, "restarted"), (4, "It is working"), (5, "never-stop list"), (6, "browser window")):
+            self.assertIn(why, " ".join(lines[2 * n + 1]["problems"]), n)
+        self.assertEqual(self.outcomes(lines), ["stopped", *["refused"] * 6, "stopped"])
+        self.assertEqual((self.fake.ended, lines[-1]["end"]), ([1000, 1070], None))
+        self.assertEqual(list(self.logged().values()), self.outcomes(lines))
+
+    def test_the_last_look_is_made_for_each_row(self):
+        page, names = self.many(4), ["s0", "s1", "s2", "s3"]
+
+        def late(row):
+            if row["pid"] == 1010:
+                self.files[1] = dict(self.files[1], status="busy")
+            if row["pid"] == 1020:
+                self.files[2] = dict(self.files[2], title="Secret keepme")
+                self.monitor.change_never_stop(True, "secret 2", None)
+        self.at_the_end = late
+        lines = self.confirm(self.question(page, names), names)
+        self.assertEqual(self.outcomes(lines), ["stopped", "refused", "refused", "stopped"])
+        self.assertEqual((lines[3]["problems"], lines[5]["problems"]), (["Its status changed just now."], ["It is on your never-stop list."]))
+        self.assertEqual(self.fake.ended, [1000, 1030])
+
+    def test_one_that_fails_does_not_save_the_others(self):
+        page, names = self.many(6, [proc(1021, 1020, "node.exe")]), ["s%d" % n for n in range(6)]
+        question = self.question(page, names)
+        self.fake.denied, self.fake.refuses, self.fake.exits = {1010}, {1020}, {1030}
+        self.rows = [r for r in self.rows if r["pid"] != 1040]  # it has ended by itself before its turn
+        lines = self.confirm(question, names)
+        self.assertEqual(self.outcomes(lines), ["stopped", "refused", "partly stopped", "stopped", "refused", "stopped"])
+        self.assertEqual([x["ended"] for x in lines if "ended" in x], [1, 1, 0, 1])
+        self.assertEqual((self.fake.ended, self.fake.open, lines[-1]["end"]), ([1000, 1021, 1050], set(), None))
+        self.assertEqual(list(self.logged().values()), self.outcomes(lines))
+
+    def test_nothing_further_ends_without_a_reading_or_a_log(self):
+        names = ["s0", "s1", "s2"]
+        # The first row is read at 1 and 2, and the second one at 3.
+        for at, error, end, left, log in (
+                (2, machine.ReadError("busy"), "unreadable", [1, 2], ["stopped", "cancelled", "cancelled"]),
+                (2, PermissionError("Secret"), "unreadable", [1, 2], ["stopped", "cancelled", "cancelled"]),
+                (3, machine.ReadError("busy"), "unreadable", [2], ["stopped", "refused", "cancelled"]),
+                (3, PermissionError("Secret"), "failed", [1, 2], ["stopped", "cancelled", "cancelled"])):  # and not "page-closed"
+            with self.subTest(at=at, error=type(error).__name__):
+                question = self.question(self.many(3), names)
+                self.fails = {at: error}
+                lines = self.confirm(question, names)
+                self.assertEqual((lines[-1]["end"], lines[-1]["left"], lines[-1]["logged"], self.fake.ended), (end, left, True, [1000]))
+                self.assertEqual(lines[-1]["text"], screen.SERIES_ENDS[end])
+                self.assertEqual(list(self.logged().values()), log)
+        with self.subTest("the log fails before anything has ended"):
+            question = self.question(self.many(3), names)
+            with mock.patch.object(screen.stop, "log", side_effect=sqlite3.OperationalError("locked")):
+                lines = self.confirm(question, names)
+            self.assertEqual((lines[-1]["end"], lines[-1]["left"], lines[-1]["logged"], self.fake.ended), ("unlogged", [0, 1, 2], False, []))
+        with self.subTest("a finished stop cannot be completed in the log"), contextlib.closing(store.connect(self.path)) as con:
+            question = self.question(self.many(3), names)
+            con.execute("CREATE TRIGGER full BEFORE UPDATE ON activity BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+            lines = self.confirm(question, names)
+            con.execute("DROP TRIGGER full")
+            self.assertEqual((lines[1]["outcome"], lines[-1]["end"], lines[-1]["left"], self.fake.ended), ("stopped", "unlogged", [1, 2], [1000]))
+            self.assertEqual(list(self.logged().values()), ["started", "cancelled", "cancelled"])
+
+    def test_calling_off_waits_for_nothing(self):
+        names = ["s0", "s1", "s2"]
+        question = self.question(self.many(3), names)
+        begun, finish = self.slow()
+        t, out = self.in_background(question, names)
+        self.assertTrue(begun.wait(5))
+        with self.server.answering:
+            self.assertTrue(self.monitor.lock.locked())
+            at = time.perf_counter()
+            self.assertEqual(self.ask("POST", "/api/call-off", {"question": question})[:2], (200, {}))
+            self.assertLess(time.perf_counter() - at, 1)
+        finish.set()
+        t.join(10)
+        self.assertEqual((out[0][-1]["end"], out[0][-1]["left"], self.fake.ended), ("called-off", [1, 2], [1000]), "the one under way is finished")
+        self.assertEqual(list(self.logged().values()), ["stopped", "cancelled", "cancelled"])
+        self.assertEqual(self.ask("POST", "/api/call-off", {"question": "made-up"})[:2], (200, {}))
+
+    def test_a_question_that_was_called_off_before_it_began_stops_nothing(self):
+        question = self.question(self.many(2), ["s0", "s1"])
+        self.ask("POST", "/api/call-off", {"question": question})
+        lines = self.confirm(question, ["s0", "s1"])
+        self.assertEqual((lines, self.fake.ended, self.readings), ([{"end": "called-off", "text": "The rest was called off.", "left": [0, 1], "logged": True}], [], []))
+
+    def test_a_page_that_closes_during_a_row_and_between_two(self):
+        names = ["s0", "s1", "s2"]
+        for between in (False, True):
+            with self.subTest(between=between):
+                question = self.question(self.many(3), names)
+                begun, finish = self.slow()
+                con = self.by_hand(question, names)
+                self.assertTrue(begun.wait(5))
+                if between:
+                    held, release = threading.Event(), threading.Event()
+
+                    def other():  # another window has its turn between the two rows
+                        with self.monitor.lock:
+                            held.set()
+                            release.wait(10)
+                    window = threading.Thread(target=other)
+                    window.start()
+                    finish.set()
+                    self.assertTrue(held.wait(5))
+                    answer = con.getresponse()
+                    self.assertEqual([json.loads(answer.readline())["row"] for _ in range(2)], [0, 0])
+                    answer.close()
+                    con.close()
+                    time.sleep(0.2)
+                    release.set()
+                    window.join(5)
+                else:
+                    con.sock.close()
+                    con.close()
+                    finish.set()
+                self.is_over()
+                self.assertEqual(self.fake.ended, [1000])
+                self.assertEqual(list(self.logged().values()), ["stopped", "cancelled", "cancelled"])
+
+    def test_no_way_to_end_a_series_logs_a_title(self):
+        names, ends = ["s0", "s1", "s2"], set()
+
+        def run(error=None, gone=lambda: False, meanwhile=lambda row: None, **patches):
+            question, said = self.question(self.many(3), names), []
+            self.fails, self.at_the_end = {3: error} if error else {}, meanwhile
+            with contextlib.ExitStack() as stack:
+                for name, value in patches.items():
+                    stack.enter_context(mock.patch.object(screen.stop, name, side_effect=value))
+                self.monitor.stop_several(question, self.named(names), said.append, gone)
+            self.monitor.closing.clear()
+            ends.add(said[-1]["end"])
+            self.assertEqual(set(self.logged()), set(names))
+            self.assertNotIn("Secret", json.dumps(said) + "".join(self.lines))
+            self.assertEqual((len(self.monitor.waiting), self.monitor.offs), (0, {}))
+            return said
+        run()
+        run(gone=lambda: bool(self.fake.ended))
+        run(meanwhile=lambda row: self.monitor.closing.set())
+        run(meanwhile=lambda row: [off.set() for off in self.monitor.offs.values()])
+        run(machine.ReadError("Secret"))
+        said = run(ValueError("Secret"))
+        self.assertEqual((said[-1]["left"], self.logged()["s1"]), ([1, 2], "cancelled"), "nothing was logged for it, so nothing of it has ended")
+        # An error after a row was logged, and before anything of it has ended: it keeps its one row, and is not called off.
+        said = run(on_never_stop_list=[False, sqlite3.OperationalError("Secret")])
+        self.assertEqual((said[-1]["end"], said[-1]["left"], self.fake.ended, self.logged()["s0"]), ("unlogged", [1, 2], [], "started"))
+        # The same in the last row: nothing is left, and the page still has to hear that it did not go well.
+        said = run(on_never_stop_list=[False] * 5 + [sqlite3.OperationalError("Secret")])
+        self.assertEqual((said[-1]["end"], said[-1]["left"], self.fake.ended), ("unlogged", [], [1000, 1010]))
+        self.assertEqual(list(self.logged().values()), ["stopped", "stopped", "started"])
+        self.assertEqual(ends, {None, *screen.SERIES_ENDS})
+        with contextlib.closing(store.connect(self.path)) as con:
+            self.assertNotIn("Secret", str(con.execute("SELECT * FROM activity").fetchall()))
+
+    def test_writing_off_nothing_needs_no_database(self):
+        self.monitor.connect = None
+        self.assertIs(self.monitor.write_off(), True)
+
+    def test_saying_no_and_a_question_that_is_too_old(self):
+        page, names = self.many(3), ["s0", "s1", "s2"]
+        question = self.question(page, names)
+        for _ in range(2):
+            self.assertEqual(self.ask("POST", "/api/cancel-several", {"question": question})[:2], (200, {}))
+        self.assertEqual(self.logged(), dict.fromkeys(names, "cancelled"))
+        self.assertEqual(self.confirm(question, names), screen.TOO_OLD)
+        self.before += 3
+        old = self.question(page, ["s0"])
+        for _ in range(screen.KEPT):
+            self.question(page, ["s1"])
+        self.assertEqual((len(self.monitor.several), len(self.monitor.offs)), (screen.KEPT, screen.KEPT))
+        for _ in range(2):
+            self.assertEqual(self.confirm(old, ["s0"]), screen.TOO_OLD)
+        self.assertEqual(self.logged(), {"s0": "refused"}, "once")
+        for _ in range(screen.KEPT):
+            self.monitor.page(fresh=True)
+        self.assertIn(page["id"], self.monitor.dropped)
+        self.ask("POST", "/api/cancel-several", {"question": page["id"]})
+        self.assertEqual(self.confirm(page["id"], names), screen.TOO_OLD)
+        self.assertEqual(self.logged(), {"s0": "refused"}, "the number of a page is no question")
+        self.assertEqual(self.fake.ended, [])
+
+    def test_a_late_no_does_not_change_a_series_that_runs(self):
+        names = ["s0", "s1", "s2"]
+        question = self.question(self.many(3), names)
+        begun, finish = self.slow()
+        t, out = self.in_background(question, names)
+        self.assertTrue(begun.wait(5))
+        self.ask("POST", "/api/cancel-several", {"question": question})
+        self.assertEqual(self.logged(), {})
+        self.ask("POST", "/api/call-off", {"question": question})
+        finish.set()
+        t.join(10)
+        self.assertEqual((out[0][-1]["end"], self.fake.ended), ("called-off", [1000]), "it can still be called off")
+
+    def test_what_a_question_may_not_hold(self):
+        self.many(3)
+        self.files[1] = dict(self.files[1], status="busy")
+        page = self.ask("GET", "/api/page?fresh")[1]
+        ask = lambda body: self.ask("POST", "/api/ask-several", body)[:2]  # noqa: E731
+        for names in ([], ["s0", "s0"], ["nope"], ["s0", "s1"]):
+            self.assertEqual(ask({"page": page["id"], "rows": self.named(names)})[0], 400, names)
+        program = next(r["key"] for r in page["rows"] if r["kind"] == "program")
+        self.assertIn("without a risk", ask({"page": page["id"], "rows": [{"kind": "program", "key": program}]})[1]["error"])
+        self.assertIn("too old", ask({"page": "made-up", "rows": self.named(["s0"])})[1]["error"])
+        # Without the kinds, a row that shows no risk would pass, and the list of kinds has to hold by itself.
+        self.monitor.drawn[page["id"]]["program", program]["risks"] = set()
+        self.assertIn("without a risk", ask({"page": page["id"], "rows": [{"kind": "program", "key": program}]})[1]["error"])
+        self.assertEqual((self.activity()[self.before:], self.monitor.several, self.monitor.offs), ([], {}, {}))
+
+    def test_a_row_with_a_limit_is_refused_at_its_turn(self):
+        self.monitor.change_never_stop(True, "secret 1", None)
+        names = ["s0", "s1", "s2"]
+        lines = self.confirm(self.question(self.many(3), names), names)
+        self.assertEqual((self.outcomes(lines), self.fake.ended), (["stopped", "refused", "stopped"], [1000, 1020]))
+
+    def test_forty_rows_while_other_windows_draw(self):
+        page, names = self.many(40), ["s%d" % n for n in range(40)]
+        question = self.question(page, names)
+        for _ in range(12):
+            self.monitor.page(fresh=True)
+        self.assertNotIn(page["id"], self.monitor.drawn)
+        done = threading.Event()
+
+        def other():
+            while not done.is_set():
+                self.monitor.page(fresh=True)
+        window = threading.Thread(target=other)
+        window.start()
+        try:
+            lines = self.confirm(question, names)
+        finally:
+            done.set()
+            window.join()
+        self.assertEqual((self.outcomes(lines), lines[-1]["end"]), (["stopped"] * 40, None))
+
+    def test_a_second_series_is_refused_at_once(self):
+        page = self.many(2)
+        first, second = self.question(page, ["s0"]), self.question(page, ["s1"])
+        begun, finish = self.slow()
+        t, out = self.in_background(first, ["s0"])
+        self.assertTrue(begun.wait(5))
+        at = time.perf_counter()
+        self.assertIn("Another series", self.confirm(second, ["s1"]))
+        self.assertLess(time.perf_counter() - at, 1)
+        finish.set()
+        t.join(10)
+        self.is_over()
+        self.assertEqual(self.outcomes(out[0] + self.confirm(second, ["s1"])), ["stopped"] * 2, "it can be confirmed afterwards")
+
+    def test_a_question_can_be_confirmed_once(self):
+        names = ["s0", "s1"]
+        question = self.question(self.many(2), names)
+        good, self.monitor.connect = self.monitor.connect, mock.Mock(side_effect=sqlite3.OperationalError("locked"))
+        self.assertEqual(self.confirm(question, names), "It failed. See collector.log.")
+        self.monitor.connect = good  # nothing began, so the same question can be confirmed again
+        self.assertEqual(self.outcomes(self.confirm(question, names)), ["stopped"] * 2)
+        self.assertEqual(self.confirm(question, names), screen.TOO_OLD)
+        self.assertEqual(self.logged(), dict.fromkeys(names, "stopped"))
+
+    def test_the_rows_that_were_shown_have_to_be_those_of_the_question(self):
+        page = self.many(3)
+        for wrong in (["s1"], ["s0", "s2", "s1"], ["s0", "s1"], []):
+            self.before = len(self.activity())
+            question = self.question(page, ["s0", "s1", "s2"])
+            self.assertEqual(self.confirm(question, wrong), screen.OTHER_ROWS)
+            self.assertEqual(self.logged(), dict.fromkeys(["s0", "s1", "s2"], "refused"))
+            self.assertEqual(self.confirm(question, ["s0", "s1", "s2"]), screen.TOO_OLD)
+        self.assertEqual((self.fake.ended, self.readings), ([], []))
+
+    def test_requests_of_another_shape(self):
+        page, row = self.many(1)["id"], {"kind": "session", "key": "s0"}
+        for path, name in (("/api/ask-several", "page"), ("/api/stop-several", "question")):
+            for bad in ([], None, "rows", {name: page}, {"rows": [row]}, {name: 1, "rows": [row]}, {name: page, "rows": row}, {name: page, "rows": ["s0"]},
+                        {name: page, "rows": [{"kind": "session"}]}, {name: page, "rows": [{**row, "key": 1}]}, {name: page, "rows": [{**row, "pid": 1}]},
+                        {name: page, "rows": [row], "accept": ["working"]}, {name: page, "rows": [{**row, "key": "x" * 70000}]}):
+                self.assertEqual(self.ask("POST", path, bad)[:2], (400, {"error": "bad request"}), str(bad)[:80])
+            longer = {name: "made-up", "rows": self.named(["x" * 36] * 200)}
+            self.assertNotEqual(self.ask("POST", path, longer)[1], {"error": "bad request"}, "a long series has to fit")
+        for path in ("/api/cancel-several", "/api/call-off"):
+            for bad in ([], ["question"], None, {}, {"question": 1}, {"question": page, "page": page}, {"question": "x" * 5000}):
+                self.assertEqual(self.ask("POST", path, bad)[:2], (400, {"error": "bad request"}), str(bad)[:80])
+        self.assertEqual(self.activity(), [])
+
+
+class Closing(SeriesCase):
 
     def test_it_closes_after_a_while_without_requests_but_not_before(self):
         with mock.patch.object(self.server, "shutdown") as shutdown:
@@ -883,6 +1285,50 @@ class Closing(Case):
         asking.join(10)
         self.assertEqual(answers, [(200, {"outcome": "stopped"})])
         self.assertTrue(self.server.answering.locked(), "no other stop can begin")
+
+    def test_closing_calls_off_the_rest_of_a_series(self):
+        names = ["s0", "s1", "s2"]
+        for hangs in (False, True):
+            with self.subTest(hangs=hangs), mock.patch.object(screen, "CLOSING_S", 0.5 if hangs else 10):
+                question = self.question(self.many(3), names)
+                begun, finish = self.slow()
+                series, out = self.in_background(question, names)
+                self.assertTrue(begun.wait(5))
+                with mock.patch.object(screen, "Server") as made, mock.patch.object(self.server, "serve_forever"):
+                    made.return_value.__enter__.return_value = self.server
+                    closing = threading.Thread(target=screen.serve, args=(str, print, False))
+                    closing.start()
+                    closing.join(5 if hangs else 0.2)
+                    self.assertEqual(closing.is_alive(), not hangs, "it waits for the row under way, but not for ever")
+                    if hangs:
+                        self.assertEqual(self.logged(), {"s1": "cancelled", "s2": "cancelled"}, "they are logged before the monitor is gone")
+                    finish.set()
+                    closing.join(10)
+                series.join(10)
+                end = out[0][-1]
+                self.assertEqual((end["end"], end["left"], end["logged"], self.fake.ended), ("monitor-closing", [1, 2], True, [1000]))
+                self.assertEqual(self.logged(), {"s0": "stopped", "s1": "cancelled", "s2": "cancelled"})
+                self.assertEqual(self.monitor.series.locked(), not hangs, "no other series can begin")
+                self.assertTrue(self.monitor.closing.is_set())
+                # As if it had not been closed, for the other case.
+                self.monitor.closing.clear()
+                self.server.answering.release()
+                if not hangs:
+                    self.monitor.series.release()
+
+    def test_no_series_begins_once_it_is_closing(self):
+        question = self.question(self.many(1), ["s0"])
+        self.monitor.closing.set()
+        self.assertEqual(self.confirm(question, ["s0"]), "The monitor is closing.")
+        self.assertEqual(self.fake.ended, [])
+
+    def test_it_stays_open_while_a_series_runs(self):
+        with mock.patch.object(self.server, "shutdown") as shutdown, self.monitor.series:
+            self.server.asked = machine.awake_clock() - (screen.QUIET_MIN + 1) * 60 * SECOND
+            done = self.server.close_when_quiet(every_s=0.01)
+            threading.Event().wait(0.2)
+            done.set()
+            shutdown.assert_not_called()
 
 
 class MissingSamples(unittest.TestCase):
