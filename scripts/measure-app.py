@@ -522,7 +522,7 @@ def rights(run):
           const inside = window.__TAURI_INTERNALS__;
           if (!inside) return ["there is nothing to call"];
           const out = [];
-          for (const [name, given] of [["plugin:app|version", {}], ["plugin:window|close", {label: "page"}], ["plugin:webview|create_webview_window", {options: {label: "other"}}]]) {
+          for (const [name, given] of [["plugin:app|version", {}], ["plugin:window|close", {label: inside.metadata?.currentWindow?.label ?? "page-1"}], ["plugin:webview|create_webview_window", {options: {label: "other"}}]]) {
             out.push(await Promise.race([inside.invoke(name, given).then((a) => name + " ANSWERED " + JSON.stringify(a), () => name + " refused"),
               new Promise((end) => setTimeout(() => end(name + " no answer"), 4000))]));
           }
