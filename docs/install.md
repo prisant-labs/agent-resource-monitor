@@ -45,6 +45,8 @@ Open **Settings** of Windows, then **Apps** and **Installed apps**, and uninstal
 
 **The history stays,** and the last window names its folder. To delete it too, tick the box for it. It cannot be recreated. Exit the older tray program first if it runs, and close its page, because Windows keeps files that a program uses. The last window says so if something is left.
 
+If uninstalling was interrupted, for example by a restart, some files can stay, and setup then refuses that folder. Delete `%LOCALAPPDATA%\Agent Resource Monitor` by hand. The history is not in it.
+
 Without a window, for example in a script, the history stays as well. Only the switch `/HISTORY` deletes it:
 
 ```powershell

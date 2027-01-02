@@ -45,11 +45,14 @@ if (-not (Test-Path -LiteralPath $Tauri)) { throw "Tauri's command-line program 
 if ($Version -and $Copy -ne 'test') { throw '-Version is for the test copy only. The version of the app is in agent_resource_monitor/__init__.py.' }
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 
+# One line of a program. What came from its error output is an object, and an empty one shows the name of its type.
+function Get-Words($Line) { if ($Line -is [Management.Automation.ErrorRecord]) { $Line.Exception.Message } else { "$Line" } }
+
 # Windows PowerShell takes what a program writes to its error output for an error, so only the exit code counts here.
 function Invoke-Step([string]$What, [scriptblock]$Do) {
   Write-Host "== $What"
   $before, $ErrorActionPreference = $ErrorActionPreference, 'Continue'
-  try { & $Do 2>&1 | ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message } else { $_ } } } finally { $ErrorActionPreference = $before }
+  try { & $Do 2>&1 | ForEach-Object { Get-Words $_ } } finally { $ErrorActionPreference = $before }
   if ($LASTEXITCODE -ne 0) { throw "$What failed with code $LASTEXITCODE." }
 }
 
@@ -90,8 +93,9 @@ try {
   }
   $words += $test
   Invoke-Step 'The setup file' { & node @words 2>&1 | ForEach-Object {
-      "$_"
-      if ($Offline -and "$_" -match 'Downloading') { throw "Tauri's program wants to download something: $_" }
+      $line = Get-Words $_
+      $line
+      if ($Offline -and $line -match 'Downloading') { throw "Tauri's program wants to download something: $line" }
     } }
 } finally { Pop-Location }
 
