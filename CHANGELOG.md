@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **A copy before the history changes its form:** a new version that changes the database first copies it to a file beside it, such as `monitor-before-form-4.db`. If that is not possible, for example on a full disk, nothing is changed and the tool says why. The daily clean-up deletes the copy after 30 days, because it holds session titles. This version does not change the form, so it makes no copy for people who have version 0.7.0.
+
 ## Unreleased, the Windows app
 
 Not in any release yet. Nothing changes for people who run the tool from its folder.

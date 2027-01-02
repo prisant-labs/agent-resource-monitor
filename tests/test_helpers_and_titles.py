@@ -3,8 +3,12 @@
 import contextlib
 import io
 import json
+import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -418,6 +422,162 @@ class Upgrade(unittest.TestCase):
 
     def test_there_is_a_step_from_every_older_version(self):
         self.assertEqual(sorted(store.MIGRATIONS), list(range(1, store.SCHEMA_VERSION)))
+
+
+class CopyBeforeAnUpgrade(unittest.TestCase):
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.path = self.folder / "monitor.db"
+
+    def old(self, version=3, mb=0):
+        """A history of an older form, with a word to find it by and some bulk."""
+        schema = Path(__file__).with_name("schema_v%d.sql" % version).read_text(encoding="utf-8")
+        with contextlib.closing(sqlite3.connect(self.path)) as con:
+            con.executescript(schema + "PRAGMA user_version = %d; PRAGMA journal_mode = WAL;" % version)
+            con.execute("INSERT INTO note VALUES ('word', '\"first\"')")
+            con.execute("WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) "
+                        "INSERT INTO event (ts_ms, kind, detail) SELECT i, 'x', randomblob(1000) FROM n", (1 + 1000 * mb,))
+            con.commit()
+
+    def names(self):
+        return sorted(p.name for p in self.folder.iterdir())
+
+    def look(self, name):
+        """(form, the word, whether the file is sound) of a database, without changing it."""
+        with contextlib.closing(sqlite3.connect(self.folder / name)) as con:
+            return (one(con, "PRAGMA user_version")[0], store.note(con, "word"), one(con, "PRAGMA integrity_check")[0])
+
+    def refused(self):
+        with self.assertRaises(store.SchemaError) as caught:
+            store.connect(self.path)
+        self.assertIn("could not be made, so the history was not changed", str(caught.exception))
+        self.assertEqual(self.look("monitor.db"), (3, "first", "ok"))
+        return str(caught.exception)
+
+    def test_an_upgrade_leaves_a_copy_of_the_old_form(self):
+        for version in (1, 2, 3):
+            with self.subTest(version):
+                self.path.unlink(missing_ok=True)
+                self.old(version)
+                store.connect(self.path).close()
+                self.assertEqual(self.look("monitor.db"), (store.SCHEMA_VERSION, "first", "ok"))
+                self.assertEqual(self.look("monitor-before-form-%d.db" % version), (version, "first", "ok"))
+        self.assertEqual(self.names(), ["monitor-before-form-%d.db" % v for v in (1, 2, 3)] + ["monitor.db"])
+
+    def test_a_new_or_a_current_history_is_not_copied(self):
+        for _ in range(2):
+            store.connect(self.path).close()
+            self.assertEqual(self.names(), ["monitor.db"])
+
+    def test_the_copy_holds_what_another_program_has_just_written(self):
+        """What is still in the write-ahead log counts too, so copying the file alone would not do."""
+        self.old()
+        with contextlib.closing(sqlite3.connect(self.path)) as other:
+            other.execute("UPDATE note SET value = '\"second\"'")
+            other.commit()
+            self.assertGreater((self.folder / "monitor.db-wal").stat().st_size, 0)
+            store.connect(self.path).close()
+        self.assertEqual(self.look("monitor-before-form-3.db"), (3, "second", "ok"))
+
+    def test_an_earlier_copy_stays_and_the_new_one_is_current(self):
+        for word in ("first", "second", "third"):
+            self.path.unlink(missing_ok=True)
+            self.old()
+            with contextlib.closing(sqlite3.connect(self.path)) as con:
+                store.set_note(con, "word", word)
+                con.commit()
+            store.connect(self.path).close()
+        self.assertEqual(self.names(), ["monitor-before-form-3-newer.db", "monitor-before-form-3.db", "monitor.db"])
+        self.assertEqual(self.look("monitor-before-form-3.db"), (3, "first", "ok"))
+        self.assertEqual(self.look("monitor-before-form-3-newer.db"), (3, "third", "ok"))
+
+    def test_without_a_copy_nothing_is_changed(self):
+        self.old()
+        (self.folder / "monitor-before-form-3.db.part").mkdir()
+        self.refused()
+
+    def test_a_full_disk_changes_nothing_and_leaves_no_piece(self):
+        self.old(mb=1)
+        real = sqlite3.connect
+
+        def small_disk(path, **more):
+            con = real(path, **more)
+            if str(path).endswith(".part"):
+                con.execute("CREATE TABLE piece (x)")
+                con.execute("PRAGMA max_page_count = 20")  # SQLite then reports what it reports on a full disk
+            return con
+        with mock.patch.object(store.sqlite3, "connect", small_disk):
+            self.assertIn("full", self.refused())
+        self.assertEqual(self.names(), ["monitor.db"])
+        store.connect(self.path).close()  # and with room again it works
+        self.assertEqual(self.look("monitor-before-form-3.db"), (3, "first", "ok"))
+
+    def test_a_copy_that_was_cut_short_is_made_again(self):
+        self.old()
+        for end in ("", "-journal", "-wal", "-shm"):
+            (self.folder / ("monitor-before-form-3.db.part" + end)).write_bytes(b"half a copy" * 1000)
+        store.connect(self.path).close()
+        self.assertEqual(self.names(), ["monitor-before-form-3.db", "monitor.db"])
+        self.assertEqual(self.look("monitor-before-form-3.db"), (3, "first", "ok"))
+
+    def test_what_sqlite_left_beside_a_piece_goes_with_it(self):
+        """A journal that is still valid would be played back into the new copy."""
+        part = self.folder / "monitor-before-form-3.db.part"
+        for end in ("", "-journal", "-wal", "-shm"):
+            part.with_name(part.name + end).write_bytes(b"x")
+        store._drop(part)
+        self.assertEqual(self.names(), [])
+
+    def test_a_copy_that_stays_busy_ends(self):
+        patience = store._Patience(-1)
+        patience(sqlite3.SQLITE_DONE, 0, 1)  # one that took long and worked is not thrown away
+        with self.assertRaises(sqlite3.OperationalError):
+            patience(sqlite3.SQLITE_BUSY, 1, 1)
+
+    def test_several_programs_at_the_same_moment_make_one_copy(self):
+        self.old(mb=5)
+        code = "import pathlib, sys; from agent_resource_monitor import store; store.connect(pathlib.Path(sys.argv[1])).close()"
+        runs = [subprocess.Popen([sys.executable, "-c", code, str(self.path)], stderr=subprocess.PIPE,
+                                 cwd=Path(__file__).parents[1]) for _ in range(4)]
+        self.assertEqual([(run.communicate(timeout=60)[1], run.returncode) for run in runs], [(b"", 0)] * 4)
+        self.assertEqual(self.names(), ["monitor-before-form-3.db", "monitor.db"])
+        self.assertEqual(self.look("monitor-before-form-3.db"), (3, "first", "ok"))
+        self.assertEqual(self.look("monitor.db"), (store.SCHEMA_VERSION, "first", "ok"))
+
+    def test_a_history_of_50_mb_is_copied_in_time(self):
+        self.old(mb=50)
+        began = time.monotonic()
+        store.connect(self.path).close()
+        took = time.monotonic() - began
+        self.assertGreater((self.folder / "monitor-before-form-3.db").stat().st_size, 50_000_000)
+        self.assertLess(took, 10)
+
+    def test_the_daily_clean_up_deletes_copies_after_30_days_and_nothing_else(self):
+        now = store.now_ms()
+        goes = ["monitor-before-form-3.db", "monitor-before-form-3-newer.db", "monitor-before-form-12.db.part",
+                "monitor-before-form-12.db.part-journal"]
+        stays = ["monitor-before-v0.7.0.db", "monitor-before-form-3.db.bak", "my monitor-before-form-3.db",
+                 "monitor-before-form-x.db", "monitor.db.bak", "collector.log"]
+        with contextlib.closing(store.connect(self.path)) as con:
+            for days, left in ((29, goes + stays), (31, stays)):
+                for name in goes + stays:
+                    (self.folder / name).write_bytes(b"x")
+                    os.utime(self.folder / name, (now / 1000 - days * 86400,) * 2)
+                store.drop_old_copies(con, now)
+                self.assertEqual([n for n in self.names() if not n.startswith("monitor.db") or n.endswith(".bak")], sorted(left))
+
+    def test_the_clean_up_is_part_of_a_run(self):
+        copy = self.folder / "monitor-before-form-3.db"
+        with contextlib.closing(store.connect(self.path)) as con:
+            copy.write_bytes(b"x")
+            os.utime(copy, (1, 1))
+            take(con, reading(table(*TREE)))
+            self.assertTrue(copy.exists(), "the first run of all does not clean up")
+            take(con, reading(table(*TREE), at_s=600))
+        self.assertFalse(copy.exists())
 
 
 if __name__ == "__main__":

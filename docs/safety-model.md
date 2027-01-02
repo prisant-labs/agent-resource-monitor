@@ -68,7 +68,7 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **The activity log:** each stop, refusal and cancellation, with the session's ID or the program's name, the process numbers and the accepted risks. It never holds a title, so `forget-titles` also takes the name out of what the screen shows for old stops.
 - **It never holds** a command line, a program's path or description, or the content of a session. It does not hold either which folder or file a person opened.
 - **Short labels** such as `@playwright/mcp` are derived from command lines. Option values, assignments, web addresses and anything shaped like a key are left out before a label is chosen.
-- **A copy of the database,** made before a new version changes its form. No released version makes one yet. It holds everything that the database held, session titles included. The daily clean-up deletes it after 30 days.
+- **A copy of the database,** made before a new version changes its form. No released version makes one yet. It holds everything that the database held, session titles included. The daily clean-up deletes it after 30 days. An older copy of the same form is not overwritten, so there can be two. If the copy cannot be made, the database is not changed.
 - **Three small files of the app** beside the database: a log of its own starts and exits, the size and place of its window, and a note of how its two switches stood before an update. None holds a title, a folder of a session or a command line.
 - **Nothing leaves the PC.** The tool makes no network calls.
 
