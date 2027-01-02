@@ -15,6 +15,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Fixed
 
 - Beside the details, the list was too wide for its place in windows of about 1700 pixels, and the Stop buttons lay over the figures.
+- The question about a stop can open right under a mouse that rests. A click now confirms it only after the mouse moved onto its button.
 
 ## Unreleased, the Windows app
 
