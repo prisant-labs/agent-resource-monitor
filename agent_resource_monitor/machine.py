@@ -19,7 +19,7 @@ import winreg
 from dataclasses import dataclass, field
 from xml.sax.saxutils import escape
 
-from . import fileinfo
+from . import fileinfo, paths
 from .owners import SAME_START, adopt
 
 MB = 1024 * 1024
@@ -52,7 +52,8 @@ $procs = foreach ($p in $rows) {
 
 
 # The text arrives in an environment variable and never becomes part of the script. Windows
-# only shows notifications from a registered app, so they appear under PowerShell's name.
+# only shows notifications from a registered app. That is the installed copy, whose setup file registers its
+# identifier. From a project folder they appear under PowerShell's name.
 # The tag makes a later warning replace the earlier one.
 PS_NOTIFY = r"""
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
@@ -64,10 +65,19 @@ $xml.LoadXml($env:AGENT_RESOURCE_MONITOR_TOAST)
 $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
 $toast.Tag = 'memory'
 $toast.Group = 'agent-resource-monitor'
-$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
-$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app)
+$powershell = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+$app = if ($env:AGENT_RESOURCE_MONITOR_APP) { $env:AGENT_RESOURCE_MONITOR_APP } else { $powershell }
+$setting = $null
+try {
+  $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app)
+  $setting = "$($notifier.Setting)"
+} catch { if ($app -eq $powershell) { throw } }
+if (-not $setting) {  # Windows does not know the name, for example without the entry in the Start menu
+  $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($powershell)
+  $setting = "$($notifier.Setting)"
+}
 $notifier.Show($toast)
-"$($notifier.Setting)"
+$setting
 """
 
 
@@ -556,7 +566,8 @@ def notify(title, text):
     toast = '<toast><visual><binding template="ToastGeneric">%s</binding></visual></toast>' % "".join(
         "<text>%s</text>" % escape(line) for line in lines)
     setting = _powershell(PS_NOTIFY, "the notification", NOTIFY_TIMEOUT_S, NotifyError,
-                          env={**os.environ, "AGENT_RESOURCE_MONITOR_TOAST": toast}).strip()
+                          env={**os.environ, "AGENT_RESOURCE_MONITOR_TOAST": toast,
+                               "AGENT_RESOURCE_MONITOR_APP": (paths.installed() or {}).get("identifier", "")}).strip()
     if setting != "Enabled":
         raise NotificationsOff("Windows has notifications turned off (%s)" % (setting[:100] or "no answer"))
 

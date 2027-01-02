@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TASK, NAME, PROGRAM = "AgentResourceMonitor-Test", "Agent Resource Monitor Test", "agent-resource-monitor-test.exe"
-SETUP = r"Local\AgentResourceMonitor.Test.Setup"
+SETUP = r"Local\com.prisantlabs.agent-resource-monitor.test.setup"
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 ALLOWED = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 

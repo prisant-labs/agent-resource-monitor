@@ -75,8 +75,10 @@ pub fn run() {
             }
         }))
         .on_window_event(move |window, event| {
-            if matches!(event, WindowEvent::Destroyed) {
-                let _ = closed.send(Event::WindowClosed(window.label().into()));
+            match event {
+                WindowEvent::CloseRequested { .. } => window::remember(window),
+                WindowEvent::Destroyed => drop(closed.send(Event::WindowClosed(window.label().into()))),
+                _ => {}
             }
         })
         .setup(move |app| {
@@ -138,6 +140,7 @@ fn work(app: &AppHandle, hear: Receiver<Event>, tell: Sender<Event>) {
         };
         if let Ok(Event::Leave) = event {
             if let Some(window) = window::current(app) {
+                window::remember(&window.as_ref().window());
                 let _ = window.destroy();
             }
         }

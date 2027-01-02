@@ -1,12 +1,14 @@
 //! The one window. It is made when it is opened and destroyed when it is closed, never hidden.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window};
 
-use crate::names;
+use crate::{browsers, names};
 
 /// The number of the last window that was made. Each one has a name of its own, because Tauri keeps the name of one that
 /// Windows could not make, and because an old window can still say that it was closed after a new one was made.
@@ -37,6 +39,76 @@ pub fn current(app: &AppHandle) -> Option<WebviewWindow> {
 /// Whether Windows has the engine that draws the window.
 pub fn has_engine() -> bool {
     tauri::webview_version().is_ok()
+}
+
+/// The only place outside this PC that the page links to.
+const PROJECT: &str = "/prisant-labs/agent-resource-monitor";
+
+/// Whether a link may open in the default browser. Everything else is refused.
+pub fn may_leave(to: &Url) -> bool {
+    let project = to.path().strip_prefix(PROJECT).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    to.scheme() == "https" && to.host_str() == Some("github.com") && to.port().is_none() && to.username().is_empty() && to.password().is_none() && project
+}
+
+/// Where the window was and how large, in points of the screen, and whether it filled the screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub full: bool,
+}
+
+impl Frame {
+    pub fn read(text: &str) -> Option<Self> {
+        let kept: Value = serde_json::from_str(text).ok()?;
+        let whole = |word: &str| kept.get(word)?.as_i64();
+        let size = |word: &str| u32::try_from(whole(word)?).ok().filter(|size| (200..=20_000).contains(size));
+        let at = |word: &str| i32::try_from(whole(word)?).ok();
+        Some(Self { x: at("x")?, y: at("y")?, width: size("width")?, height: size("height")?, full: kept.get("full")?.as_bool()? })
+    }
+
+    pub fn text(&self) -> String {
+        json!({"x": self.x, "y": self.y, "width": self.width, "height": self.height, "full": self.full}).to_string()
+    }
+
+    /// Whether a person could still take the window by its title on one of these screens: (x, y, width, height).
+    pub fn is_seen(&self, screens: &[(i32, i32, u32, u32)]) -> bool {
+        let (x, y) = (i64::from(self.x) + i64::from(self.width) / 2, i64::from(self.y) + 15);
+        let inside = |at: i64, from: i32, length: u32| (i64::from(from)..i64::from(from) + i64::from(length)).contains(&at);
+        screens.iter().any(|&(left, top, width, height)| inside(x, left, width) && inside(y, top, height))
+    }
+}
+
+fn kept() -> Option<PathBuf> {
+    Some(names::home()?.join("window.json"))
+}
+
+fn last() -> Option<Frame> {
+    Frame::read(&std::fs::read_to_string(kept()?).ok()?)
+}
+
+/// Remember where the window is, before it closes. A full window keeps the size that it had before.
+pub fn remember(window: &Window) {
+    if names::at().is_some() || window.is_minimized().unwrap_or(true) {
+        return;
+    }
+    let (Ok(at), Ok(size), Ok(full)) = (window.outer_position(), window.inner_size(), window.is_maximized()) else { return };
+    let now = Frame { x: at.x, y: at.y, width: size.width, height: size.height, full };
+    let frame = if full { Frame { full, ..last().unwrap_or(now) } } else { now };
+    if let Some(file) = kept() {
+        let _ = std::fs::write(file, frame.text()); // without it, the window opens in the middle next time
+    }
+}
+
+fn put_back(app: &AppHandle, window: &WebviewWindow, frame: Frame) -> tauri::Result<()> {
+    let screens: Vec<_> = app.available_monitors()?.iter().map(|s| (s.position().x, s.position().y, s.size().width, s.size().height)).collect();
+    if frame.is_seen(&screens) {
+        window.set_position(PhysicalPosition::new(frame.x, frame.y))?; // first, because another screen can have another scale
+        window.set_size(PhysicalSize::new(frame.width, frame.height))?;
+    }
+    if frame.full { window.maximize() } else { Ok(()) }
 }
 
 /// The server whose page the window may show.
@@ -75,14 +147,25 @@ pub fn show(app: &AppHandle, address: &str) -> Result<(), String> {
         .incognito(true) // the address holds the token, so no history may keep it
         .additional_browser_args(&names::engine())
         .on_navigation(may_go)
-        .on_new_window(|_, _| NewWindowResponse::Deny);
+        .on_new_window(|to, _| {
+            if may_leave(&to) {
+                std::thread::spawn(move || browsers::open(to.as_str(), None)); // not here, because it asks File Explorer
+            }
+            NewWindowResponse::Deny
+        });
     window = match names::at() {
         Some((x, y)) => window.position(x, y).always_on_top(true).focused(false),
-        None => window.center(),
+        None => window.center().visible(false), // until it is where it was
     };
     if let Some(folder) = names::engine_folder() {
         window = window.data_directory(folder);
     }
-    window.build().map_err(failed)?;
+    let window = window.build().map_err(failed)?;
+    if names::at().is_none() {
+        if let Some(frame) = last() {
+            let _ = put_back(app, &window, frame); // the middle of the screen is good enough
+        }
+        window.show().and_then(|()| window.set_focus()).map_err(failed)?;
+    }
     current(app).map(|_| ()).ok_or("Windows did not make it. WebView2 may be missing or broken.".into())
 }

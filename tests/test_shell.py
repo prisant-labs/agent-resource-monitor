@@ -81,7 +81,9 @@ class Shell(unittest.TestCase):
                          [(task("test")[0], self.test["productName"], self.test["mainBinaryName"] + ".exe")])
 
     def test_the_signal_of_a_running_setup_has_one_name(self):
-        self.assertNotEqual(word("SETUP", "installed"), word("SETUP", "test"))
+        for copy, config in (("installed", self.app), ("test", self.test)):
+            self.assertEqual(word("SETUP", copy), 'r"Local\\%s.setup"' % config["identifier"])
+        self.assertIn('"Local\\${BUNDLEID}.setup"', text("windows/hooks.nsh"))
         self.assertIn("SETUP = %s\n" % word("SETUP", "test"), (ROOT / "tests/check_switches.py").read_text("utf-8"))
 
     def test_the_names_in_windows_are_those_of_the_configuration(self):
