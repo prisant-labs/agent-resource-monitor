@@ -8,7 +8,7 @@ import os
 import sqlite3
 import time
 
-from . import machine, origins, owners, sessions, slowdown, store, usage, warning
+from . import machine, origins, owners, paths, sessions, slowdown, store, usage, warning
 
 # A program gets its own row at any of these, and keeps it for a day after it drops below.
 BIG_COMMIT_MB = 50
@@ -353,7 +353,7 @@ def collect(con, if_due=False, read=machine.read, read_sessions=sessions.read, u
     found, unreadable, fields = read_sessions()
     found = found + remembered_sessions(con, reading.procs, found)
     owned, _ = owners.assign(reading.procs, found, reading.wall_ft,
-                             monitor_pid=os.getpid() if monitor_pid is None else monitor_pid)
+                             monitor_pid=os.getpid() if monitor_pid is None else monitor_pid, shell=paths.shell_exe())
     uss = {p: uss_of(reading.procs[p]) for o in owned if o["kind"] in USS_KINDS for p in o["pids"]}
 
     ts = machine.ft_to_ms(reading.wall_ft)

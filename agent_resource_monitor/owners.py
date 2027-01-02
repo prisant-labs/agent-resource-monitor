@@ -30,6 +30,7 @@ TOOL_PROFILES = (
     # Playwright's MCP server: the browser, and seven digits for the project. Before version 1.61, beside its browsers.
     r"ms-playwright(?:-mcp)?\\mcp-(?:chromium|chrome-for-testing|(?:chrome|msedge)(?:-(?:beta|dev|canary))?)-[0-9a-f]{7}",
 )
+SESSION_PROGRAMS = {"claude.exe", "node.exe"}  # what can run a Claude session
 SHELLS = {"bash.exe", "sh.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "conhost.exe"}
 DEV_TOOLS = SHELLS | {
     "node.exe", "python.exe", "pythonw.exe", "cargo.exe", "rustc.exe", "rust-analyzer.exe",
@@ -498,12 +499,22 @@ def _pid_key(row):
     return "%d-%d" % (row["pid"], row["start"])
 
 
-def assign(procs, session_files, now, monitor_pid=None):
+def shells(procs, shell):
+    """The processes that are the app of this installed copy. Only the full path of its file counts, never a name.
+
+    Windows does not give every path, and an empty one matches nothing.
+    """
+    return [p for p, row in procs.items() if shell and row["exe"].lower() == shell.lower()]
+
+
+def assign(procs, session_files, now, monitor_pid=None, shell=None):
     """Give every process except PID 0 exactly one owner.
 
     now: FILETIME of the reading. monitor_pid: the collector, which with its children is an
-    owner of its own and whose ancestors never count as a leftover. Returns (owners, stale), where `stale` counts session
-    files with no matching process. Each owner has kind, key, label, detail, pids, session.
+    owner of its own and whose ancestors never count as a leftover. shell: the full path of the app of this installed copy, from
+    `paths.shell_exe`, which belongs to the monitor with its window and everything else below it.
+    Returns (owners, stale), where `stale` counts session files with no matching process. Each owner has
+    kind, key, label, detail, pids, session.
     """
     kids = children_map(procs)
     claimed = {0}
@@ -518,11 +529,6 @@ def assign(procs, session_files, now, monitor_pid=None):
             "kind": kind, "key": key, "label": label, "detail": detail, "session": session, "pids": []})
         owner["pids"].extend(pids)
 
-    if monitor_pid in procs:
-        # The screen may have opened the browser that shows it, which is still the browser of a person.
-        apps = {p for p in procs if p != monitor_pid and is_own_app(procs[p])}
-        claim("monitor", "", "This monitor", subtree(kids, monitor_pid, stop=apps))
-
     # Sessions. A session can start another one, so each tree stops at the next session's root.
     roots, stale = {}, 0
     for s in session_files:
@@ -535,6 +541,17 @@ def assign(procs, session_files, now, monitor_pid=None):
         low = row["cmd"].lower()
         if pid not in roots and row["name"] == "claude.exe" and "claude-code\\" in low and "stream-json" in low:
             roots[pid] = None
+
+    # The app comes first, because the screen is below it. The recorder is not, so its samples have two trees here.
+    monitor = [*shells(procs, shell), *([monitor_pid] if monitor_pid in procs else [])]
+    if monitor:
+        # What a person works with is never the monitor, whatever started it: the browser that shows the page, a session,
+        # and what was opened in a window of File Explorer. Here it would have no row and no button of its own.
+        # A session file is not trusted: one that names a part of the app must not take it out of here.
+        theirs = {p for p in roots if procs[p]["name"] in SESSION_PROGRAMS} | {p for p in procs if procs[p]["name"] == "explorer.exe" for p in kids.get(p, ())} | {p for p in procs if is_own_app(procs[p])}
+        for root in monitor:
+            claim("monitor", "", "This monitor", subtree(kids, root, stop=theirs))
+
     # Newest first: when one session ID is live twice, the newer process describes it.
     for pid, s in sorted(roots.items(), key=lambda r: -procs[r[0]]["start"]):
         tree = tree_of(procs, kids, pid, stop=roots.keys() | claimed)  # not through the monitor to the browser it opened

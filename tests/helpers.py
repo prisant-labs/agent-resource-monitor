@@ -21,6 +21,26 @@ def proc(pid, ppid, name, age_h=5.0, cmd="", priv=10.0, ws=8.0, cpu=0, exe="", s
             "ws": ws, "priv": priv, "cpu": cpu, "cmd": cmd, "exe": exe, **({"bash_parent": bash} if bash else {})}
 
 
+INSTALLED = "C:\\Users\\x\\AppData\\Local\\Agent Resource Monitor\\"  # where the app lies in tests, and its file
+SHELL_EXE = (INSTALLED + "agent-resource-monitor.exe").lower()
+
+
+def app(pid=800, ppid=100, folder=INSTALLED, window=True):
+    """The app with its server, and with its window: the tree that scripts/measure-app.py found on a real PC.
+
+    The server is pid + 1, and the main process of the engine pid + 3.
+    """
+    engine = "C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\160.0\\msedgewebview2.exe"
+    rows = [proc(pid, ppid, "agent-resource-monitor.exe", 2, exe=folder + "agent-resource-monitor.exe"),
+            proc(pid + 1, pid, "python.exe", 1, "python.exe -m agent_resource_monitor screen", exe=folder + "python\\python.exe"),
+            proc(pid + 2, pid + 1, "conhost.exe", 1, exe="C:\\Windows\\System32\\conhost.exe")]
+    main = pid + 3
+    parts = [(main, pid, ""), (pid + 4, main, " --type=crashpad-handler"), (pid + 5, pid + 4, " --type=crashpad-handler"),
+             (pid + 6, main, " --type=gpu-process"), (pid + 7, main, " --type=utility"), (pid + 8, main, " --type=renderer")]
+    return rows + [proc(p, above, "msedgewebview2.exe", 1, "msedgewebview2.exe --embedded-browser-webview=1" + kind, exe=engine)
+                   for p, above, kind in parts if window]
+
+
 IDLE = proc(0, 0, "system idle process", start=BOOT, priv=0, ws=0)
 SYSTEM = proc(4, 0, "system", start=BOOT, priv=0, ws=0)
 EXPLORER = proc(100, 50, "explorer.exe", 499)  # its parent has exited, as on a real PC
