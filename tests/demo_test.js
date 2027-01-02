@@ -5,6 +5,7 @@
 const path = require("path");
 const vm = require("vm");
 const fs = require("fs");
+const list = require(path.join(__dirname, "..", "agent_resource_monitor", "web", "list.js"));
 const sample = require(path.join(__dirname, "..", "demo", "api.js"));
 
 function requests() {  // what the page can ask for, from the page's own file
@@ -28,7 +29,9 @@ async function main() {
     }
     out.push(answers);
   }
-  process.stdout.write(JSON.stringify({ page: [...requests()], demo: Object.keys(sample(data, Date.now)), runs: out }));
+  const { rows } = await sample(data, () => data.page.at_ms).page(), boxes = rows.filter(list.canTick);
+  const ticks = { boxes: boxes.map(list.id), plain: list.plainRows([{ items: rows.map((row) => ({ row })) }], () => false).map(list.id), told: boxes.map((r) => list.told(r, rows)) };
+  process.stdout.write(JSON.stringify({ ticks, page: [...requests()], demo: Object.keys(sample(data, Date.now)), runs: out }));
 }
 
 main();

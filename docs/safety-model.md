@@ -183,7 +183,7 @@ The app will come as one file that installs it.
 
 ## Rules for stopping
 
-The screen can stop any row of its list, or one process of a row, one at a time. The start page shows some of the same rows with the same Stop button, question and checks. A click of the mouse on a Stop button counts only when the mouse was moved onto that button, so a page that moves under a resting mouse cannot change what is asked about. Some things can never be stopped, and whatever can lose work needs a second yes.
+The screen can stop any row of its list, or one process of a row. Several idle sessions and leftovers can be stopped with one confirmation, if none of them needs a second yes. The start page shows some of the same rows with the same Stop button, question and checks. A click of the mouse on a Stop button or on a checkbox of the list counts only when the mouse was moved onto it, so a page that moves under a resting mouse cannot change what is asked about or ticked. The same holds for the button that confirms a question: the mouse has to move onto it after the question opened. Some things can never be stopped, and whatever can lose work needs a second yes.
 
 1. Nothing stops without a person choosing it and confirming it.
 2. Every check runs again at the moment of the stop, not only when the page was drawn.
@@ -254,9 +254,9 @@ An idle session can still have background work under it. The question names what
 
 ### Stopping several at once
 
-The server can stop several rows after one confirmation. The page does not offer this yet.
+The list on **Processes** has checkboxes, and a bar below it stops what is ticked, after one question about all of it. Nothing is ticked by itself. A tick goes, and the page says why, when its row ended, was restarted, worked since, or cannot be stopped this way any more. Ticks are not stored.
 
-1. Only idle sessions and leftovers without a risk can be in such a question. The server refuses a question that holds anything else.
+1. Only idle sessions and leftovers without a risk can be in such a question. The server refuses a question that holds anything else. The box above the list ticks only rows without a warning, and a row with one comes first in the question, with its warning.
 2. One question names every row. Each row is compared with what the page showed when that question was opened, and never with a later drawing.
 3. Each row is a stop of its own, with every check above. Its reading of the PC begins after the stop of the previous row has ended. No risk can be accepted, so a row that has one by then is refused.
 4. A row that is refused or fails does not prevent the others. When the PC cannot be read, or the activity log cannot be written or completed, nothing further is stopped.

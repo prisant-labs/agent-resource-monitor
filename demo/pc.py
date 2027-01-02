@@ -222,13 +222,17 @@ class PC:
 
         # Started in a terminal, and one that another session started.
         terminal = add(explorer, "windowsterminal.exe", 118, hours=60, load=0.1)
+        shells = []
         for hours in (60, 29):
             shell = add(terminal, "powershell.exe", 74, exe=SYSTEM32 + "WindowsPowerShell\\v1.0\\powershell.exe", hours=hours)
             add(shell, "conhost.exe", 9, exe=SYSTEM32 + "conhost.exe", hours=hours)
+            shells.append(shell)
         self.shell = shell
         parent = session("Review the open pull requests", "tools", "idle", 28.5, 410, idle=2.6, parent=shell, started_by="cli", helpers=(github,))
         bash = add(parent, "bash.exe", 8, "bash.exe -c \"claude -p 'Check the links'\"", "C:\\Program Files\\Git\\bin\\bash.exe", 0.6)
         session("Check the links", "tools", "busy", 0.6, 260, idle=0.01, parent=bash, started_by="sdk-cli", load=0.7)
+        # It reads like one that the Claude app started, so only its ID tells the two apart. No message in the app starts this one again.
+        session("Clean up old test data", "storefront\\api", "idle", 18, 350, idle=16, parent=shells[0], started_by="cli")
 
         # Ended during the last day.
         session("Tune the nightly backup", "tools", "idle", 25, 540, until=9, helpers=(memory,), load=0.4)

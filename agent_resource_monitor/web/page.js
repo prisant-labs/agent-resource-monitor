@@ -9,7 +9,7 @@ let page = null;          // the newest reading
 let listed = null;        // the number of the page that the list shows. An error can leave an older list there
 let busy = false;         // a reading is under way
 let closed = false;       // the server did not answer the last time
-let asking = null;        // {target, page, at} while the question is open
+let asking = null;        // {target, page, at} while the question is open, or what several.js keeps for one about several rows
 let missed = false;       // a newer reading came while the question was open
 let looked = 0;           // when the last reading ended, whether or not it worked
 let took = 0;             // how long it took
@@ -111,7 +111,7 @@ function drawAbout() {
 
 // ---------- the list ----------
 
-const COLUMNS = 9;
+const COLUMNS = 10;
 
 function stopButton(t, place) {
   return el("button", { class: place === "part" ? "btn stop main" : "btn small stop", type: "button", "data-stop": true, disabled: closed, "data-focus": "stop" + (place || "") + list.id(t),
@@ -156,9 +156,10 @@ function drawRow({ row: r, hits }) {
   };
   return el("tr", { class: on ? "chosen" : null, "data-hold": key, onclick: (e) => {
     const chose = getSelection();  // text that was just selected in this row
-    if (e.target.closest(".btn") || (e.detail && String(chose) && e.currentTarget.contains(chose.anchorNode))) return;
+    if (e.target.closest(".btn, .tick") || (e.detail && String(chose) && e.currentTarget.contains(chose.anchorNode))) return;
     press(e);
   } },
+  tickCell(r),
   el("th", { class: "name", scope: "row" },
     el("button", { type: "button", class: "title pick", "data-focus": "open" + key, "data-row": key, "aria-expanded": String(on), "aria-controls": "details",
       "aria-label": [r.label, where(r)].filter(Boolean).join(", ") }, sign(r.app, true), r.label),
@@ -190,6 +191,7 @@ function drawGroup(g, number) {
 function drawList(hold) {
   const focused = document.activeElement && document.activeElement.dataset.focus;
   const inside = ["details", "list", "lanes"].find((id) => $(id).contains(document.activeElement));
+  const kept = list.keepTicks(ticks, page.rows);
   for (const r of page.rows) r.active = list.active(r, page.at_ms, lines && lines.active[list.id(r)]);
   const now = list.arrange(page.rows, { ...view, folder }, $("search").value, sort, page.idle_hours, hold ? order : null);
   order = list.placed(now.groups);
@@ -210,7 +212,7 @@ function drawList(hold) {
   // Everything is made before any of it is shown, so that an error leaves every part at the older reading.
   const panel = chosen && el("div", {}, ...drawDetails(hits ? hits.hits : []).filter(Boolean));
   const rows = now.shown ? el("table", { class: "owners" },
-    el("thead", {}, el("tr", {}, head("Name"), head("Status"), sortHead("Started", "started", true, "less"), sortHead("Last active", "active", false, "later"), el("th", { scope: "col", class: "r less" }, "Processes"),
+    el("thead", {}, el("tr", {}, tickHead(), head("Name"), head("Status"), sortHead("Started", "started", true, "less"), sortHead("Last active", "active", false, "later"), el("th", { scope: "col", class: "r less" }, "Processes"),
       sortHead("Committed", "commit"), sortHead("CPU", "cpu"), sortHead("Would free", "free", true, "less"), head("Stop", true))), ...bodies)
     : el("p", { class: "empty" }, "Nothing matches.");
   const columns = makeLanes();
@@ -220,6 +222,7 @@ function drawList(hold) {
   $("work").classList.toggle("beside", Boolean(panel));
   showLanes(columns);
   listed = page.id;  // only now, so that a Stop button never sends a newer number than its row shows
+  tickRows(page.rows, now.groups, (g) => grouped && closedGroups().has(groupId(g)), kept);
   // When its row is gone, the focus must not land on another row's button.
   if (!again(focused) && inside) $(inside === "details" && !panel ? "list" : inside).focus({ preventScroll: true });
   askAbout();
@@ -526,14 +529,17 @@ function afterText(t) {
   return t.others && t.others.length ? stays + " " + GOES_ON : stays;
 }
 
-// What came of a stop, as lines of text. A process that has not exited yet did not end, although it was told to.
+// What the question says at its end, about one target and about several.
+const askText = (t) => (t.kind === "session" ? "" : "This cannot be undone. ") + afterText(t);
+
+// What came of a stop, as lines of text. A series says what stays once for all rows of a kind, and not here. A process that has not exited yet did not end, although it was told to.
 // Some can end by themselves right before the stop, and stop.py does not count them. So the text names those that the stop ended.
 const NOT_YET = " has not exited yet";  // as stop.py says it
-function resultText(t, r) {
+function resultText(t, r, stays = true) {
   const lines = [];
   if (r.outcome === "stopped") {
     lines.push(r.ended ? "Stopped. This ended " + many(r.ended, "process", "processes") + ", which held " + gb(r.commit_mb) + " of committed memory."
-      : "It ended by itself just before it could be stopped.", afterText(t), ...r.problems);
+      : "It ended by itself just before it could be stopped.", ...(stays ? [afterText(t)] : []), ...r.problems);
   } else if (r.outcome === "partly stopped") {
     const waits = r.problems.filter((p) => p.endsWith(NOT_YET)).length, ended = (r.ended || 0) - waits;
     lines.push(ended > 0 ? "Only part of it was stopped. This ended " + many(ended, "process", "processes") + "."
@@ -547,6 +553,13 @@ function resultText(t, r) {
   if (r.still_there === null) lines.push("This PC could not be read afterwards, so anything it started at the last moment was not checked.");
   return lines;
 }
+// The processes that a stop ends, as lines of a tree.
+const treeLines = (t) => t.tree.map((p) => {
+  const row = el("div", {}, el("span", {}, p.name + (p.what ? "  " + p.what : "") + ", number " + p.pid), el("span", { class: "num" }, gb(p.commit)));
+  row.firstChild.style.paddingLeft = Math.min(p.depth, 8) * 14 + "px";
+  return row;
+});
+
 let wanted = 0;  // the newest question about one process, because its answer takes a moment
 
 async function askPart(pid) {
@@ -585,16 +598,12 @@ function ask(t, drawn) {
   $("askSure").checked = false;
   $("askSure").disabled = false;
   $("askAfter").hidden = never;
-  $("askAfter").textContent = never ? "" : (session ? "" : "This cannot be undone. ") + afterText(t);
+  $("askAfter").textContent = never ? "" : askText(t);
   const [summary, tree] = $("askTree").children;
   summary.textContent = "Show the " + many(t.tree.length, "process", "processes") + " that will end" +
     (risky && t.risks.some((r) => r.code !== "below") ? ", with whatever they start " +
       (byName(t.kind) ? "under the same name" : "in this row") + " until then" : "");
-  tree.replaceChildren(...t.tree.map((p) => {
-    const row = el("div", {}, el("span", {}, p.name + (p.what ? "  " + p.what : "") + ", number " + p.pid), el("span", { class: "num" }, gb(p.commit)));
-    row.firstChild.style.paddingLeft = Math.min(p.depth, 8) * 14 + "px";
-    return row;
-  }));
+  tree.replaceChildren(...treeLines(t));
   $("askTree").open = false;
   $("askTree").hidden = never;
   const others = never ? [] : t.others;
@@ -623,6 +632,7 @@ async function go() {
   try {
     const r = await api.stop(id, target, target.risks.map((r) => r.code));
     bad = r.outcome !== "stopped";
+    if (!bad) untick(target);  // or the next reading would say that a ticked row is gone
     lines = resultText(target, r);
   } catch (e) {
     lines = [e.closed ? "The monitor closed before it answered. Open the screen again to see what happened." : e.message];
@@ -645,10 +655,16 @@ function closed_question() {
   asking = null;
   if (!was) return;
   if (!was.answered) api.cancel(was.page, was.target).catch(() => {});
+  questionOver(was);
+}
+
+// The page may change again. Both questions end here, after `asking` was taken away.
+function questionOver(was) {
   if (was.answered || missed) {
     missed = false;
     load(false);
   } else if (drawWaits) drawAgain();
+  askAbout();  // a question about several rows ended the request for descriptions
 }
 
 $("askGo").addEventListener("click", go);
@@ -684,12 +700,15 @@ $("state").addEventListener("change", (e) => choose({ state: e.target.value }));
 $("group").addEventListener("change", (e) => choose({ group: e.target.value }));
 $("theme").addEventListener("change", (e) => choose({ theme: e.target.value }));
 $("compact").addEventListener("change", (e) => choose({ rows: e.target.checked ? "compact" : "comfortable" }));
-$("clear").addEventListener("click", () => {
+function clearFilters() {
   $("search").value = "";
   folder = "";
   unopened.clear();
   choose({ app: "all", state: "any" });
   drawFolders();
+}
+$("clear").addEventListener("click", () => {
+  clearFilters();
   $("search").focus();
 });
 const everyGroup = () => list.arrange(page.rows, { ...view, folder }, $("search").value, sort, page.idle_hours).groups.map(groupId);
@@ -721,4 +740,5 @@ startHistory();
 startSettings();
 startRecord();
 startOverview();
+startSeveral();
 load(false);

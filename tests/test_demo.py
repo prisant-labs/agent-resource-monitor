@@ -380,6 +380,74 @@ class LikeTheRealTool(unittest.TestCase):
             monitor.page(fresh=True)
         self.assertEqual(monitor.settings()["never_stop"], words)
 
+    def ticks(self):
+        out = self.play()["ticks"]
+        return {k: [tuple(key.split("|", 1)) for key in v] if k != "told" else v for k, v in out.items()}
+
+    def test_only_a_row_without_a_risk_has_a_box(self):
+        def accepted(row):
+            try:
+                return bool(monitor.ask_several(drawn(), [{"kind": row["kind"], "key": row["key"]}]))
+            except store.Refused:
+                return False
+        ticks = self.ticks()
+        can = [(r["kind"], r["key"]) for r in real["rows"] if not r["problems"] and accepted(r)]
+        self.assertEqual(sorted(ticks["boxes"]), sorted(can))
+        labels = {(r["kind"], r["key"]): r["label"] for r in real["rows"]}
+        self.assertEqual(sorted(labels[k] for k in ticks["plain"]), ["Add dark mode to the reader", "Clean up old test data", "Clean up old test data",
+                                                                    "Compare three print layouts", "Sketch the garden sensor", "Untitled session"])
+        self.assertTrue({k for k, _ in ticks["boxes"]} == {"session", "leftover"} and "session" in {k for k, _ in set(ticks["boxes"]) - set(ticks["plain"])}, ADD)
+        told = [t.split(" ")[0] for t in ticks["told"] if t]
+        self.assertTrue(told.count("session") >= 3 and told.count("number") >= 2, "two sessions and two leftovers that read the same. " + ADD)
+        by = {r["started_by"] for r in real["rows"] if (r["kind"], r["key"]) in ticks["plain"]}
+        self.assertEqual(by, {"claude-desktop", "cli"}, ADD)
+
+    def test_no_row_that_can_be_ticked_was_started_from_another_one(self):
+        """Or the end of one row of a series would change another one."""
+        drawn()
+        there, boxes = monitor.latest[0], set(self.ticks()["boxes"])
+        rows = [o for o in there.owned if stop.ident(o) in boxes]
+        self.assertEqual(len(rows), len(boxes))
+        for row in rows:
+            self.assertEqual({stop.ident(there.of[p]) for p in there.others(row)} & boxes, set(), row["label"])
+
+    def test_the_lines_of_a_series_have_the_fields_of_a_real_one(self):
+        class Held:
+            over = False
+
+            def __init__(self, row):
+                self.row = row
+
+            def exited(self, wait_s=0.0):
+                return self.over
+
+            def end(self):
+                self.over = True
+
+            def close(self):
+                pass
+        some = [{"kind": k, "key": key} for k, key in self.ticks()["boxes"][:3]]
+        with build.tool() as (_, m, _), mock.patch.object(stop.run, "__defaults__", (None, Held, pc.uss)):
+            page, lines = m.page(), []
+            m.only = {r["tree"][0]["pid"] for r in page["rows"] if {"kind": r["kind"], "key": r["key"]} in some}  # the sample PC lets nothing else be stopped
+            question = m.ask_several(page["id"], some)["question"]
+
+            def say(line):
+                lines.append(line)
+                if line.get("row") == 1 and "outcome" in line:
+                    m.call_off(question)
+            m.stop_several(question, some, say, lambda: False)
+        whole, off = self.play([["askSeveral", "demo", some], ["stopSeveral", "several-1", some]],
+                               [["askSeveral", "demo", some], ["callOff", "several-1"], ["stopSeveral", "several-1", some], ["stopSeveral", "several-1", some]])["runs"]
+        demo = [x for x in whole[1]["answer"] if x.get("row") != 2]
+        self.assertEqual([set(x) for x in demo], [set(x) for x in lines])
+        self.assertEqual([(x.get("row"), x.get("outcome"), x.get("ended")) for x in demo], [(x.get("row"), x.get("outcome"), x.get("ended")) for x in lines])
+        self.assertEqual((lines[-1]["end"], lines[-1]["left"]), ("called-off", [2]))
+        self.assertEqual(off[2]["answer"], [{**lines[-1], "left": [0, 1, 2]}])
+        with self.assertRaises(store.Refused) as caught:
+            monitor.stop_several("several-1", some, None, None)
+        self.assertEqual(off[3], {"error": str(caught.exception)}, "a question can be confirmed once")
+
     def test_an_answer_to_a_stop_has_the_fields_of_a_real_one(self):
         class Held:
             def exited(self, wait_s=0.0):

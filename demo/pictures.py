@@ -208,11 +208,11 @@ def check_slips(p):
             return said
         return press, (x, y)
 
-    for how in ({"fail": True}, {"row": "browser|firefox.exe"}):
-        row = p.locator(".owners > tbody > tr[data-hold='browser|firefox.exe'] [data-stop]")
+    for how in ({"fail": True}, {"row": "browser|msedge.exe"}):  # the row below it has a Stop button too
+        row = p.locator(".owners > tbody > tr[data-hold='browser|msedge.exe'] [data-stop]")
         press, at = rest(row)
         p.evaluate(change, how)
-        need("What a click meets after %s" % how, press() in (None, "Firefox"), True)
+        need("What a click meets after %s" % how, press() in (None, "Microsoft Edge"), True)
         p.mouse.move(at[0] + 3, at[1])
         need("Stop works again once the pointer has moved", press() is not None, True)
         p.mouse.move(0, 0)
@@ -381,11 +381,11 @@ def check_details(p):
     for by, texts in (("active", ("Now", "ago")), ("started", ("AM", "PM"))):  # one click, and then the other direction
         for _ in range(2):
             p.click("[data-focus=sort-%s]" % by)
-        cells = p.locator(".owners > tbody > tr > td:nth-child(%d)" % (4 if by == "active" else 3)).all_text_contents()
+        cells = p.locator(".owners > tbody > tr > td:nth-child(%d)" % (5 if by == "active" else 4)).all_text_contents()
         need("Every kind of time in the column " + by, [any(t in c for c in cells) for t in texts], [True, True])
     p.click("[data-focus=sort-commit]")
     pick(p, "Fix the checkout flow")
-    for width in (390, 800, 1199, 1200, 1600, 2560):
+    for width in (390, 800, 1199, 1200, 1360, 1400, 1600, 1700, 1859, 1860, 2560):
         p.set_viewport_size({"width": width, "height": 800})
         need("The details fit a window of %d, and nothing in them is cut off" % width, p.evaluate("""() => {
           const d = document.getElementById("details"), r = d.getBoundingClientRect(), list = document.getElementById("list").getBoundingClientRect();
@@ -1274,6 +1274,7 @@ def served():
 
 def main():
     from playwright.sync_api import sync_playwright
+    import several  # here, because it takes some functions from this file
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--check", action="store_true", help="check the demo and the website, and take no pictures")
     args = parser.parse_args()
@@ -1287,6 +1288,8 @@ def main():
                 check_demo(browser, build.PAGE.as_uri())
                 check_demo(browser, address + "demo/")
                 check_site(browser, address)
+            for check in several.CHECKS.values():
+                check(browser, build.PAGE.as_uri())
             return print("The demo and the website work.")
         finally:
             browser.close()

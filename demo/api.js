@@ -3,7 +3,8 @@
 // tests/test_demo.py compares that with the answers of the real server.
 "use strict";
 
-const sample = (data, clock) => {
+// `pause`: how long each row of a series takes, in milliseconds, so that a person can see it go on.
+const sample = (data, clock, pause = 0) => {
   const copy = (value) => JSON.parse(JSON.stringify(value));
   const procs = new Map(data.procs.map(([pid, parent, ram, free, estimated, start, state]) => [pid, { pid, parent, ram, free, estimated, start, state }]));
   const id = (r) => r.kind + "|" + r.key;
@@ -230,6 +231,32 @@ const sample = (data, clock) => {
     return { ...none, covered_s: sum(seen, (step) => step.s), last: seen[seen.length - 1] || null };
   }
 
+  // ---------- several rows with one confirmation ----------
+
+  const questions = new Map();  // {number: whether what is left was called off}
+  let asked = 0;
+
+  async function series(question, some, say, ending) {
+    if (!questions.has(question)) throw Object.assign(new Error(data.several.too_old), { refused: true });
+    const lines = [], tell = (line) => {
+      lines.push(line);
+      if (say) say(line);
+    };
+    let n = 0, why = null;
+    for (; n < some.length; n++) {
+      why = ending?.signal.aborted ? "page-closed" : questions.get(question) ? "called-off" : null;
+      if (why) break;
+      tell({ row: n, begins: true });
+      if (pause) await new Promise((done) => { setTimeout(done, pause); });
+      const row = rows.find((r) => id(r) === id(some[n])), now = row && shown(row);
+      const problems = !row ? ["It is not running any more."] : now.problems.length ? now.problems : now.risks.map((r) => r.text);  // nobody was asked about a risk
+      tell({ row: n, ...(problems.length ? { outcome: "refused", problems } : end(now.tree)) });
+    }
+    questions.delete(question);
+    tell({ end: why, text: why ? data.several.ends[why] : "", left: some.map((_, i) => i).slice(n), logged: true });
+    return lines;
+  }
+
   // ---------- the requests ----------
 
   const refuse = (text) => { throw new Error(text); };
@@ -245,6 +272,16 @@ const sample = (data, clock) => {
       return now.problems.length ? { outcome: "refused", problems: now.problems } : end(now.tree);
     },
     cancel: async () => ({}),
+    askSeveral: async (_, some) => {
+      const found = some.map((t) => rows.find((r) => id(r) === id(t)));
+      if (found.some((r) => !r)) refuse(data.several.too_old);
+      if (!found.every((r) => ["session", "leftover"].includes(r.kind) && !(shown(r).risks || []).length)) refuse(data.several.risky);
+      questions.set("several-" + ++asked, false);
+      return { question: "several-" + asked };
+    },
+    cancelSeveral: async (question) => { questions.delete(question); return {}; },
+    callOff: async (question) => { if (questions.has(question)) questions.set(question, true); return {}; },
+    stopSeveral: series,
     view: async (choices) => { Object.assign(view, choices); return {}; },
     history: async (days) => present(data.history[days]),
     lines: async () => present(data.lines),
