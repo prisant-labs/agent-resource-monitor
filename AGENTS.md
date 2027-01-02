@@ -63,6 +63,9 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `agent_resource_monitor/web/history.js`, `settings.js`, `ui.js`, `page.js` | The History page and the small charts, the Settings page, shared helpers, and the rest. `page.js` loads last and starts the others |
 | `tray/Tray.cs` | The tray program. It starts and stops the screen, and turns the recorder's task and its own start with Windows on and off. `scripts/build-tray.ps1` builds it, and `tests/test_tray.py` checks that it compiles |
 | `shell/` | The Windows app: a tray icon, and a window with the page of the screen. `life.rs` decides what comes next, `server.rs` starts the screen, `window.rs` holds the rules of the window, `names.rs` the names of both copies and the start options of the engine |
+| `shell/src/decide.rs`, `setup.rs`, `here.rs` | The two switches, and what the setup file does with them. `decide.rs` decides and is pure, `setup.rs` carries it out against the interface `World`, and `here.rs` is the real PC |
+| `shell/src/recorder.rs`, `startup.rs`, `browsers.rs`, `commands.rs` | The scheduled task, the start at sign-in, the browsers of the menu, and the commands for the setup file |
+| `tests/check_switches.py` | Tries the switches on a real Windows. On GitHub's PC only |
 | `scripts/measure-app.py` | Measures the app: memory with the window open and closed, connections, and the start options of the engine. `tests/test_measure.py` tests its rules without a window |
 | `scripts/bundle.py`, `scripts/bundle-parts.json` | Build the folder that the installed app brings, with a Python of its own. The second file has the addresses and checksums of the packages |
 | `agent_resource_monitor/history.py` | The figures behind the charts, from raw samples and hours together |
@@ -133,5 +136,8 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - The engine of the app's window takes only the last `--disable-features=`. Every feature to turn off belongs into the one list in `names.rs`, with Tauri's own three.
 - Start only the test copy of the app, `agent-resource-monitor-test.exe`, never the other one. It needs a history folder of its own.
 - A new check of the gate belongs into `verdict` in `scripts/measure-app.py`, with a test that it fails when it is missing. Until 2027-01-01, a right that the page should not have was written down and did not fail the gate.
+- In `shell/src/decide.rs`, a step that asks may never come out of a silent setup. The tests try every state.
+- The note of the switches, `switches.json`, is merged with one that is still fresh and never simply replaced. An interrupted update has already turned the task off.
+- The app starts the default browser through File Explorer. Below the app, a browser that the tool does not know would count as the monitor.
 - To measure the app, its window has to be seen. The engine treats a covered window as hidden, and the page then stops reading.
 - `collect()` shows no notification unless it is given `notify`. Keep it that way, so that tests stay silent.

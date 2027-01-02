@@ -13,7 +13,7 @@ use tauri::Url;
 
 use crate::Event;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// How long to wait for the last words of a server that has ended.
 const LAST_WORDS: Duration = Duration::from_secs(1);

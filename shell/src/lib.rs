@@ -3,9 +3,18 @@
 //! It holds no monitor logic and ends no process. The page cannot call it: no capability names an address,
 //! and without one Tauri refuses every call. docs/safety-model.md says what it may do.
 
+pub mod ask;
+pub mod browsers;
+pub mod commands;
+pub mod decide;
+pub mod here;
 pub mod life;
+pub mod log;
 pub mod names;
+pub mod recorder;
 pub mod server;
+pub mod setup;
+pub mod startup;
 mod tray;
 pub mod window;
 
@@ -13,7 +22,8 @@ use std::process::{exit, ChildStdin};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use life::{Act, Life};
+use ask::complain;
+use life::{Act, Life, Place};
 use tauri::{AppHandle, RunEvent, WindowEvent};
 
 /// How long to wait for the server, to start or to end. It may wait 90 seconds for a stop that is under way.
@@ -21,7 +31,7 @@ const PATIENCE: Duration = Duration::from_secs(100);
 
 /// What happened. One thread hears all of it, one after the other.
 pub enum Event {
-    Open,
+    Open(Place),
     Leave,
     /// The server says where it is. The number is that of its start.
     Ready { number: u32, address: String },
@@ -35,6 +45,10 @@ pub fn run() {
     if let Err(why) = names::may_start() {
         eprintln!("{why}");
         exit(2);
+    }
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(command) = commands::named(&arguments, cfg!(feature = "test-copy")) {
+        exit(commands::run(command));
     }
     // A thread that failed would leave an icon that answers nothing. The server sees the end of its input and closes.
     std::panic::set_hook(Box::new(|what| {
@@ -50,10 +64,10 @@ pub fn run() {
     let app = tauri::Builder::default()
         // The first plugin, so that a second start ends before it does anything.
         .plugin(tauri_plugin_single_instance::init(move |_, arguments, _| {
-            if cfg!(feature = "test-copy") && has(&arguments, "--exit") {
+            if has(&arguments, "--exit") {
                 let _ = second.send(Event::Leave);
             } else if !has(&arguments, "--quiet") {
-                let _ = second.send(Event::Open);
+                let _ = second.send(Event::Open(Place::Window));
             }
         }))
         .on_window_event(move |window, event| {
@@ -62,11 +76,17 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            if has(&arguments, "--exit") {
+                exit(0); // there was no app to tell
+            }
+            let quiet = has(&arguments, "--quiet");
+            log::write(if quiet { "started by the sign-in" } else { "started by a person" });
             tray::make(app, tell.clone())?;
-            if !has(&std::env::args().collect::<Vec<_>>(), "--quiet") {
-                let _ = tell.send(Event::Open);
+            if !quiet {
+                let _ = tell.send(Event::Open(Place::Window));
             }
             let app = app.handle().clone();
+            tray::change(&app, setup::start);
             std::thread::spawn(move || work(&app, hear, tell)); // not here: a window made in an event handler can hang
             Ok(())
         })
@@ -88,7 +108,7 @@ fn has(arguments: &[String], word: &str) -> bool {
 /// What to do after an event. number: the start of the server that counts. What an older one says does not.
 pub fn next(life: &mut Life, event: &Event, number: u32) -> Act {
     match event {
-        Event::Open => life.open(),
+        Event::Open(place) => life.open_in(place.clone()),
         Event::Leave => life.leave(),
         Event::WindowClosed(label) if window::counts(label) => life.window_closed(),
         Event::Ready { number: of, address } if *of == number => life.ready(address.clone()),
@@ -106,6 +126,7 @@ fn work(app: &AppHandle, hear: Receiver<Event>, tell: Sender<Event>) {
     let mut input: Option<ChildStdin> = None;
     let mut number = 0; // of the last start of the server
     let mut until: Option<Instant> = None; // when to stop waiting for the server
+    let mut told = false; // that the window has no engine
     loop {
         let event = match until {
             None => hear.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -126,6 +147,12 @@ fn work(app: &AppHandle, hear: Receiver<Event>, tell: Sender<Event>) {
             }
             Err(RecvTimeoutError::Disconnected) => Act::Exit,
         };
+        if matches!(act, Act::Show(_)) && !window::has_engine() {
+            act = life.without_engine(act);
+            if !std::mem::replace(&mut told, true) {
+                complain("Windows has no WebView2 on this PC, and the window of this app needs it. The page opens in your browser instead.");
+            }
+        }
         if let Act::Show(address) = &act {
             if let Err(e) = window::show(app, address) {
                 complain(&format!("The window could not be opened. {e}"));
@@ -134,6 +161,11 @@ fn work(app: &AppHandle, hear: Receiver<Event>, tell: Sender<Event>) {
         }
         match act {
             Act::Nothing | Act::Show(_) => {}
+            Act::Browse(address, program) => {
+                if let Err(why) = browsers::open(&address, program.as_deref()) {
+                    complain(&format!("The browser could not be opened. {why}"));
+                }
+            }
             Act::StartServer => {
                 number += 1;
                 until = None;
@@ -150,30 +182,19 @@ fn work(app: &AppHandle, hear: Receiver<Event>, tell: Sender<Event>) {
             }
             Act::GiveUp => {
                 drop(input.take());
+                log::write("the page's server did not start in time and was given up");
                 complain("The page's server did not start in time. Open tries it again.");
             }
             Act::Complain => {
                 let said = if let Ok(Event::Ended { error, .. }) = event { error } else { String::new() };
+                log::write("the page's server closed with an error");
                 complain(&format!("The page's server closed with an error.\n\n{said}"));
             }
-            Act::Exit => return app.exit(0),
+            Act::Exit => {
+                log::write("ended");
+                return app.exit(0);
+            }
         }
         until = if life.waits() { until.or_else(|| Some(Instant::now() + PATIENCE)) } else { None };
-    }
-}
-
-/// Show a message, without waiting for its answer. The test copy only writes it, so that no test waits for a click.
-fn complain(text: &str) {
-    eprintln!("{text}");
-    #[cfg(not(feature = "test-copy"))]
-    {
-        #[link(name = "user32")]
-        extern "system" {
-            fn MessageBoxW(owner: isize, text: *const u16, title: *const u16, kind: u32) -> i32;
-        }
-        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-        let (text, title) = (wide(text), wide("Agent Resource Monitor"));
-        // SAFETY: both texts end in a zero and live until the box is closed. 0x30 is the sign for a warning.
-        let _ = std::thread::spawn(move || unsafe { MessageBoxW(0, text.as_ptr(), title.as_ptr(), 0x30) });
     }
 }

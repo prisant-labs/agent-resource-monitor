@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use shell::life::{Act, Life};
+use shell::life::{Act, Life, Place};
 use shell::{names, next, server, window, Event};
 use tauri::Url;
 
@@ -78,6 +78,39 @@ fn exit_closes_the_input_first_and_waits() {
 }
 
 #[test]
+fn a_browser_gets_the_page_of_the_same_server() {
+    let edge = || Place::Browser(Some("edge.exe".into()));
+    let browse = || Act::Browse(AT.into(), Some("edge.exe".into()));
+    let mut life = Life::default();
+    assert_eq!(life.open_in(edge()), Act::StartServer);
+    assert_eq!(life.ready(AT.into()), browse());
+    assert_eq!(life.open(), Act::Show(AT.into()), "the window comes beside it");
+    assert_eq!(life.window_closed(), Act::Nothing, "the page in the browser still needs the server");
+    assert_eq!(life.open_in(edge()), browse());
+    assert_eq!(life.ended(true), Act::Nothing, "nobody has used the page for a while");
+
+    assert_eq!(life.open(), Act::StartServer);
+    life.ready(AT.into());
+    assert_eq!(life.window_closed(), Act::CloseInput, "no browser has the page of the new server");
+    assert_eq!(life.open_in(edge()), Act::Nothing);
+    assert_eq!(life.ended(true), Act::StartServer, "a click waits for the old server to close");
+    assert_eq!(life.window_closed(), Act::Nothing, "an old window does not end the wait for the browser");
+    assert_eq!(life.ready(AT.into()), browse());
+    assert_eq!(life.leave(), Act::CloseInput, "Exit closes the page in the browser too");
+    assert_eq!(life.ended(true), Act::Exit);
+}
+
+#[test]
+fn without_an_engine_the_default_browser_gets_the_page() {
+    let mut life = Life::default();
+    life.open();
+    let act = life.ready(AT.into());
+    assert_eq!(life.without_engine(act), Act::Browse(AT.into(), None));
+    assert_eq!(life.window_closed(), Act::Nothing);
+    assert_eq!(life.without_engine(Act::Nothing), Act::Nothing);
+}
+
+#[test]
 fn only_the_line_with_an_address_on_this_pc_counts() {
     assert_eq!(server::address("The screen is at http://127.0.0.1:5000/#a\r"), Some("http://127.0.0.1:5000/#a"));
     assert_eq!(server::address("The screen is at http://127.0.0.1:5000/#aB3-_x"), Some("http://127.0.0.1:5000/#aB3-_x"));
@@ -148,7 +181,7 @@ fn only_the_last_server_is_heard() {
     let ready = |number, port| Event::Ready { number, address: format!("http://127.0.0.1:{port}/#token") };
     let ended = |number| Event::Ended { number, well: false, error: String::new() };
     let mut life = Life::default();
-    assert_eq!(next(&mut life, &Event::Open, 0), Act::StartServer);
+    assert_eq!(next(&mut life, &Event::Open(Place::Window), 0), Act::StartServer);
     assert_eq!(next(&mut life, &ready(1, 5001), 2), Act::Nothing, "the first one was given up");
     assert_eq!(next(&mut life, &ended(1), 2), Act::Nothing);
     assert_eq!(next(&mut life, &ready(2, 5002), 2), Act::Show("http://127.0.0.1:5002/#token".into()));
@@ -168,7 +201,7 @@ fn only_the_last_window_is_heard() {
     let old = window::next_name();
     let new = window::next_name();
     assert_ne!(old, new);
-    next(&mut life, &Event::Open, 1);
+    next(&mut life, &Event::Open(Place::Window), 1);
     next(&mut life, &Event::Ready { number: 1, address: AT.into() }, 1);
     assert_eq!(next(&mut life, &Event::WindowClosed(old), 1), Act::Nothing, "a new one was made before this was heard");
     assert_eq!(next(&mut life, &Event::WindowClosed(new), 1), Act::CloseInput);

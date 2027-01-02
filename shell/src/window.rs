@@ -34,6 +34,11 @@ pub fn current(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(&name(NUMBER.load(Ordering::SeqCst))).filter(|window| window.is_visible().is_ok())
 }
 
+/// Whether Windows has the engine that draws the window.
+pub fn has_engine() -> bool {
+    tauri::webview_version().is_ok()
+}
+
 /// The server whose page the window may show.
 static SERVER: Mutex<Option<Url>> = Mutex::new(None);
 

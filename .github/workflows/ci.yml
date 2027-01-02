@@ -81,4 +81,15 @@ jobs:
       - run: cargo build --release --locked
       - run: cargo test --release --locked
       - run: cargo test --release --locked --features test-copy
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check "psutil>=7" "pywin32>=306"
+      - name: The test copy, in a folder like that of an installed one
+        run: |
+          cargo build --release --locked --features test-copy --bin agent-resource-monitor-test
+          python ../scripts/bundle.py build ../build/test-copy --copy test
+          copy target/release/agent-resource-monitor-test.exe ../build/test-copy/
+      - name: Its scheduled task, and its start at sign-in
+        run: python ../tests/check_switches.py ../build/test-copy
       - run: cargo clippy --release --locked --all-targets -- -D warnings

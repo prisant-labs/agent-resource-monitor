@@ -579,6 +579,14 @@ class TheInstalledApp(unittest.TestCase):
             rows = self.rows(*app(), *browser)
             self.assertEqual((rows["monitor", ""], rows["browser", "chrome.exe"]), (self.APP, {700, 701}), parent)
 
+    def test_11b_a_default_browser_that_this_tool_does_not_know(self):
+        """The app has File Explorer start it, see shell/src/browsers.rs. Started by the app itself it would lose its row."""
+        browser = [proc(700, 100, "arc.exe", 1, "arc.exe http://127.0.0.1"), proc(701, 700, "arc.exe", 1, "arc.exe --type=renderer")]
+        rows = self.rows(*app(), *browser)
+        self.assertEqual((rows["monitor", ""], rows["program", "arc.exe"]), (self.APP, {700, 701}))
+        browser[0]["ppid"] = 800
+        self.assertEqual(self.rows(*app(), *browser)["monitor", ""], self.APP | {700, 701}, "the reason for the way through File Explorer")
+
     def test_12_file_explorer_of_the_server(self):
         self.assertEqual(self.rows(*app(), proc(810, 801, "explorer.exe", 1))["monitor", ""], self.APP | {810})
 

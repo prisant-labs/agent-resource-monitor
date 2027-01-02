@@ -20,10 +20,20 @@ def text(name):
     return (SHELL / name).read_text(encoding="utf-8")
 
 
+def half(copy):
+    """The part of names.rs that belongs to one copy."""
+    return re.split(r'#\[cfg\((not\()?feature = "test-copy"\)?\)\]\nmod copy', text("src/names.rs"))[{"installed": 2, "test": 4}[copy]]
+
+
 def task(copy):
-    """The name of the scheduled task in the half of names.rs that belongs to one copy."""
-    halves = re.split(r'#\[cfg\((not\()?feature = "test-copy"\)?\)\]\nmod copy', text("src/names.rs"))
-    return re.findall(r'pub const TASK: &str = "(.+?)";', halves[{"installed": 2, "test": 4}[copy]])
+    """The name of the scheduled task of one copy."""
+    return re.findall(r'pub const TASK: &str = "(.+?)";', half(copy))
+
+
+def word(name, copy):
+    """What a constant of one copy is, as it is written there."""
+    found, = re.findall(r"pub const %s: [^=]+ = (.+?);" % name, half(copy))
+    return found
 
 
 class Shell(unittest.TestCase):
@@ -59,9 +69,45 @@ class Shell(unittest.TestCase):
         self.assertEqual(self.cargo["bin"][1]["required-features"], ["test-copy"])
         self.assertNotIn("test-copy", self.cargo["features"].get("default", []))
 
-    def test_the_app_and_the_script_name_the_same_task(self):
+    def test_the_app_the_script_and_the_tray_program_name_the_same_task(self):
         script = (ROOT / "scripts/register-task.ps1").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"\[string\]\$Name = '(.+?)'", script), task("installed"))
+        tray = (ROOT / "tray/Tray.cs").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'static string task = "(.+?)"', tray), task("installed"))
+        link, = re.findall(r'const string Link = "(.+?)"', tray)
+        self.assertEqual(word("SHORTCUT", "installed"), 'Some("%s")' % link)
+        self.assertEqual(word("SHORTCUT", "test"), "None", "a test never touches the start of the real one")
+        self.assertEqual(re.findall(r'^TASK, NAME, PROGRAM = "(.+?)", "(.+?)", "(.+?)"$', (ROOT / "tests/check_switches.py").read_text("utf-8"), re.M),
+                         [(task("test")[0], self.test["productName"], self.test["mainBinaryName"] + ".exe")])
+
+    def test_the_names_in_windows_are_those_of_the_configuration(self):
+        # The uninstaller removes an entry for the start at sign-in that is named like the product.
+        self.assertEqual(word("NAME", "installed"), '"%s"' % self.app["productName"])
+        self.assertEqual(word("NAME", "test"), '"%s"' % self.test["productName"])
+
+    def test_the_safety_model_says_what_the_app_changes(self):
+        # A rule has to be there before the code that needs it.
+        safety = (ROOT / "docs/safety-model.md").read_text(encoding="utf-8")
+        self.assertTrue((SHELL / "src/recorder.rs").exists() and (SHELL / "src/startup.rs").exists())
+        for sentence in ("the app asks first, names both places, and saves the old task as a file", "A silent installation never moves it",
+                         "adds or removes one value in your part of the registry", "the recorder's scheduled task with the program that it runs"):
+            self.assertIn(sentence, safety)
+
+    def test_the_shell_ends_no_process(self):
+        for file in SHELL.glob("src/*.rs"):
+            for call in ("TerminateProcess", ".kill()", "taskkill", "PROCESS_TERMINATE"):
+                self.assertNotIn(call, file.read_text(encoding="utf-8"), file.name)
+
+    def test_the_task_of_the_app_has_the_settings_of_the_script(self):
+        # tests/check_switches.py compares the whole definition on GitHub's PC. This one needs no Windows.
+        script, app = (ROOT / "scripts/register-task.ps1").read_text(encoding="utf-8"), text("src/recorder.rs")
+        for said, setting in (("-Priority 4", "<Priority>4<"), ("-MultipleInstances IgnoreNew", "<MultipleInstancesPolicy>IgnoreNew<"), ("-StartWhenAvailable", "<StartWhenAvailable>true<"),
+                              ("New-TimeSpan -Minutes 2", "<ExecutionTimeLimit>PT2M<"), ("-AllowStartIfOnBatteries", "<DisallowStartIfOnBatteries>false<"),
+                              ("-DontStopIfGoingOnBatteries", "<StopIfGoingOnBatteries>false<"), ("New-TimeSpan -Minutes 1", "<Interval>PT1M<")):
+            self.assertIn(said, script)
+            self.assertIn(setting, app)
+        description, = re.findall(r"-Description '(.+?)'", script)
+        self.assertIn("<Description>%s<" % description, app)
 
     def test_the_version_is_the_same(self):
         self.assertEqual(self.cargo["package"]["version"], re.sub(r"\.dev(\d+)$", r"-dev.\1", __version__))
@@ -78,7 +124,7 @@ class Shell(unittest.TestCase):
 
     def test_ci_runs_the_tests_in_rust(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        for command in ("cargo build --release --locked", "cargo test --release --locked", "cargo test --release --locked --features test-copy", "cargo clippy --release --locked"):
+        for command in ("cargo build --release --locked", "cargo test --release --locked", "cargo test --release --locked --features test-copy", "cargo clippy --release --locked", "python ../tests/check_switches.py"):
             self.assertIn("run: " + command, ci)
 
 
