@@ -49,7 +49,7 @@ $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($
 function Invoke-Step([string]$What, [scriptblock]$Do) {
   Write-Host "== $What"
   $before, $ErrorActionPreference = $ErrorActionPreference, 'Continue'
-  try { & $Do 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $before }
+  try { & $Do 2>&1 | ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message } else { $_ } } } finally { $ErrorActionPreference = $before }
   if ($LASTEXITCODE -ne 0) { throw "$What failed with code $LASTEXITCODE." }
 }
 

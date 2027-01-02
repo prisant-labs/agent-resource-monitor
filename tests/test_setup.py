@@ -40,6 +40,7 @@ class Configuration(unittest.TestCase):
         text, = re.findall(r'LangString deleteAppData \$\{LANG_ENGLISH\} "(.+)"', words)
         self.assertIn("recorded history", text)
         self.assertIn("cannot be recreated", text)
+        self.assertNotIn("{{", words, "Tauri fills these in only in its own language files")
 
     def test_the_tools_that_build_it_are_pinned(self):
         given = json.loads((SHELL / "setup-tools" / "package.json").read_text("utf-8"))
