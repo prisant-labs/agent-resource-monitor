@@ -498,12 +498,22 @@ def _pid_key(row):
     return "%d-%d" % (row["pid"], row["start"])
 
 
-def assign(procs, session_files, now, monitor_pid=None):
+def shells(procs, shell):
+    """The processes that are the app of this installed copy. Only the full path of its file counts, never a name.
+
+    Windows does not give every path, and an empty one matches nothing.
+    """
+    return [p for p, row in procs.items() if shell and row["exe"].lower() == shell.lower()]
+
+
+def assign(procs, session_files, now, monitor_pid=None, shell=None):
     """Give every process except PID 0 exactly one owner.
 
     now: FILETIME of the reading. monitor_pid: the collector, which with its children is an
-    owner of its own and whose ancestors never count as a leftover. Returns (owners, stale), where `stale` counts session
-    files with no matching process. Each owner has kind, key, label, detail, pids, session.
+    owner of its own and whose ancestors never count as a leftover. shell: the full path of the app of this installed copy, from
+    `paths.shell_exe`, which belongs to the monitor with its window and everything else below it.
+    Returns (owners, stale), where `stale` counts session files with no matching process. Each owner has
+    kind, key, label, detail, pids, session.
     """
     kids = children_map(procs)
     claimed = {0}
@@ -518,10 +528,13 @@ def assign(procs, session_files, now, monitor_pid=None):
             "kind": kind, "key": key, "label": label, "detail": detail, "session": session, "pids": []})
         owner["pids"].extend(pids)
 
-    if monitor_pid in procs:
-        # The screen may have opened the browser that shows it, which is still the browser of a person.
-        apps = {p for p in procs if p != monitor_pid and is_own_app(procs[p])}
-        claim("monitor", "", "This monitor", subtree(kids, monitor_pid, stop=apps))
+    # The app comes first, because the screen is below it. The recorder is not, so its samples have two trees here.
+    monitor = [*shells(procs, shell), *([monitor_pid] if monitor_pid in procs else [])]
+    if monitor:
+        # The screen or the app may have opened the browser that shows the page, which is still the browser of a person.
+        apps = {p for p in procs if p not in monitor and is_own_app(procs[p])}
+        for root in monitor:
+            claim("monitor", "", "This monitor", subtree(kids, root, stop=apps))
 
     # Sessions. A session can start another one, so each tree stops at the next session's root.
     roots, stale = {}, 0

@@ -102,6 +102,7 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
 - To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Only these and what is below them can then be stopped. A row such as `python.exe` also holds programs of the user, and is then refused.
 - When it is not certain that a script runs a browser, it belongs to the person: `owners.is_automated`. A wrong "scripted" lets the stop of a session close their browser. A folder goes into `TOOL_PROFILES` only when the published code of the tool names it. Read options with `_options`, never by searching the command line.
+- The app of an installed copy is known by the full path of its file, `paths.shell_exe`, never by its name. What is not surely the app is not the monitor: it then keeps its Stop button, and a stop closes a window. The other mistake would hide a program of the user. The recorder is not recognised, because a script of the user could run with the same Python.
 - `origins.py` never changes an owner, its label or its processes. A stop, the never-stop list and the history hang on them.
 - Everything with a Stop button is drawn in `drawList`, before `listed` is set. A click of the mouse on one counts only when the mouse moved onto it, see the end of `details.js`. Do not work around that.
 - `capture.py` never takes `Monitor.lock` and never opens the database, so that neither a reading nor a stop waits for a recording.

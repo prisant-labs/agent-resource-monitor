@@ -4,6 +4,10 @@ This page says what the tool may read, store and do. A change that breaks a rule
 
 **The recorder only records and warns.** Only the screen can stop something, and only what a person chose and confirmed there. The screen can also change settings, including the never-stop list, and open File Explorer when a person clicks a button for it.
 
+**An app that can be installed is being built and is not released yet.** This page already says what it may do, because a rule has to be here before the code that needs it. Sentences about the app, its setup file and an installed copy describe that version.
+
+**The installed app changes three things in Windows,** each after a question or a click that names it: the recorder's scheduled task, one entry that starts the app at sign-in, and its own files.
+
 ## What it reads
 
 - The Windows process table, memory totals and GPU counters.
@@ -15,6 +19,7 @@ This page says what the tool may read, store and do. A change that breaks a rule
 - What a program file says about itself, only for the programs of the row whose details are open. **Folders and program files** below says how.
 - Git Bash's own list of the programs that it runs for you, as described below. It holds process numbers and the paths of programs, and no arguments.
 - By the tray program only: the list of installed browsers in the Windows registry, the state of the recorder's scheduled task, and whether Windows starts the tray program at sign-in.
+- By the app only: the list of installed browsers in the Windows registry, the recorder's scheduled task with the program that it runs, and whether Windows starts the app at sign-in.
 
 - Only while the setting `codex_jobs` is 1: two small files of the Codex plugin of Claude Code, as described below. It is 0 by default, and nothing of this is then opened.
 
@@ -63,13 +68,15 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **The activity log:** each stop, refusal and cancellation, with the session's ID or the program's name, the process numbers and the accepted risks. It never holds a title, so `forget-titles` also takes the name out of what the screen shows for old stops.
 - **It never holds** a command line, a program's path or description, or the content of a session. It does not hold either which folder or file a person opened.
 - **Short labels** such as `@playwright/mcp` are derived from command lines. Option values, assignments, web addresses and anything shaped like a key are left out before a label is chosen.
+- **A copy of the database,** made before a new version changes its form. It holds everything that the database held, session titles included. The daily clean-up deletes it after 30 days.
+- **Three small files of the app** beside the database: a log of its own starts and exits, the size and place of its window, and a note of how its two switches stood before an update. None holds a title, a folder of a session or a command line.
 - **Nothing leaves the PC.** The tool makes no network calls.
 
 ## What it shows
 
 - **A Windows notification** when committed memory reaches the `warn_commit_pct` setting, 85 percent by default. It appears again for every 5 points above the last warning, and starts over once memory falls more than 5 points below the setting. The value 100 turns it off.
 - **It never holds a session title.** Windows keeps notifications in its own store, which this tool cannot clean. Sessions are therefore counted together, as in "19 Claude sessions 9.1 GB". Programs appear by name.
-- **It appears under the name Windows PowerShell,** because Windows only accepts notifications from an installed app.
+- **It appears under the tool's own name** when the tool is installed, and under the name Windows PowerShell when it runs from a project folder, because Windows only accepts notifications from an installed app.
 
 ## Forgetting titles and script names
 
@@ -78,7 +85,7 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **The `title_days` setting** does the same once a day. It is 0 by default, which keeps titles.
 - **The figures stay.** The session then appears as "Forgotten session". Its ID stays too.
 - **The file is rewritten afterwards,** because SQLite keeps deleted text in unused parts of its file. If the database is in use, the next daily clean-up tries again.
-- **What this cannot reach:** backups or copies of the database, names on the never-stop list, the activity log's record of changes to that list, and the short labels of leftovers and Codex helpers. A leftover's label can be the name of a script.
+- **What this cannot reach:** backups or copies of the database, also the copy that was made before a change of form until it is deleted, names on the never-stop list, the activity log's record of changes to that list, and the short labels of leftovers and Codex helpers. A leftover's label can be the name of a script.
 
 ## How it knows a process
 
@@ -103,8 +110,9 @@ A parent from Git Bash's list counts only where Windows names no parent that is 
 - **It closes by itself** 10 minutes after the page was closed.
 - **The tray program** starts the same command and opens the same address, in the default browser or in one chosen from its menu. When it starts, it reads from the Windows registry which of the four browsers in its menu are installed, and where. It never ends a process, not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. The screen also closes if the tray program is gone.
 - **The tray program changes two things in Windows,** each only when you click its switch. **Record history** turns the recorder's scheduled task on or off, and creates it when there is none. It never changes what an existing task runs. **Start with Windows** adds or removes one shortcut in your Startup folder. Neither deletes history.
-- **The app is being built and is not released yet.** It starts the same command and shows the same address in a window of its own. The window is drawn by WebView2, the engine of Edge that is part of Windows 11. The page has no more rights there than in a browser: it cannot call the app, and the window refuses every other address. It opens no other window, so the links to GitHub do nothing there for now. The window keeps no history, so the address with the token is not stored.
+- **The app** starts the same command and shows the same address in a window of its own. The window is drawn by WebView2, the engine of Edge that is part of Windows 11. The page has no more rights there than in a browser: it cannot call the app, and the window refuses every other address. The window keeps no history, so the address with the token is not stored. The app can also open the page in the default browser, or in one of four browsers from its menu. It does not do so yet, and the links to GitHub do nothing in its window for now.
 - **The app never ends a process,** not even the screen: it closes the screen's input, and the screen then finishes a stop that is under way before it closes. The screen also closes if the app is gone.
+- **The app changes two things in Windows from its menu,** each only when you click its switch. **Record history** turns the recorder's scheduled task on or off, and creates it when there is none. When a task exists that runs another copy of this tool, the app asks first, names both places, and saves the old task as a file. **Start with Windows** adds or removes one value in your part of the registry. Neither deletes history.
 - **It stores no samples.** It writes only to your settings, the activity log and how you arranged the page.
 - **It shows the stored history,** with the titles and folders of sessions that have ended, for up to 90 days back. `forget-titles` removes those names here too.
 - **When a row was last active** comes from the status in the session files and from the stored samples. Nothing more is read or stored for it. Which row is open in the details is not stored either.
@@ -160,6 +168,17 @@ A sample every few minutes cannot show a burst of a few seconds. A person can th
 - **It cannot stop anything,** and a stop never waits for it.
 - **It does not say what caused something.** It shows what happened in the same seconds. What could not be read is said to be unknown, and a tool without any change may still be needed.
 
+## The setup file
+
+The app will come as one file that installs it.
+
+- **It installs for you alone,** into your own folders, without administrator rights. The tool never asks for those rights. The price: other programs that run as you could change its files. In Program Files they could not.
+- **It brings its own Python,** and uses no other Python of this PC. It downloads nothing.
+- **It asks before it moves the recorder** from another copy to the installed one, names both places, and saves the old task as a file beside the history. A silent installation never moves it.
+- **For an update it asks the running app to close,** and waits for a stop that is under way. It stops when the app does not close, and says so. It notes how both switches stand, keeps the recorder off while files are missing, and puts both switches back afterwards without a question.
+- **It can end one program: this app's own,** and only while uninstalling a copy that does not answer. Tauri's uninstaller then asks first, and finds the program by the name of its file. It never ends the recorder, and waits for a run to finish.
+- **Uninstalling removes** the program, its entries in Windows and the data folder of the window's engine. It removes the recorder's task only when that task runs the installed copy. **The history stays,** unless you tick the box for it. A ticked box deletes the default history folder for good.
+
 ## Rules for stopping
 
 The screen can stop any row of its list, or one process of a row, one at a time. The start page shows some of the same rows with the same Stop button, question and checks. A click of the mouse on a Stop button counts only when the mouse was moved onto that button, so a page that moves under a resting mouse cannot change what is asked about. Some things can never be stopped, and whatever can lose work needs a second yes.
@@ -196,6 +215,7 @@ For Firefox, only the first case counts. Vivaldi and Opera have no row for scrip
 ### What can never be stopped
 
 - The monitor itself, and anything it runs inside.
+- The window and the tray program of the installed app, which count as the monitor, with everything below them except the browser of a person. The tool knows them by the place of its own program file. A program that only has the same name does not count.
 - Anything on the never-stop list, whose words are looked for in titles, folders and the names of all programs in the target. A session's own `claude.exe` and the helper servers it starts from it do not count. A word such as `node` protects nearly every session. A target is also protected when something that was started from it is on the list. For one process, the title and folder of its session count too. The list is read once more right before the first process ends, so a word added while a stop is under way still counts.
 - A row by name, or one of its processes, whose program is in the Windows folder, except shells such as `cmd.exe`. A tool from there that a session, a leftover or Codex started, such as `robocopy.exe`, belongs to them and can be stopped.
 - A row by name, or one of its processes, whose path this tool may not read. Most programs of other users are like that. A program that is suspended and has used no measurable processor time has no path either. The path is the place of the file now. A link that the program was started through does not count.

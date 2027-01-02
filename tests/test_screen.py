@@ -20,7 +20,7 @@ from unittest import mock
 
 from agent_resource_monitor import machine, places, screen, store
 
-from .helpers import SECOND, proc, reading, session, table
+from .helpers import SECOND, SHELL_EXE, app, proc, reading, session, table
 from .test_helpers_and_titles import TREE as CODEX_TREE
 from .test_places import Asked
 from .test_records import one, take
@@ -895,6 +895,27 @@ class MissingSamples(unittest.TestCase):
                 take(con, reading(table(), at_s=at_s, **kw))
                 self.assertEqual([x for x, in con.execute("SELECT detail FROM event WHERE kind = 'samples-missed'")], expected, (at_s, kw))
                 self.assertIsNotNone(one(con, "SELECT 1 FROM sample"))
+
+
+class TheInstalledApp(Case):
+
+    def test_its_window_has_no_button_and_a_stop_of_it_is_refused(self):
+        self.rows += app()
+        self.monitor.me, self.monitor.shell = 801, SHELL_EXE
+        page = self.ask("GET", "/api/page?fresh")[1]
+        monitor, = of_kind(page, "monitor")
+        self.assertEqual((sorted(p["pid"] for p in monitor["tree"]), monitor["problems"]), (list(range(800, 809)), ["This is the monitor itself."]))
+        self.assertNotIn("msedgewebview2.exe", [r["key"] for r in page["rows"]])
+        for pid in (800, 803, 808):
+            asked = self.ask("POST", "/api/ask", {"page": page["id"], "pid": pid})[1]
+            self.assertEqual(asked["problems"], ["This is the monitor itself."], pid)
+            self.assertEqual(self.ask("POST", "/api/stop", {"page": asked["page"], "kind": "process", "key": asked["key"], "accept": []})[1]["outcome"], "refused")
+        self.assertEqual(self.ask("POST", "/api/stop", {"page": page["id"], "kind": "monitor", "key": "", "accept": []})[1]["outcome"], "refused")
+
+    def test_the_screen_asks_where_the_app_is(self):
+        with mock.patch.object(screen.paths, "installed", lambda package=None: {"shell": "x.exe"}):
+            self.assertTrue(screen.Monitor().shell.endswith("\\x.exe"))
+        self.assertIsNone(screen.Monitor().shell, "there is no app in a project folder")
 
 
 if __name__ == "__main__":
