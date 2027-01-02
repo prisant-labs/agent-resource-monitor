@@ -582,6 +582,18 @@ class TheInstalledApp(unittest.TestCase):
     def test_12_file_explorer_of_the_server(self):
         self.assertEqual(self.rows(*app(), proc(810, 801, "explorer.exe", 1))["monitor", ""], self.APP | {810})
 
+    def test_what_a_person_works_with_is_never_the_monitor(self):
+        for top in (800, 801):
+            for between in ("explorer.exe", "cmd.exe"):
+                root = proc(820, 812, "claude.exe", 1, cmd=SESSION_CMD)
+                below = [proc(810, top, between, 1), proc(812, 810, "windowsterminal.exe", 1), root, proc(821, 820, "node.exe", 1), proc(822, 810, "editor.exe", 1)]
+                for files in ([session(root)], []):
+                    for me in (801, 900):  # the page, and the recorder
+                        rows = self.rows(*app(), *below, files=files, monitor_pid=me)
+                        self.assertIn({820, 821}, rows.values(), (top, between, me))
+                        inside = {810} if between == "explorer.exe" else {810, 812, 822}
+                        self.assertEqual(rows["monitor", ""], self.APP | inside)
+
     def test_13_the_letter_case_of_the_path(self):
         for shell in (SHELL_EXE, SHELL_EXE.upper(), INSTALLED + "agent-resource-monitor.exe"):
             self.assertEqual(self.rows(app()[0], monitor_pid=-1, shell=shell)["monitor", ""], {800}, shell)

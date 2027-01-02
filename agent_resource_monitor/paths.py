@@ -59,10 +59,11 @@ def installed(package=PACKAGE):
 def shell_exe(package=PACKAGE):
     """The full path of the app that belongs to this installed copy, in lower case, or None.
 
-    It is worked out from the place of this package alone, two folders up. Windows is not asked about it.
+    It is worked out from the place of this package alone, two folders up. Windows names a running program by its real
+    place, so a link on the way, such as a folder of the user that was moved to another drive, is followed here as well.
     """
     words = installed(package)
-    return ntpath.join(ntpath.dirname(ntpath.dirname(ntpath.normpath(package))), words["shell"]).lower() if words else None
+    return ntpath.join(ntpath.dirname(ntpath.dirname(os.path.realpath(package))), words["shell"]).lower() if words else None
 
 
 def codex_jobs_dir():

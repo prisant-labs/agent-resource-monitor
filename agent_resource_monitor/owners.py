@@ -528,14 +528,6 @@ def assign(procs, session_files, now, monitor_pid=None, shell=None):
             "kind": kind, "key": key, "label": label, "detail": detail, "session": session, "pids": []})
         owner["pids"].extend(pids)
 
-    # The app comes first, because the screen is below it. The recorder is not, so its samples have two trees here.
-    monitor = [*shells(procs, shell), *([monitor_pid] if monitor_pid in procs else [])]
-    if monitor:
-        # The screen or the app may have opened the browser that shows the page, which is still the browser of a person.
-        apps = {p for p in procs if p not in monitor and is_own_app(procs[p])}
-        for root in monitor:
-            claim("monitor", "", "This monitor", subtree(kids, root, stop=apps))
-
     # Sessions. A session can start another one, so each tree stops at the next session's root.
     roots, stale = {}, 0
     for s in session_files:
@@ -548,6 +540,16 @@ def assign(procs, session_files, now, monitor_pid=None, shell=None):
         low = row["cmd"].lower()
         if pid not in roots and row["name"] == "claude.exe" and "claude-code\\" in low and "stream-json" in low:
             roots[pid] = None
+
+    # The app comes first, because the screen is below it. The recorder is not, so its samples have two trees here.
+    monitor = [*shells(procs, shell), *([monitor_pid] if monitor_pid in procs else [])]
+    if monitor:
+        # What a person works with is never the monitor, whatever started it: the browser that shows the page, a session,
+        # and what was opened in a window of File Explorer. Here it would have no row and no button of its own.
+        theirs = roots.keys() | {p for p in procs if procs[p]["name"] == "explorer.exe" for p in kids.get(p, ())} | {p for p in procs if is_own_app(procs[p])}
+        for root in monitor:
+            claim("monitor", "", "This monitor", subtree(kids, root, stop=theirs))
+
     # Newest first: when one session ID is live twice, the newer process describes it.
     for pid, s in sorted(roots.items(), key=lambda r: -procs[r[0]]["start"]):
         tree = tree_of(procs, kids, pid, stop=roots.keys() | claimed)  # not through the monitor to the browser it opened

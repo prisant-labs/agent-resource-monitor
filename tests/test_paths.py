@@ -2,12 +2,15 @@
 
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from agent_resource_monitor import paths
+
+if sys.platform == "win32":
+    import _winapi
 
 WORDS = {"shell": "agent-resource-monitor.exe", "identifier": "com.prisantlabs.agent-resource-monitor", "task": "AgentResourceMonitor-Collector", "version": "0.9.0.dev0"}
 
@@ -27,7 +30,7 @@ class Installed(unittest.TestCase):
     def test_the_app_is_two_folders_above_the_package(self):
         self.write(WORDS)
         self.assertEqual(paths.installed(self.package), WORDS)
-        expected = str(self.app.parent / "agent-resource-monitor.exe").lower()
+        expected = os.path.realpath(self.app.parent / "agent-resource-monitor.exe").lower()
         for package in (self.package, self.package + "\\", str(self.app.parent / "python" / ".." / "app" / "agent_resource_monitor")):
             self.assertEqual(paths.shell_exe(package), expected, "the search path of the installed Python has a `..` in it")
 
@@ -54,10 +57,14 @@ class Installed(unittest.TestCase):
                 self.write({**WORDS, word: text})
                 self.assertIsNone(paths.installed(self.package), (word, text))
 
-    def test_it_asks_windows_for_nothing_but_its_own_file(self):
+    @unittest.skipUnless(sys.platform == "win32", "needs a junction")
+    def test_a_link_on_the_way_is_followed(self):
+        # Windows gives the real place of a running program, and the app would not be recognised by any other.
         self.write(WORDS)
-        with mock.patch.object(os, "stat", side_effect=AssertionError), mock.patch.object(os, "lstat", side_effect=AssertionError):
-            self.assertIsNotNone(paths.shell_exe(self.package))
+        link = self.app.parent / "link"
+        _winapi.CreateJunction(str(self.app.parent), str(link))
+        self.addCleanup(os.rmdir, link)
+        self.assertEqual(paths.shell_exe(str(link / "app" / "agent_resource_monitor")), os.path.realpath(self.app.parent / WORDS["shell"]).lower())
 
 
 if __name__ == "__main__":

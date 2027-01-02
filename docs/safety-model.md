@@ -68,7 +68,7 @@ One SQLite database in `~/.agent-resource-monitor/`. The `AGENT_RESOURCE_MONITOR
 - **The activity log:** each stop, refusal and cancellation, with the session's ID or the program's name, the process numbers and the accepted risks. It never holds a title, so `forget-titles` also takes the name out of what the screen shows for old stops.
 - **It never holds** a command line, a program's path or description, or the content of a session. It does not hold either which folder or file a person opened.
 - **Short labels** such as `@playwright/mcp` are derived from command lines. Option values, assignments, web addresses and anything shaped like a key are left out before a label is chosen.
-- **A copy of the database,** made before a new version changes its form. It holds everything that the database held, session titles included. The daily clean-up deletes it after 30 days.
+- **A copy of the database,** made before a new version changes its form. No released version makes one yet. It holds everything that the database held, session titles included. The daily clean-up deletes it after 30 days.
 - **Three small files of the app** beside the database: a log of its own starts and exits, the size and place of its window, and a note of how its two switches stood before an update. None holds a title, a folder of a session or a command line.
 - **Nothing leaves the PC.** The tool makes no network calls.
 
@@ -215,7 +215,7 @@ For Firefox, only the first case counts. Vivaldi and Opera have no row for scrip
 ### What can never be stopped
 
 - The monitor itself, and anything it runs inside.
-- The window and the tray program of the installed app, which count as the monitor, with everything below them except the browser of a person. The tool knows them by the place of its own program file. A program that only has the same name does not count.
+- The window and the tray program of the installed app, which count as the monitor, with everything below them. Three things below them do not count, and keep their own rows: a browser of a person that this tool knows by name or the Claude app, a Claude session, and what was opened in a window of File Explorer. The tool knows the app by the place of its own program file. A program that only has the same name does not count. Another copy of this tool, such as one in a project folder, does not know the app and shows it as an ordinary program.
 - Anything on the never-stop list, whose words are looked for in titles, folders and the names of all programs in the target. A session's own `claude.exe` and the helper servers it starts from it do not count. A word such as `node` protects nearly every session. A target is also protected when something that was started from it is on the list. For one process, the title and folder of its session count too. The list is read once more right before the first process ends, so a word added while a stop is under way still counts.
 - A row by name, or one of its processes, whose program is in the Windows folder, except shells such as `cmd.exe`. A tool from there that a session, a leftover or Codex started, such as `robocopy.exe`, belongs to them and can be stopped.
 - A row by name, or one of its processes, whose path this tool may not read. Most programs of other users are like that. A program that is suspended and has used no measurable processor time has no path either. The path is the place of the file now. A link that the program was started through does not count.
