@@ -363,7 +363,8 @@ class Monitor:
             self.series.release()
 
     def _series(self, con, terms, off, say, gone):
-        rows, done, end = list(terms), 0, None  # done: how many rows have had their turn
+        rows, done, told, end = list(terms), 0, 0, None  # how many rows have had their turn, and of how many the page knows the outcome
+        self.waiting.clear()  # write_off leaves nothing here. Should it ever, the rows are not those of this series
         self.waiting.extend((t, terms[t]["name"]) for t in rows)
         try:
             for n, target in enumerate(rows):
@@ -385,6 +386,7 @@ class Monitor:
                         end = "unlogged" if isinstance(e, sqlite3.Error) else "failed"
                         break
                 say({"row": n, **result})
+                told = n + 1
                 if halt:
                     end = halt
                     break
@@ -395,7 +397,7 @@ class Monitor:
             self.log("screen, a series: %s" % type(e).__name__)
             end = "failed"
         logged = self.write_off(con)
-        if end != "failed" and done == len(rows):
+        if told == len(rows):
             end = None
         with contextlib.suppress(OSError):
             say({"end": end, "text": SERIES_ENDS[end] if end else "", "left": list(range(done, len(rows))), "logged": logged})

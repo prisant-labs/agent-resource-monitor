@@ -1081,6 +1081,10 @@ class Several(SeriesCase):
         # An error after a row was logged, and before anything of it has ended: it keeps its one row, and is not called off.
         said = run(on_never_stop_list=[False, sqlite3.OperationalError("Secret")])
         self.assertEqual((said[-1]["end"], said[-1]["left"], self.fake.ended, self.logged()["s0"]), ("unlogged", [1, 2], [], "started"))
+        # The same in the last row: nothing is left, and the page still has to hear that it did not go well.
+        said = run(on_never_stop_list=[False] * 5 + [sqlite3.OperationalError("Secret")])
+        self.assertEqual((said[-1]["end"], said[-1]["left"], self.fake.ended), ("unlogged", [], [1000, 1010]))
+        self.assertEqual(list(self.logged().values()), ["stopped", "stopped", "started"])
         self.assertEqual(ends, {None, *screen.SERIES_ENDS})
         with contextlib.closing(store.connect(self.path)) as con:
             self.assertNotIn("Secret", str(con.execute("SELECT * FROM activity").fetchall()))
