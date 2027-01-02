@@ -596,6 +596,9 @@ def jobs_of(phase):
         out += [("without the port", "overview", run("overview", port=False, **own))]
         out += [("%d rows" % n, s, run(s, rows=n, **own)) for n in (198, 224) for s in ("overview", "processes")]
         return out + [("this PC", s, run(s, real=True, **own)) for s in ("overview", "processes")]
+    if phase == "short":  # every check of the gate once, for CI
+        return [("closed", "closed", ({"page": "processes"}, closing)), ("asked for", "asked for", ({"options": kept() + LOG}, asked_for))] + [
+            ("gate", s, run(s)) for s in ("overview", "processes")]
     if phase == "closed":
         return [("closed", "closed", ({"page": "processes"}, closing))]
     if phase == "trial":
@@ -691,7 +694,7 @@ def verdict(results, phase):
     out = {}
     for state in ("overview", "processes"):
         runs = largest(results, phase=phase, name="gate", state=state, seen=True)
-        out[state] = (max(runs, default=None), len(runs) >= 3 and max(runs) <= OPEN_MB)
+        out[state] = (max(runs, default=None), len(runs) >= (1 if phase == "short" else 3) and max(runs) <= OPEN_MB)
     closed = [r for r in results if r["phase"] == phase and r["name"] == "closed" and "once" in r]
     last = [look for r in closed for look in (r["once"][-1], r["five times"][-1])]
     out["closed"] = (max((x["mb"] for x in last), default=None), bool(last) and all(x["mb"] <= CLOSED_MB and x["processes"] == 1 for x in last))
@@ -776,8 +779,8 @@ def main():
     parser.add_argument("--work", type=Path, required=True, help="a folder for the results and for what the app stores")
     parser.add_argument("--report", type=Path, help="the file to write")
     parser.add_argument("--rows", type=int, default=ROWS)
-    parser.add_argument("--phase", choices=("trial", "first", "options", "last", "trims", "alone", "closed"), default="last",
-                        help="last is the gate, with the start options of the app. The others are for trying something out")
+    parser.add_argument("--phase", choices=("short", "trial", "first", "options", "last", "trims", "alone", "closed"), default="last",
+                        help="last is the gate, with the start options of the app, and short has every check of it once. The others are for trying something out")
     parser.add_argument("--unseen", action="store_true", help="measure behind a screen saver too. Such runs do not count")
     parser.add_argument("--seconds", help="when to look after the rows are there, such as 5,10. Only for the phase trial")
     parser.add_argument("--side-by-side", type=int, default=4, help="how many copies run at the same time")
@@ -808,7 +811,7 @@ def main():
     results = report(args.work, args.report or args.work / "report.md")
     found = verdict(results, args.phase)
     print(json.dumps(found, indent=1))
-    return 0 if args.phase != "last" or all(holds for _, holds in found.values()) else 1
+    return 0 if args.phase not in ("last", "short") or all(holds for _, holds in found.values()) else 1
 
 
 if __name__ == "__main__":

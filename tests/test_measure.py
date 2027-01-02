@@ -61,6 +61,15 @@ class Verdict(unittest.TestCase):
         self.assertEqual(self.fails([r for r in results() if r["name"] != "closed"]), ["closed", "rights of the page"])
         self.assertEqual(self.fails([r if r["name"] != "gate" else {**r, "seen": False} for r in results()]), ["overview", "processes"])
 
+    def test_the_short_gate_needs_every_check_too(self):
+        def short(found):
+            return [name for name, (_, holds) in M.verdict([{**r, "phase": "short"} for r in found], "short").items() if not holds]
+        once = results()[2:4] + results()[6:]  # one window of each page
+        self.assertEqual(short(once), [])
+        self.assertEqual(short(once[2:]), ["overview", "processes"])
+        self.assertEqual(short([{**r, "mb": [301.0]} if r["name"] == "gate" else r for r in once]), ["overview", "processes"])
+        self.assertEqual({job[0] for job in M.jobs_of("short")}, {"closed", "asked for", "gate"})
+
     def test_the_program_ends_with_an_error(self):
         for found, code in ((results(), 0), (results(asked={"names": ["wpad"]}), 1)):
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(M, "report", lambda *_, found=found: found), \
