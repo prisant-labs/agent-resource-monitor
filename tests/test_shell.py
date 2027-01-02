@@ -56,7 +56,7 @@ class Shell(unittest.TestCase):
 
     def test_the_app_and_the_script_name_the_same_task(self):
         script = (ROOT / "scripts/register-task.ps1").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r"^\$name = '(.+)'", script, re.M), task("installed"))
+        self.assertEqual(re.findall(r"\[string\]\$Name = '(.+?)'", script), task("installed"))
 
     def test_the_version_is_the_same(self):
         self.assertEqual(self.cargo["package"]["version"], re.sub(r"\.dev(\d+)$", r"-dev.\1", __version__))
