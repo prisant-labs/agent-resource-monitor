@@ -14,7 +14,7 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use life::{Act, Life};
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, RunEvent, WindowEvent};
 
 /// How long to wait for the server, to start or to end. It may wait 90 seconds for a stop that is under way.
 const PATIENCE: Duration = Duration::from_secs(100);
@@ -26,7 +26,8 @@ pub enum Event {
     /// The server says where it is. The number is that of its start.
     Ready { number: u32, address: String },
     Ended { number: u32, well: bool, error: String },
-    WindowClosed,
+    /// The window of this name is gone.
+    WindowClosed(String),
 }
 
 pub fn run() {
@@ -55,9 +56,9 @@ pub fn run() {
                 let _ = second.send(Event::Open);
             }
         }))
-        .on_window_event(move |_, event| {
+        .on_window_event(move |window, event| {
             if matches!(event, WindowEvent::Destroyed) {
-                let _ = closed.send(Event::WindowClosed);
+                let _ = closed.send(Event::WindowClosed(window.label().into()));
             }
         })
         .setup(move |app| {
@@ -89,13 +90,13 @@ pub fn next(life: &mut Life, event: &Event, number: u32) -> Act {
     match event {
         Event::Open => life.open(),
         Event::Leave => life.leave(),
-        Event::WindowClosed => life.window_closed(),
+        Event::WindowClosed(label) if window::counts(label) => life.window_closed(),
         Event::Ready { number: of, address } if *of == number => life.ready(address.clone()),
         Event::Ended { number: of, well, .. } if *of == number => {
             window::trust(None);
             life.ended(*well)
         }
-        Event::Ready { .. } | Event::Ended { .. } => Act::Nothing,
+        Event::WindowClosed(_) | Event::Ready { .. } | Event::Ended { .. } => Act::Nothing,
     }
 }
 
@@ -111,7 +112,7 @@ fn work(app: &AppHandle, hear: Receiver<Event>, tell: Sender<Event>) {
             Some(end) => hear.recv_timeout(end.saturating_duration_since(Instant::now())),
         };
         if let Ok(Event::Leave) = event {
-            if let Some(window) = app.get_webview_window(window::LABEL) {
+            if let Some(window) = window::current(app) {
                 let _ = window.destroy();
             }
         }
@@ -120,6 +121,7 @@ fn work(app: &AppHandle, hear: Receiver<Event>, tell: Sender<Event>) {
             Err(RecvTimeoutError::Timeout) => {
                 until = None;
                 number += 1; // whatever this server still says is for nobody
+                window::trust(None);
                 life.late()
             }
             Err(RecvTimeoutError::Disconnected) => Act::Exit,
@@ -127,7 +129,7 @@ fn work(app: &AppHandle, hear: Receiver<Event>, tell: Sender<Event>) {
         if let Act::Show(address) = &act {
             if let Err(e) = window::show(app, address) {
                 complain(&format!("The window could not be opened. {e}"));
-                act = life.not_shown(app.get_webview_window(window::LABEL).is_some());
+                act = life.not_shown(window::current(app).is_some());
             }
         }
         match act {

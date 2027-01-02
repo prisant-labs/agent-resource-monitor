@@ -22,6 +22,8 @@ cargo build --release --locked -j 4 --features test-copy --bin agent-resource-mo
 
 On the owner's PC, add `--offline`, start it at low priority, and ask when a package is missing. `python scripts/measure-app.py gate` measures the test copy. It opens windows for some minutes, so say so before.
 
+`python scripts/bundle.py build FOLDER --copy test` builds the Python folder of the app. It downloads three packages with fixed checksums into `build/parts`, and only once.
+
 The `python` you use needs `psutil` and `pywin32` (`python -m pip install psutil pywin32`). Without `psutil`, two of the live tests fail and the memory a stop would free is only estimated. The tests of `web/list.js` and `web/charts.js` need Node and are skipped without it.
 
 Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** command during development. Otherwise the sample goes into the user's real history. If the schema changed, even `status` upgrades the real database, and the installed recorder then refuses it.
@@ -62,6 +64,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `tray/Tray.cs` | The tray program. It starts and stops the screen, and turns the recorder's task and its own start with Windows on and off. `scripts/build-tray.ps1` builds it, and `tests/test_tray.py` checks that it compiles |
 | `shell/` | The Windows app: a tray icon, and a window with the page of the screen. `life.rs` decides what comes next, `server.rs` starts the screen, `window.rs` holds the rules of the window, `names.rs` the names of both copies and the start options of the engine |
 | `scripts/measure-app.py` | Measures the app: memory with the window open and closed, connections, and the start options of the engine |
+| `scripts/bundle.py`, `scripts/bundle-parts.json` | Build the folder that the installed app brings, with a Python of its own. The second file has the addresses and checksums of the packages |
 | `agent_resource_monitor/history.py` | The figures behind the charts, from raw samples and hours together |
 | `agent_resource_monitor/store.py` | SQLite schema, settings and the hourly roll-up |
 | `agent_resource_monitor/collector.py` | One run, from reading to storing |
@@ -70,6 +73,7 @@ Set `AGENT_RESOURCE_MONITOR_HOME` to a scratch folder before running **any** com
 | `demo/pictures.py`, `site/` | Pictures and browser checks of the demo, and the website. The README and the website share `docs/images` |
 | `tests/test_words.py`, `tests/test_demo.py` | Every word of the code is on its list, the sample PC has an example of each, and the demo is up to date |
 | `tests/run_all.py` | What CI runs. It fails when a test was skipped |
+| `tests/check_bundle.py` | Takes a sample with a folder that `scripts/bundle.py` built, and checks that it uses and writes nothing outside of its places |
 
 ## Versions
 
@@ -102,6 +106,8 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - Session titles must not reach a notification or an `event` row. `forget-titles` cannot delete them there.
 - To run the screen in a test, pass `Monitor(only={...})` with the processes the test started. Only these and what is below them can then be stopped. A row such as `python.exe` also holds programs of the user, and is then refused.
 - When it is not certain that a script runs a browser, it belongs to the person: `owners.is_automated`. A wrong "scripted" lets the stop of a session close their browser. A folder goes into `TOOL_PROFILES` only when the published code of the tool names it. Read options with `_options`, never by searching the command line.
+- The bundled Python looks only where `python314._pth` says. It ignores `PYTHONPATH`, the working folder and every installed package. A new import of a package needs a line in `TAKEN` of `scripts/bundle.py`, and the job `bundle` fails without it only when a test or `check_bundle.py` uses the import.
+- Every command but `history-form` opens the history and upgrades it. That one only reads, so that a setup file can ask first.
 - The app of an installed copy is known by the full path of its file, `paths.shell_exe`, never by its name. What is not surely the app is not the monitor: it then keeps its Stop button, and a stop closes a window. The other mistake would hide a program of the user. The recorder is not recognised, because a script of the user could run with the same Python.
 - `origins.py` never changes an owner, its label or its processes. A stop, the never-stop list and the history hang on them.
 - Everything with a Stop button is drawn in `drawList`, before `listed` is set. A click of the mouse on one counts only when the mouse moved onto it, see the end of `details.js`. Do not work around that.
@@ -120,6 +126,7 @@ Tags and releases need the owner's yes. The website and the demo on the web alwa
 - The page sets text with `textContent` only. Titles come from other programs.
 - Do not start a built tray program to test it. One that runs already takes the call, and its switches change the real scheduled task and Startup folder. Load `tray/Tray.cs` into a test program, with another task name and folder.
 - Everything that the page's server tells the app carries the number of its start. An old server can still end or speak after a new one was started, and must not count.
+- Tauri reports success for a window that Windows could not make. Ask `window::current`, which waits for an answer of the window, and never only whether Tauri knows one.
 - `window::trust` holds the one address that the window may show. It has to be empty as soon as that server has ended, because another program can then get the port.
 - The app ends no process. A server that hangs while it starts has to end itself, so `_leave_when_left_alone` in `__main__.py` has to come before anything that can wait, such as the database.
 - The app gets no capability of Tauri. Without one, the page in its window can call nothing. `tests/test_shell.py` checks it.

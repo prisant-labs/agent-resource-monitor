@@ -11,6 +11,7 @@ Not in any release yet. Nothing changes for people who run the tool from its fol
 - The source of an app with a tray icon and a window of its own that shows the page, and a script that measures how much memory it uses.
 - The app counts as the monitor itself, with its window and everything below it, and can never be stopped. It is known by the place of its file and not by its name.
 - A page's server that hangs or ends by itself no longer leaves the app without a working **Open**, and the window trusts the address of its own running server only.
+- A script that builds the folder with the app's own Python. The command line has `--home FOLDER` and `history-form`, and `scripts/register-task.ps1` has `-Name`, `-HistoryFolder` and `-TakeOver`.
 
 ## [0.7.0] - 2026-12-31
 

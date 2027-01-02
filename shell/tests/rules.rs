@@ -162,6 +162,18 @@ fn only_the_last_server_is_heard() {
     assert!(!window::may_go(&page));
 }
 
+#[test]
+fn only_the_last_window_is_heard() {
+    let mut life = Life::default();
+    let old = window::next_name();
+    let new = window::next_name();
+    assert_ne!(old, new);
+    next(&mut life, &Event::Open, 1);
+    next(&mut life, &Event::Ready { number: 1, address: AT.into() }, 1);
+    assert_eq!(next(&mut life, &Event::WindowClosed(old), 1), Act::Nothing, "a new one was made before this was heard");
+    assert_eq!(next(&mut life, &Event::WindowClosed(new), 1), Act::CloseInput);
+}
+
 /// A program that the server started can keep its output open. The end of the server has to be noticed all the same.
 #[test]
 fn the_end_of_the_server_counts_and_not_the_end_of_its_output() {
